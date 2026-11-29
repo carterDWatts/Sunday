@@ -8,12 +8,12 @@ const base=process.env.SUNDAY_TEST_ORIGIN||'http://127.0.0.1:18803';
  const close=()=>page.locator('#modal [data-action=close]').tap();
  try{
   await page.goto(base+'/__test/start?lifting=1&theme='+theme);await page.locator('[data-action=nav][data-id=endurance]').tap();
-  await tap('new','foundation');await page.getByLabel('Name',{exact:true}).fill('Morning runs');
+  await tap('new');await page.getByRole('button',{name:'Next',exact:true}).tap();await page.getByLabel('Starting point',{exact:true}).selectOption('new');await page.getByRole('button',{name:'Next',exact:true}).tap();
   const day=await page.evaluate(()=>(new Date(data.today+'T12:00:00').getDay()+6)%7);
   for(let i=0;i<7;i++)await page.locator(`[name=weekdays][value="${i}"]`).setChecked([day,(day+2)%7,(day+4)%7].includes(i));
   const rect=await page.locator('#modal').boundingBox();assert.ok(rect.width<=361&&rect.x>=12);
-  assert.equal(await page.getByLabel('Name',{exact:true}).evaluate(el=>getComputedStyle(el).fontWeight),'400');
-  await page.getByRole('button',{name:'Start plan',exact:true}).tap();await page.locator('.endurance-next').waitFor();
+  assert.equal(await page.getByLabel('Start date',{exact:true}).evaluate(el=>getComputedStyle(el).fontWeight),'400');
+  await page.getByRole('button',{name:'Start goal',exact:true}).tap();await page.locator('.endurance-next').waitFor();
   assert.equal(await page.evaluate(()=>data.endurance.active.cursor),0);assert.equal(await page.evaluate(()=>data.endurance.active.schedule.length),27);
   await page.screenshot({path:`/tmp/sunday-endurance-${engine.name()}-${theme}.png`});
   assert.equal(await page.evaluate(async()=>{const control=document.querySelector('.endurance-next');await new Promise(resolve=>setTimeout(resolve,350));await window.cardioTestPoll();return control===document.querySelector('.endurance-next')}),true,'An unchanged background response must preserve the tapped control');
@@ -41,8 +41,8 @@ const base=process.env.SUNDAY_TEST_ORIGIN||'http://127.0.0.1:18803';
   const pending=await page.evaluate(()=>JSON.parse(localStorage.getItem('sunday-endurance-outbox:'+data.account.id)));assert.equal(pending.length,1);
   await context.setOffline(false);await page.waitForFunction(()=>data.endurance.activities.length===2);await page.reload();await page.locator('[data-action=nav][data-id=endurance]').tap();await page.locator('.endurance-home').waitFor();assert.equal(await page.evaluate(()=>data.endurance.activities.length),2);
   await tap('menu');await tap('pause');await page.locator('.endurance-status').filter({hasText:'Paused'}).waitFor();await tap('resume');await page.locator('.endurance-next').waitFor();
-  await tap('plans');await tap('new');await page.getByLabel('Goal',{exact:true}).selectOption('5k');await page.getByLabel('Current continuous distance (km)',{exact:true}).fill('3');await page.getByRole('button',{name:'Save plan',exact:true}).tap();await page.waitForFunction(()=>data.endurance.plans.length===2);
-  await tap('plans');const id=await page.evaluate(()=>data.endurance.plans.find(p=>p.kind==='5k').id);await tap('plan',id);await tap('delete',id);await tap('confirm-delete',id);await page.waitForFunction(()=>data.endurance.plans.length===1);assert.equal(await page.evaluate(()=>data.endurance.active.plan.name),'Morning runs');
+  await tap('menu');await tap('new');await page.getByLabel('Goal distance',{exact:true}).selectOption('10k');await page.getByRole('button',{name:'Next',exact:true}).tap();await page.getByLabel('Starting point',{exact:true}).selectOption('distance');await page.getByLabel('Distance (km)',{exact:true}).fill('3');await page.getByRole('button',{name:'Next',exact:true}).tap();await page.getByRole('button',{name:'Start goal',exact:true}).tap();await page.waitForFunction(()=>data.endurance.plans.length===2);
+  await tap('menu');await tap('plans');const id=await page.evaluate(()=>data.endurance.plans.find(p=>p.goal_type==='5k').id);await tap('plan',id);await tap('delete',id);await tap('confirm-delete',id);await page.waitForFunction(()=>data.endurance.plans.length===1);assert.equal(await page.evaluate(()=>data.endurance.active.plan.name),'10K');
   assert.deepEqual(errors,[]);console.log(engine.name(),theme,': creation, Today, review, progression, calendar, move, milestones, offline replay, pause and deletion passed');
  }catch(error){await page.screenshot({path:'/tmp/endurance-failure.png'});console.error(await page.locator('#modal').innerText());console.error('errors',errors);throw error}finally{await browser.close()}
 }})().catch(e=>{console.error(e);process.exit(1)});

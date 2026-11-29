@@ -1,11 +1,42 @@
 import XCTest
 
 final class EnduranceFlowUITests: XCTestCase {
+    @MainActor func testGoalFromRecentRun() {
+        continueAfterFailure = false
+        for theme in ["sunday", "evil-winter"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18803/__test/fresh?pace=1&units=imperial&theme=\(theme)"
+            app.launch()
+            XCTAssertTrue(app.buttons["Cardio"].waitForExistence(timeout: 25))
+            app.buttons["Cardio"].tap()
+            XCTAssertTrue(app.buttons["Set goal"].waitForExistence(timeout: 25))
+            app.buttons["Set goal"].tap()
+            app.buttons["Next"].tap()
+            let recent = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Use recent continuous run")).firstMatch
+            XCTAssertTrue(recent.waitForExistence(timeout: 10)); recent.tap()
+            let distance = app.textFields["Distance (mi)"]
+            XCTAssertTrue(distance.waitForExistence(timeout: 5))
+            app.buttons["Next"].tap()
+            XCTAssertTrue(app.staticTexts["Run 1.3 mi"].waitForExistence(timeout: 10))
+            let setup = XCTAttachment(screenshot: app.screenshot())
+            setup.name = "Goal setup \(theme)"; setup.lifetime = .keepAlways; add(setup)
+            app.buttons["Start goal"].tap()
+            let next = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Next run")).firstMatch
+            XCTAssertTrue(next.waitForExistence(timeout: 15))
+            XCTAssertTrue(next.label.contains("Run 1.3 mi"))
+            XCTAssertTrue(next.label.contains("9:45–10:15 min/mi"))
+            next.tap()
+            XCTAssertTrue(app.staticTexts["9:45–10:15 min/mi"].waitForExistence(timeout: 5))
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.4)).tap()
+            XCTAssertTrue(app.buttons["Close"].waitForNonExistence(timeout: 5))
+            app.terminate()
+        }
+    }
     @MainActor func testPlanPreviewReviewAndReturnToToday() {
         continueAfterFailure = false
         for theme in ["sunday", "evil-winter"] {
             let app = XCUIApplication()
-            app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18803/__test/start?active=1&lifting=1&pace=1&units=imperial&theme=\(theme)"
+            app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18803/__test/fresh?active=1&lifting=1&pace=1&units=imperial&theme=\(theme)"
             app.launch()
             XCTAssertTrue(app.buttons["Cardio"].waitForExistence(timeout: 25))
             app.buttons["Cardio"].tap()

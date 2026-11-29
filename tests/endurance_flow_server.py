@@ -17,6 +17,11 @@ def main():
         class Handler(base):
             def do_GET(self):
                 parsed=urlsplit(self.path);q=parse_qs(parsed.query)
+                if parsed.path=='/__test/fresh':
+                    return self.send(200,b'<script src="/__test/reset.js"></script>','text/html; charset=utf-8')
+                if parsed.path=='/__test/reset.js':
+                    # Only this disposable origin: native tests must inspect today's assets.
+                    return self.send(200,b"(async()=>{for(const r of await navigator.serviceWorker.getRegistrations())await r.unregister();for(const k of await caches.keys())await caches.delete(k);location.replace('/__test/start'+location.search)})()",'text/javascript; charset=utf-8')
                 if parsed.path=='/__test/start':
                     token=server.auth.login({'username':'test'+uuid4().hex[:12],'password':'disposable test password'},'signup');store=server.auth.user_store(token)
                     store.dispatch('settings',{'request_id':'settings','theme':q.get('theme',['sunday'])[0],'unit_system':q.get('units',['metric'])[0]})
