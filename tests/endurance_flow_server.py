@@ -1,0 +1,32 @@
+"""Disposable accounts and recordings for browser and iPhone WebView verification."""
+import os,sys,tempfile,time
+from pathlib import Path
+from urllib.parse import urlsplit,parse_qs
+from uuid import uuid4
+from datetime import date
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from grocery import Store
+from web import make_server
+
+def main():
+    port=int(sys.argv[1]) if len(sys.argv)>1 else 18803
+    with tempfile.TemporaryDirectory(prefix='sunday-endurance-flows-') as root:
+        os.environ['SUNDAY_STRAVA_CONFIG_FILE']=str(Path(root)/'absent.json')
+        server=make_server(Store(Path(root)/'health.sqlite'),'127.0.0.1',port,f'http://127.0.0.1:{port}','',dev=True)
+        base=server.RequestHandlerClass
+        class Handler(base):
+            def do_GET(self):
+                parsed=urlsplit(self.path);q=parse_qs(parsed.query)
+                if parsed.path=='/__test/start':
+                    token=server.auth.login({'username':'test'+uuid4().hex[:12],'password':'disposable test password'},'signup');store=server.auth.user_store(token)
+                    store.dispatch('settings',{'request_id':'settings','theme':q.get('theme',['sunday'])[0],'unit_system':'metric'})
+                    if 'active' in q:
+                        day=date.today().weekday()
+                        store.dispatch('endurance_start',{'request_id':'start','expected_state_revision':0,'plan':{'expected_revision':0,'weekdays':sorted([day,(day+2)%7,(day+4)%7])}})
+                    return self.redirect('/',[self.cookie(token)])
+                return super().do_GET()
+        server.RequestHandlerClass=Handler
+        print('Synthetic Endurance fixture on '+str(port),flush=True)
+        try:server.serve_forever()
+        finally:server.server_close()
+if __name__=='__main__':main()

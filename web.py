@@ -278,7 +278,7 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                 return self.send(200,result)
             if path.startswith(('/api/','/auth/')):return self.send(404,{'error':'Not found'})
             # Only the explicitly bundled static directory is reachable.
-            files={'/strava.js':'strava.js','/strength-benchmarks.js':'strength-benchmarks.js','/strength-benchmarks-data.js':'strength-benchmarks-data.js','/':'index.html','/index.html':'index.html','/appearance.js':'appearance.js','/voice.js':'voice.js','/dialogs.js':'dialogs.js','/app.js':'app.js','/offline.js':'offline.js','/workout-native.js':'workout-native.js','/workout-state.js':'workout-state.js','/workout-finish.js':'workout-finish.js','/set-tools.js':'set-tools.js','/workout-order.js':'workout-order.js','/templates.js':'templates.js','/program-paths.js':'program-paths.js','/programs.js':'programs.js','/progression.js':'progression.js','/style.css':'style.css',
+            files={'/endurance.js':'endurance.js','/strava.js':'strava.js','/strength-benchmarks.js':'strength-benchmarks.js','/strength-benchmarks-data.js':'strength-benchmarks-data.js','/':'index.html','/index.html':'index.html','/appearance.js':'appearance.js','/voice.js':'voice.js','/dialogs.js':'dialogs.js','/app.js':'app.js','/offline.js':'offline.js','/workout-native.js':'workout-native.js','/workout-state.js':'workout-state.js','/workout-finish.js':'workout-finish.js','/set-tools.js':'set-tools.js','/workout-order.js':'workout-order.js','/templates.js':'templates.js','/program-paths.js':'program-paths.js','/programs.js':'programs.js','/progression.js':'progression.js','/style.css':'style.css',
                    '/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/icon.svg':'icon.svg',
                    '/icon-192.png':'icon-192.png','/icon-512.png':'icon-512.png','/apple-touch-icon.png':'apple-touch-icon.png'}
             if path not in files:return self.send(404,{'error':'Not found'})
@@ -334,8 +334,8 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                 if path!='/action' and not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
                 if path=='/api/endurance/action':
                     from endurance import WRITE_ACTIONS
-                    require(body.get('account_id')==auth.account(self.session())['id'],'Account changed. Reopen Endurance.')
-                    require(body.get('action') in WRITE_ACTIONS,'Unsupported Endurance action')
+                    require(body.get('account_id')==auth.account(self.session())['id'],'Account changed. Reopen Cardio.')
+                    require(body.get('action') in WRITE_ACTIONS,'Unsupported Cardio action')
                     result=auth.user_store(self.session()).dispatch(body['action'],body.get('args',{}))
                     return self.send(200,{'result':result})
                 if path=='/api/strava/sync':

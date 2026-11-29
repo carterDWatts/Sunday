@@ -1,6 +1,6 @@
 # Sunday
 
-Sunday combines agent chat, daily nutrition and body trends, and workout templates, programs and logging. The iPhone app uses the same web interface with native keyboard, voice, photo, workout Live Activity and rest-notification integrations.
+Sunday combines agent chat, daily nutrition and body trends, workout templates, programs and logging, and a separate Cardio section for running plans, schedules and progression. The iPhone app uses the same web interface with native keyboard, voice, photo, workout Live Activity and rest-notification integrations.
 
 This repository contains the server, web client, iOS container, shared behavior and tests. It begins with a sanitized snapshot of the existing application; development before this baseline was not recorded in Git.
 
