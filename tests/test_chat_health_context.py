@@ -41,6 +41,31 @@ class HealthContextTests(unittest.TestCase):
         messages=model.call_args.args[0]
         context=json.loads(messages[1]['content'].split(': ',1)[1])
         self.assertIn('separate source records',messages[0]['content'])
+        self.assertEqual(context['weight_history'],[{'day':today,'weight_lb':152.25}])
+        self.assertEqual(context['body_scans'][0]['total_mass_lb'],155.5)
+        self.assertEqual(context['recent_daily'][0]['weight_lb'],152.25)
+        self.assertNotIn('scan_daily_pairs',context)
+        self.assertNotIn('body_scans',context['health_history_coverage'])
+        # Preparing the request cannot join, recalculate or mutate either source.
+        self.assertEqual(self.store.dispatch('daily',{'date':today})['weight_lb'],152.25)
+        self.assertEqual(self.store.dispatch('scans',{})[0]['total_mass_lb'],155.5)
+
+    def test_actual_chat_request_ignores_imported_future_calendar(self):
+        with self.store.connection() as db:
+            today=self.store.current_day(db)
+            day=(date.fromisoformat(today)-timedelta(days=17)).isoformat()
+            db.execute('INSERT INTO daily_metrics(day,weight_lb) VALUES(?,?)',(day,153.4))
+            for offset in range(1,75):
+                future=(date.fromisoformat(today)+timedelta(days=offset)).isoformat()
+                db.execute('INSERT INTO daily_metrics(day) VALUES(?)',(future,))
+            db.commit()
+        chat=Chat(self.store,'owner')
+        with patch.object(chat,'connection',return_value={'name':'test'}),patch.object(chat,'model',return_value={'message':'Found the saved weight.','proposal':None}) as model:
+            chat.send('future-context','My daily morning weight is logged here.')
+        context=json.loads(model.call_args.args[0][1]['content'].split(': ',1)[1])
+        self.assertEqual(context['weight_history'],[{'day':day,'weight_lb':153.4}])
+        self.assertEqual([r['day'] for r in context['recent_daily']],[day])
+        self.assertEqual(context['health_history_coverage']['latest_weight']['day'],day)
 
 
 if __name__=='__main__':unittest.main()
