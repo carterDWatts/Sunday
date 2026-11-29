@@ -2,6 +2,7 @@ const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict
 const base=process.env.SUNDAY_TEST_ORIGIN||'http://127.0.0.1:18803';
 (async()=>{for(const engine of [chromium,webkit])for(const theme of ['sunday','evil-winter']){
  const browser=await engine.launch(),context=await browser.newContext({viewport:{width:393,height:852},isMobile:true,hasTouch:true,serviceWorkers:'block'}),page=await context.newPage(),errors=[];
+ await page.addInitScript(()=>{const interval=window.setInterval;window.setInterval=(fn,ms,...args)=>{if(ms===15000)window.cardioTestPoll=fn;return interval(fn,ms,...args)}});
  page.setDefaultTimeout(12000);page.on('pageerror',e=>errors.push(e.message));
  const tap=(a,id)=>page.locator(`[data-endurance="${a}"]${id===undefined?'':`[data-eid="${id}"]`}:visible`).first().tap();
  const close=()=>page.locator('#modal [data-action=close]').tap();
@@ -15,6 +16,7 @@ const base=process.env.SUNDAY_TEST_ORIGIN||'http://127.0.0.1:18803';
   await page.getByRole('button',{name:'Start plan',exact:true}).tap();await page.locator('.endurance-next').waitFor();
   assert.equal(await page.evaluate(()=>data.endurance.active.cursor),0);assert.equal(await page.evaluate(()=>data.endurance.active.schedule.length),27);
   await page.screenshot({path:`/tmp/sunday-endurance-${engine.name()}-${theme}.png`});
+  assert.equal(await page.evaluate(async()=>{const control=document.querySelector('.endurance-next');await new Promise(resolve=>setTimeout(resolve,350));await window.cardioTestPoll();return control===document.querySelector('.endurance-next')}),true,'An unchanged background response must preserve the tapped control');
   const original=await page.evaluate(()=>JSON.stringify(data.endurance.active.original_schedule));
   await page.locator('[data-action=nav][data-id=today]').tap();
   assert.equal(await page.locator('.today-workout + .today-endurance').count(),1);
