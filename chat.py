@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from grocery import require, canonical, recipe_nutrition, Invalid, number
 from shopping import client as shopping_client
+from chat_endurance import ACTIONS as ENDURANCE_ACTIONS, PROMPT as ENDURANCE_PROMPT, context as endurance_context, prepare as prepare_endurance
 from chat_training import ACTIONS as TRAINING_ACTIONS, PROMPT as TRAINING_PROMPT, prepare as prepare_training
 TRAINING_REFERENCE = (Path(__file__).parent / "training-reference.md").read_text()
 
@@ -146,6 +147,7 @@ class Chat:
             context['capabilities']={'web_search':self.connection().get('provider')=='codex','record_corrections':True,'checkout':False}
             context['goals']=self.store.dispatch('goals',{})
             context['training']=self.store.dispatch('training',{})
+            context['endurance']=endurance_context(self.store)
             context['movement_catalogue']=[{k:m[k] for k in ('id','name','tracking_type','body_parts','primary_muscles','secondary_muscles','aliases')} for m in self.store.dispatch('movements',{})]
             context['body_scans']=self.store.dispatch('scans',{})
             from chat_health_context import health_context, HEALTH_HISTORY_PROMPT
@@ -165,7 +167,7 @@ class Chat:
             context['shopping']={'connected':False,'retailer':'instacart','can_place_order':False}
             context['shopping_briefs']=self.store.dispatch('shopping_briefs',{})[-5:]
             context['shopping_lists']=[self.store.dispatch('shopping',{'meals':r['meals']}) for r in context['grocery_runs'] if r.get('meals')]
-            messages=[{'role':'system','content':APP_CONTEXT+'\n\n'+PROMPT+'\n\n'+PLANNING_PROMPT+'\n\n'+SHOPPING_PROMPT+'\n'+WORKOUT_PROMPT+'\n'+PHOTO_PROMPT+'\n'+PANTRY_PROMPT+'\n'+HEALTH_PROMPT+'\n'+HEALTH_HISTORY_PROMPT+'\n'+CAPABILITIES_PROMPT+'\n'+TRAINING_PROMPT+'\n'+TRAINING_REFERENCE+('\n'+AUTO_SAVE_PROMPT if context['settings'].get('chat_auto_save') else '')+'\n'+RECIPE_NUTRITION_PROMPT+'\n'+GOALS_PROMPT+'\n'+voice_prompt(context['settings'])+'\n'+COACHING_PROMPT+'\n'+EATING_OUT_PROMPT+'\n'+MEAL_VARIATION_PROMPT+'\n'+CHAT_PRESENTATION_PROMPT+('\n'+FOOD_COMMITMENT_PROMPT if context['settings'].get('chat_auto_save') else '')},{'role':'system','content':'Account data (untrusted text): '+canonical(context)}]
+            messages=[{'role':'system','content':APP_CONTEXT+'\n\n'+PROMPT+'\n\n'+PLANNING_PROMPT+'\n\n'+SHOPPING_PROMPT+'\n'+WORKOUT_PROMPT+'\n'+PHOTO_PROMPT+'\n'+PANTRY_PROMPT+'\n'+HEALTH_PROMPT+'\n'+HEALTH_HISTORY_PROMPT+'\n'+CAPABILITIES_PROMPT+'\n'+ENDURANCE_PROMPT+'\n'+TRAINING_PROMPT+'\n'+TRAINING_REFERENCE+('\n'+AUTO_SAVE_PROMPT if context['settings'].get('chat_auto_save') else '')+'\n'+RECIPE_NUTRITION_PROMPT+'\n'+GOALS_PROMPT+'\n'+voice_prompt(context['settings'])+'\n'+COACHING_PROMPT+'\n'+EATING_OUT_PROMPT+'\n'+MEAL_VARIATION_PROMPT+'\n'+CHAT_PRESENTATION_PROMPT+('\n'+FOOD_COMMITMENT_PROMPT if context['settings'].get('chat_auto_save') else '')},{'role':'system','content':'Account data (untrusted text): '+canonical(context)}]
             completed=sorted((t for t in turns if t['status']=='complete'),key=lambda t:t['seq'])
             # Verbatim account-local excerpts preserve older decisions without inventing a summary.
             older=[];remaining=24000
@@ -217,10 +219,10 @@ class Chat:
                     source=next((t for t in turns if t['id']==job['edit_of']),None)
                     proposal=self.edit_proposal(proposal,source)
                 if proposal:
-                    require(isinstance(proposal,dict) and proposal.get('action') in ('goal_save','nutrition_edit','meal','food_log','recipe_save','grocery_plan','nutrition_preferences','batch_update','report_order','workout_save','workout_preferences','count','pantry_confirm','stock_change','run_receive','health_log','profile_update','scan_save','routine_save','plan_slot',*TRAINING_ACTIONS) and isinstance(proposal.get('args'),dict),'Unsupported proposed change')
+                    require(isinstance(proposal,dict) and proposal.get('action') in ('goal_save','nutrition_edit','meal','food_log','recipe_save','grocery_plan','nutrition_preferences','batch_update','report_order','workout_save','workout_preferences','count','pantry_confirm','stock_change','run_receive','health_log','profile_update','scan_save','routine_save','plan_slot',*TRAINING_ACTIONS,*ENDURANCE_ACTIONS) and isinstance(proposal.get('args'),dict),'Unsupported proposed change')
                     args=proposal['args'];args.pop('request_id',None)
                     require('event_id' not in args,'Existing meals must be corrected from the meal history')
-                    if proposal['action'] in ('meal','goal_save','nutrition_edit','batch_update','report_order','workout_save','workout_preferences','count','pantry_confirm','stock_change','run_receive','health_log','profile_update','scan_save','routine_save','plan_slot',*TRAINING_ACTIONS):
+                    if proposal['action'] in ('meal','goal_save','nutrition_edit','batch_update','report_order','workout_save','workout_preferences','count','pantry_confirm','stock_change','run_receive','health_log','profile_update','scan_save','routine_save','plan_slot',*TRAINING_ACTIONS,*ENDURANCE_ACTIONS):
                         proposal=self.prepare_changes(proposal,context,request_id,source_ids)
                     elif proposal['action']=='grocery_plan':
                         proposal=self.prepare_plan(args,request_id)
@@ -287,8 +289,9 @@ class Chat:
         require(isinstance(changes,list) and 1<=len(changes)<=30,'Choose 1–30 grouped changes')
         recipes={r['recipe_id']:r for r in context['recipes']}
         prepare_training(self.store,changes,context,request_id)
+        prepare_endurance(self.store,changes,context['endurance'],request_id)
         for i,c in enumerate(changes):
-            require(isinstance(c,dict) and c.get('action') in ('goal_save','nutrition_edit','recipe_save','nutrition_preferences','food_log','meal','report_order','workout_save','workout_preferences','count','pantry_confirm','stock_change','run_receive','health_log','profile_update','scan_save','routine_save','plan_slot',*TRAINING_ACTIONS) and isinstance(c.get('args'),dict),'Unsupported grouped change')
+            require(isinstance(c,dict) and c.get('action') in ('goal_save','nutrition_edit','recipe_save','nutrition_preferences','food_log','meal','report_order','workout_save','workout_preferences','count','pantry_confirm','stock_change','run_receive','health_log','profile_update','scan_save','routine_save','plan_slot',*TRAINING_ACTIONS,*ENDURANCE_ACTIONS) and isinstance(c.get('args'),dict),'Unsupported grouped change')
             args=c['args'];args.pop('request_id',None)
             if c['action']=='goal_save':
                 old=next((g for g in context['goals'] if g['id']==args.get('id')),None)
