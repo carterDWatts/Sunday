@@ -1,0 +1,1 @@
+Chat can read saved morning weights and past daily measurements even when the imported calendar includes blank future dates. Daily measurements and DXA scans remain separate records.
