@@ -12,8 +12,8 @@ changes lifting programs, completion, volume, rest timers or nutrition targets. 
    starting session. Distance plans require the user's current continuous-distance
    baseline. Custom plans have explicit run/walk intervals and a time milestone.
 3. Read today's running target and effort in Cardio or Today. Full intervals,
-   warm-up and cooldown are under Details. Foundation sessions use a comfortable
-   pace, following NHS guidance; they do not prescribe a fixed speed. Record in Strava on the
+   warm-up and cooldown are under Details. Targets use the account unit setting, including min/mi or min/km. Pace ranges
+   adapt from recent run entries; without qualifying history, the effort label remains. Record in Strava on the
    phone. The existing server importer runs independently of an open Sunday app.
 4. A unique recording in the current session's date window is linked automatically.
    Multiple recordings on one day, an already linked recording, or a recording
@@ -75,3 +75,22 @@ matching test, and `tests/test_chat_endurance.py` cover schedules, original snap
 complete-plan progression, regressions, missing feedback, imports, account isolation,
 atomic edits and retries. `tests/test_endurance_browser.cjs` and
 `EnduranceFlowUITests` use `tests/endurance_flow_server.py` with disposable accounts.
+
+## Personal pace targets
+
+Pace suggestions use the median of up to five recordings in the past 60 days per
+intensity (easy, steady or hard). A recording qualifies only with explicit no-walking
+feedback and known intensity; linked plan runs also need a completed review. Pain,
+shortened/pending sessions, expired imports and invalid measurements are excluded.
+Warm-up/cool-down walks must be outside a recording marked as run-only. Aggregate
+run/walk totals never establish running pace. Manual logs and standalone Strava runs
+can supply this feedback under Run details; plan runs use their existing review.
+
+The displayed range is ±2.5% around that median, rounded outward to five seconds in
+the selected pace unit. Easy runs rated Kinda hard/Very hard contribute a 5%/10%
+slower observation. Easier ratings do not force faster targets. This is Sunday's
+transparent application heuristic, not an NHS rule or a physiological prediction.
+Targets adapt only with evidence; future calendar dates do not imply faster pace.
+Profile values remain in seconds/metre so switching units never retrains the model.
+Original schedules and recorded-attempt targets retain their snapshots. Explicit
+feedback edits recalculate upcoming suggestions and do not rewrite past targets.

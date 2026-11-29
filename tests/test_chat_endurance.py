@@ -10,6 +10,14 @@ class ChatEnduranceTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.s=Store(Path(self.temp.name)/'health.sqlite');self.c=Chat(self.s,'test')
         self.s.dispatch('settings',{'request_id':'settings','chat_auto_save':True})
     def tearDown(self):self.temp.cleanup()
+    def test_agent_receives_learned_pace_and_can_correct_run_feedback(self):
+        from chat_endurance import context
+        run=self.s.dispatch('endurance_run_save',{'request_id':'pace-run','distance_m':3218.688,'moving_seconds':1200,'continuous':True,'intensity':'easy'})
+        snapshot=context(self.s)
+        self.assertAlmostEqual(snapshot['pace_profiles']['easy']['seconds_per_m']*1609.344,600)
+        result=self.send([{'action':'endurance_run_review','args':{'id':run['id'],'continuous':False,'intensity':'easy'}}])
+        self.assertTrue(result['saved'])
+        self.assertEqual(self.s.dispatch('endurance')['pace_profiles'],{})
     def send(self,changes):
         reply={'message':'Updated the running plan.','proposal':{'action':'batch_update','args':{'changes':copy.deepcopy(changes)}}}
         with patch.object(self.c,'connection',return_value={'name':'test'}),patch.object(self.c,'model',return_value=reply) as model:

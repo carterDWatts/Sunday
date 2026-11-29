@@ -5,8 +5,9 @@ import time
 import uuid
 from grocery import require, checked_date, number
 from endurance_plans import make_plan, prescription
+from endurance_pace import learn_paces, apply_paces
 
-WRITE_ACTIONS={'endurance_start','endurance_plan_save','endurance_plan_delete','endurance_activate','endurance_adjust','endurance_feedback','endurance_run_save'}
+WRITE_ACTIONS={'endurance_start','endurance_plan_save','endurance_plan_delete','endurance_activate','endurance_adjust','endurance_feedback','endurance_run_save','endurance_run_review'}
 
 
 def plus(day, days):return (date.fromisoformat(day)+timedelta(days=days)).isoformat()
@@ -23,6 +24,11 @@ def activities(s,db,today):
 
 def attempts(s,db,e):
     return sorted([r for r in s.all(db,'endurance_attempt') if r['enrollment_id']==e['id']],key=lambda r:(r['date'],r['id']))
+
+
+def paces(s,db,today,exclude=()):
+    return learn_paces(activities(s,db,today),{r['id']:r for r in s.all(db,'endurance_run_review')},
+                       s.all(db,'endurance_attempt'),today,exclude)
 
 
 def revision(old,args,label='Plan'):
@@ -124,7 +130,7 @@ def activate(s,db,a):
     index=a.get('start_index',0);require(type(index) is int and 0<=index<len(plan['workouts']),'Choose a starting session')
     e={'id':str(uuid.uuid4()),'plan_id':plan['id'],'plan':copy.deepcopy(plan),'original_plan':copy.deepcopy(plan),
        'start_date':start,'start_index':index,'paused':False,'revision':1,'moves':{},'ignored':[]}
-    e['original_schedule']=schedule(e,[],start)[0]
+    e['original_schedule']=apply_paces(schedule(e,[],start)[0],paces(s,db,today))
     s.put(db,'endurance_enrollment',e['id'],e)
     current.update(enrollment_id=e['id'],revision=current['revision']+1);s.put(db,'endurance_state','current',current)
     reconcile(s,db)
@@ -132,6 +138,8 @@ def activate(s,db,a):
 
 
 def add_attempt(s,db,e,run,scheduled):
+    scheduled=copy.deepcopy(scheduled)
+    apply_paces([scheduled],paces(s,db,run['date'],exclude=(run['id'],)))
     row={'id':str(uuid.uuid4()),'enrollment_id':e['id'],'activity_id':run['id'],
          'date':run['date'],'scheduled_date':scheduled['date'],'workout_index':scheduled['workout_index'],
          'prescription':copy.deepcopy(scheduled['prescription']),'completion':None,'difficulty':None,'pain':False,'continuous':False,'revision':1}
@@ -170,7 +178,7 @@ def feedback(s,db,a):
         target=row['prescription']
         require(run['moving_seconds']>=target['run_seconds']*.8 and run['distance_m']>=(target.get('distance_m') or 0)*.9,
                 'Recorded run is shorter than this session. Choose Shortened or link the correct run.')
-    row.update(completion=completion,difficulty=difficulty,pain=pain,continuous=continuous,revision=row['revision']+1)
+    row.update(completion=completion,difficulty=difficulty,pain=pain,continuous=continuous,revision=row['revision']+1,updated_at=time.time())
     s.put(db,'endurance_attempt',row['id'],row)
     e=s.get(db,'endurance_enrollment',row['enrollment_id'])
     if pain:e['paused']=True;e['pause_reason']='Pain reported'
@@ -226,7 +234,24 @@ def run_save(s,db,a):
     name=a.get('name') or 'Run';require(isinstance(name,str) and len(name)<=120,'Use a shorter run name')
     row={'id':ident,'source':'manual','name':name,'date':day,'started_at':day+'T12:00:00',
          'distance_m':distance,'moving_seconds':seconds,'elapsed_seconds':seconds,'elevation_m':None,'average_heartrate':None}
-    s.put(db,'endurance_activity',ident,row);reconcile(s,db);return row
+    s.put(db,'endurance_activity',ident,row)
+    if a.get('continuous') or a.get('intensity'):
+        run_review(s,db,{**a,'id':ident,'expected_revision':0})
+    reconcile(s,db);return row
+
+
+def run_review(s,db,a):
+    ident=a.get('id');require(ident in activities(s,db,s.current_day(db)),'Run unavailable')
+    old=s.get(db,'endurance_run_review',ident) or {'revision':0}
+    revision(old,a,'Run feedback')
+    continuous=a.get('continuous',False);pain=a.get('pain',False)
+    intensity=a.get('intensity');difficulty=a.get('difficulty')
+    require(type(continuous) is bool and type(pain) is bool,'Invalid run feedback')
+    require(intensity in (None,'easy','steady','hard'),'Choose easy, steady or hard')
+    require(difficulty is None or type(difficulty) is int and 1<=difficulty<=4,'Choose a difficulty from 1 to 4')
+    row={'id':ident,'continuous':continuous,'intensity':intensity,'difficulty':difficulty,
+         'pain':pain,'revision':old['revision']+1,'updated_at':time.time()}
+    s.put(db,'endurance_run_review',ident,row);return row
 
 
 def milestones(e,rows,runs,forecast):
@@ -257,10 +282,14 @@ def analytics(runs,today):
 
 def overview(s,db,a=None):
     today=s.current_day(db);runs=activities(s,db,today);e=enrollment(s,db)
+    profiles=paces(s,db,today)
+    reviews={r['id']:r for r in s.all(db,'endurance_run_review') if r['id'] in runs}
     result={'plans':s.all(db,'endurance_plan'),'state':state(s,db),'active':None,
-            'activities':sorted(runs.values(),key=lambda r:(r['date'],r['id']),reverse=True)[:100],'analytics':analytics(runs,today)}
+            'activities':sorted(runs.values(),key=lambda r:(r['date'],r['id']),reverse=True)[:100],'analytics':analytics(runs,today),
+            'pace_profiles':profiles,'run_reviews':reviews}
     if not e:return result
     rows=attempts(s,db,e);forecast,cursor,reasons=schedule(e,rows,today)
+    apply_paces(forecast,profiles)
     active={k:v for k,v in e.items() if k not in ('original_plan','ignored')}
     active.update(schedule=forecast,cursor=cursor,adjustments=reasons[-12:],complete=cursor>=len(e['plan']['workouts']),
                   attempts=[{**r,'activity':runs.get(r.get('activity_id'))} for r in rows if not r.get('excluded')],
