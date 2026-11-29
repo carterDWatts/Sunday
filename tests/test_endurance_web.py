@@ -1,0 +1,24 @@
+import unittest
+from tests.test_strava_web import StravaWebTests
+
+class EnduranceWebTests(unittest.TestCase):
+    setUp=StravaWebTests.setUp
+    tearDown=StravaWebTests.tearDown
+    call=StravaWebTests.call
+    def test_auth_origin_and_account_binding(self):
+        self.assertEqual(self.call('/api/endurance')[0],401)
+        payload={'account_id':'owner','action':'endurance_plan_save','args':{'request_id':'one','expected_revision':0}}
+        self.assertEqual(self.call('/api/endurance/action',payload,self.owner,origin='https://wrong.test')[0],403)
+        self.assertEqual(self.call('/api/endurance/action',payload,self.other)[0],400)
+        self.assertEqual(self.call('/api/endurance/action',payload,self.owner)[0],200)
+        self.assertEqual(self.call('/api/endurance',token=self.other)[1]['plans'],[])
+        self.assertEqual(len(self.call('/api/state',token=self.owner)[1]['endurance']['plans']),1)
+    def test_retry_and_stale_revision(self):
+        payload={'account_id':'owner','action':'endurance_plan_save','args':{'request_id':'one','expected_revision':0}}
+        first=self.call('/api/endurance/action',payload,self.owner)
+        self.assertEqual(first,self.call('/api/endurance/action',payload,self.owner))
+        payload['args'].update(id=first[1]['result']['id'],request_id='two')
+        self.assertEqual(self.call('/api/endurance/action',payload,self.owner)[0],400)
+    def test_no_unrelated_actions_through_endpoint(self):
+        payload={'account_id':'owner','action':'health_log','args':{'request_id':'bad','weight_lb':150}}
+        self.assertEqual(self.call('/api/endurance/action',payload,self.owner)[0],400)

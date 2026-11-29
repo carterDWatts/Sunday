@@ -255,6 +255,9 @@ def make_server(store,host,port,origin,admin_token,dev=False):
             if path=='/api/chat':
                 if not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
                 return self.send(200,Chat(auth.user_store(self.session()),auth.account(self.session())['id']).history())
+            if path=='/api/endurance':
+                if not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
+                return self.send(200,auth.user_store(self.session()).dispatch('endurance',{}))
             if path=='/api/strava':
                 if not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
                 return self.send(200,strava.view(auth.account(self.session())['id']))
@@ -266,7 +269,7 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                     db.execute('BEGIN')
                     result={'today':today(),'recipes':user_store.do_recipes(db,{}),'inventory':user_store.do_inventory(db,{}),
                         'daily':user_store.do_daily(db,{}),'nutrition':user_store.do_nutrition(db,{}),
-                        'goals':user_store.do_goals(db,{}),'training':user_store.do_training(db,{}),'workouts':user_store.do_workouts(db,{}),'scans':user_store.do_scans(db,{}),
+                        'endurance':user_store.do_endurance(db,{}),'goals':user_store.do_goals(db,{}),'training':user_store.do_training(db,{}),'workouts':user_store.do_workouts(db,{}),'scans':user_store.do_scans(db,{}),
                         'meal_variations':user_store.do_meal_variations(db,{}),'plan_assessments':user_store.do_plan_assessments(db,{}),'plans':user_store.all(db,'plan'),'runs':user_store.do_runs(db,{}),'events':user_store.do_events(db,{}),
                         'settings':user_store.get(db,'meta','settings',{}),
                         'account':auth.account(self.session())}
@@ -329,6 +332,12 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                     session=auth.login(body,path.rsplit('/',1)[1])
                     return self.send(200,{'ok':True},cookie=self.cookie(session))
                 if path!='/action' and not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
+                if path=='/api/endurance/action':
+                    from endurance import WRITE_ACTIONS
+                    require(body.get('account_id')==auth.account(self.session())['id'],'Account changed. Reopen Endurance.')
+                    require(body.get('action') in WRITE_ACTIONS,'Unsupported Endurance action')
+                    result=auth.user_store(self.session()).dispatch(body['action'],body.get('args',{}))
+                    return self.send(200,{'result':result})
                 if path=='/api/strava/sync':
                     account=auth.account(self.session())['id']
                     require(body.get('account_id')==account,'Account changed. Reopen Sunday before syncing.')

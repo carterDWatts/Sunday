@@ -195,7 +195,8 @@ class Store:
         require(isinstance(changes,list) and 1<=len(changes)<=30,'Choose 1–30 changes')
         allowed={'goal_save','nutrition_edit','plan_slot','routine_save','health_log','profile_update','scan_save','count','pantry_confirm','stock_change','run_receive','workout_save','workout_preferences','recipe_save','nutrition_preferences','food_log','meal','report_order'}
         from chat_training import ACTIONS as training_actions
-        allowed |= training_actions
+        from endurance import WRITE_ACTIONS
+        allowed |= training_actions | WRITE_ACTIONS
         seen=set();results=[];updated_slots={}
         for change in changes:
             require(isinstance(change,dict) and change.get('action') in allowed and isinstance(change.get('args'),dict),'Unsupported grouped change')
@@ -1168,6 +1169,38 @@ class Store:
     def do_scans(self, db, a):
         return [dict(r) for r in db.execute('SELECT * FROM body_scans ORDER BY day')]
 
+    def do_endurance(self, db, a):
+        from endurance import overview
+        return overview(self, db, a)
+
+    def do_endurance_start(self, db, a):
+        from endurance import start
+        return start(self, db, a)
+
+    def do_endurance_plan_save(self, db, a):
+        from endurance import plan_save
+        return plan_save(self, db, a)
+
+    def do_endurance_plan_delete(self, db, a):
+        from endurance import plan_delete
+        return plan_delete(self, db, a)
+
+    def do_endurance_activate(self, db, a):
+        from endurance import activate
+        return activate(self, db, a)
+
+    def do_endurance_adjust(self, db, a):
+        from endurance import adjust
+        return adjust(self, db, a)
+
+    def do_endurance_feedback(self, db, a):
+        from endurance import feedback
+        return feedback(self, db, a)
+
+    def do_endurance_run_save(self, db, a):
+        from endurance import run_save
+        return run_save(self, db, a)
+
     def do_predictions(self, db, a):
         return {'settings':[dict(r) for r in db.execute('SELECT * FROM prediction_settings')],
                 'imported_snapshots':[dict(r) for r in db.execute('SELECT * FROM prediction_records')],
@@ -1199,8 +1232,8 @@ class Store:
                 'nutrition_entries': [dict(r) for r in db.execute('SELECT * FROM nutrition_entries ORDER BY day,id')]}
 
 
-READ_ACTIONS = {'movements','meal_variations','goals','day_plan','training','plan_assessments', 'shopping_briefs', 'status', 'recipes', 'inventory', 'events', 'shopping', 'orders', 'export', 'daily', 'nutrition', 'workouts', 'scans', 'predictions', 'history', 'source', 'runs'}
-ACTIONS = READ_ACTIONS | {'program_save','program_activate','program_delete','program_rest','routine_delete','training_library','movement_save','goal_save','nutrition_edit','plan_slot','routine_save','training_session','health_log','profile_update','scan_save','workout_save','workout_preferences','batch_update','report_order', 'nutrition_preferences', 'shopping_handoff', 'catalogue_import', 'count', 'stock_change', 'meal', 'plan', 'settings',
+READ_ACTIONS = {'endurance','movements','meal_variations','goals','day_plan','training','plan_assessments', 'shopping_briefs', 'status', 'recipes', 'inventory', 'events', 'shopping', 'orders', 'export', 'daily', 'nutrition', 'workouts', 'scans', 'predictions', 'history', 'source', 'runs'}
+ACTIONS = READ_ACTIONS | {'endurance_start','endurance_plan_save','endurance_plan_delete','endurance_activate','endurance_adjust','endurance_feedback','endurance_run_save','program_save','program_activate','program_delete','program_rest','routine_delete','training_library','movement_save','goal_save','nutrition_edit','plan_slot','routine_save','training_session','health_log','profile_update','scan_save','workout_save','workout_preferences','batch_update','report_order', 'nutrition_preferences', 'shopping_handoff', 'catalogue_import', 'count', 'stock_change', 'meal', 'plan', 'settings',
                           'product', 'order_draft', 'order_placed', 'receive', 'pantry_confirm', 'daily_update', 'run_save', 'run_order', 'run_receive', 'run_approve', 'recipe_save', 'food_log', 'grocery_plan'}
 
 

@@ -1,0 +1,299 @@
+"""Account-local running plans, immutable baselines and evidence-gated progression."""
+import copy
+from datetime import date, timedelta
+import time
+import uuid
+from grocery import require, checked_date, number
+from endurance_plans import make_plan, prescription
+
+WRITE_ACTIONS={'endurance_start','endurance_plan_save','endurance_plan_delete','endurance_activate','endurance_adjust','endurance_feedback','endurance_run_save'}
+
+
+def plus(day, days):return (date.fromisoformat(day)+timedelta(days=days)).isoformat()
+def state(s,db):return s.get(db,'endurance_state','current',{'revision':0,'enrollment_id':None})
+def enrollment(s,db):
+    current=state(s,db)
+    return s.get(db,'endurance_enrollment',current['enrollment_id']) if current['enrollment_id'] else None
+
+
+def activities(s,db,today):
+    return {r['id']:r for r in s.all(db,'endurance_activity') if r.get('date','')<=today and
+            (r.get('source')!='strava' or r.get('fetched_at',0)>time.time()-7*86400)}
+
+
+def attempts(s,db,e):
+    return sorted([r for r in s.all(db,'endurance_attempt') if r['enrollment_id']==e['id']],key=lambda r:(r['date'],r['id']))
+
+
+def revision(old,args,label='Plan'):
+    require(args.get('expected_revision')==old.get('revision',0),label+' changed; refresh first')
+
+
+def bump(s,db,e):
+    e['revision']+=1;s.put(db,'endurance_enrollment',e['id'],e)
+
+
+def next_day(start,weekdays,blocked=()):
+    for i in range(370):
+        day=plus(start,i)
+        if date.fromisoformat(day).weekday() in weekdays and day not in blocked:return day
+    require(False,'No available run day; change your selected days or leg-day spacing')
+
+
+def leg_days(s,db,start,end):
+    """Only explicit muscle classifications; do not infer recovery from load alone."""
+    from movements import listing
+    from programs import expected
+    catalogue={m['name'].casefold():m for m in listing(s,db,{})}
+    def lower(sets):
+        return any(any(part in str(catalogue.get(r.get('exercise','').casefold(),{}).get('body_parts',[])).lower()
+                       for part in ('leg','glute','hip')) for r in sets)
+    days=set()
+    for run in s.do_workouts(db,{}):
+        if start<=run['day']<=end and lower(s.do_workouts(db,{'session_id':run['id']})['sets']):days.add(run['day'])
+    # Weekly/cyclic strength schedules can be projected; flexible sequences cannot.
+    for i in range(min(90,(date.fromisoformat(end)-date.fromisoformat(start)).days+1)):
+        day=plus(start,i);item=expected(s,db,day)
+        if item and item.get('mode') in ('weekly','cycle') and item.get('routine_id'):
+            routine=s.get(db,'routine',item['routine_id'])
+            if routine and lower(routine['sets']):days.add(day)
+    return days
+
+
+def progress(e,rows):
+    cursor=e['start_index'];reasons=[];hard=[]
+    for row in rows:
+        if row.get('excluded') or row.get('skipped'):continue
+        if row['workout_index']!=cursor:continue
+        rating=row.get('difficulty');completed=row.get('completion')=='completed'
+        if row.get('pain'):
+            reasons.append({'date':row['date'],'reason':'Pain reported'});continue
+        if not completed:
+            reasons.append({'date':row['date'],'reason':'Shortened run' if row.get('completion')=='shortened' else 'Awaiting review'});continue
+        easy=row['prescription']['intensity']=='easy'
+        hard.append(rating==1)
+        if easy and rating in (1,2):
+            if len(hard)>=2 and all(hard[-2:]):
+                cursor=max(e['start_index'],cursor-1);hard=[]
+                reasons.append({'date':row['date'],'reason':'Step back after repeated difficulty'})
+            else:reasons.append({'date':row['date'],'reason':'Repeat after a difficult run'})
+            continue
+        cursor+=1;hard=[]
+    return min(cursor,len(e['plan']['workouts'])),reasons
+
+
+def schedule(e,rows,today,blocked=()):
+    cursor,reasons=progress(e,rows)
+    latest=max([r['date'] for r in rows if not r.get('excluded')],default=None)
+    earliest=max(e['start_date'],plus(latest,2) if latest else e['start_date'])
+    nominal=next_day(earliest,e['plan']['weekdays'])
+    if nominal<today and cursor<len(e['plan']['workouts']):
+        reasons.append({'date':today,'reason':'Missed session','from':nominal})
+    if e.get('paused'):return [],cursor,reasons
+    start=max(today,earliest);out=[]
+    for index in range(cursor,len(e['plan']['workouts'])):
+        override=e.get('moves',{}).get(str(index))
+        day=override if override and override>=start and override not in blocked else next_day(start,e['plan']['weekdays'],blocked)
+        row={'id':e['id']+':'+str(index),'workout_index':index,'date':day,
+             'prescription':prescription(e['plan']['workouts'][index]),'projected':index>cursor}
+        out.append(row);start=plus(day,2)
+    return out,cursor,reasons
+
+
+def blocked_days(s,db,e,today):
+    if not e['plan'].get('separate_legs'):return set()
+    legs=leg_days(s,db,plus(today,-1),plus(today,90))
+    return legs|{plus(day,1) for day in legs}
+
+
+def plan_save(s,db,a):
+    ident=a.get('id') or str(uuid.uuid4());require(isinstance(ident,str) and 0<len(ident)<=150,'Invalid plan')
+    old=s.get(db,'endurance_plan',ident);revision(old or {'revision':0},a)
+    plan={'id':ident,**make_plan(a,old),'revision':(old or {}).get('revision',0)+1}
+    e=enrollment(s,db)
+    if old and e and e['plan_id']==ident:
+        cursor,_=progress(e,attempts(s,db,e))
+        require(len(plan['workouts'])>=cursor and plan['workouts'][:cursor]==old['workouts'][:cursor],'Completed sessions cannot be changed; edit upcoming runs')
+        # The original prescription and calendar are immutable, including after edits.
+        e['plan']=copy.deepcopy(plan);bump(s,db,e)
+    s.put(db,'endurance_plan',ident,plan)
+    return plan
+
+
+def start(s,db,a):
+    require(a.get('expected_state_revision')==state(s,db)['revision'],'Active plan changed; refresh first')
+    require(isinstance(a.get('plan'),dict),'Choose a plan')
+    plan=plan_save(s,db,a['plan'])
+    activate(s,db,{'plan_id':plan['id'],'plan_revision':plan['revision'],'expected_revision':a['expected_state_revision'],
+                    'start_date':a.get('start_date',s.current_day(db)),'start_index':a.get('start_index',0)})
+    return plan
+
+
+def plan_delete(s,db,a):
+    plan=s.get(db,'endurance_plan',a.get('id'));require(plan,'Plan not found');revision(plan,a)
+    current=state(s,db);require(a.get('expected_state_revision')==current['revision'],'Active plan changed; refresh first')
+    e=enrollment(s,db)
+    if e and e['plan_id']==plan['id']:
+        current.update(enrollment_id=None,revision=current['revision']+1);s.put(db,'endurance_state','current',current)
+    db.execute("DELETE FROM documents WHERE kind='endurance_plan' AND id=?",(plan['id'],))
+    return {'deleted':plan['id']}
+
+
+def activate(s,db,a):
+    current=state(s,db);revision(current,a,'Active plan')
+    if a.get('plan_id') is None:
+        current.update(enrollment_id=None,revision=current['revision']+1);s.put(db,'endurance_state','current',current);return current
+    plan=s.get(db,'endurance_plan',a.get('plan_id'));require(plan,'Plan not found')
+    require(a.get('plan_revision')==plan['revision'],'Plan changed; refresh first')
+    today=s.current_day(db);start=checked_date(a.get('start_date',today))
+    require(plus(today,-365)<=start<=plus(today,365),'Choose a start date within one year')
+    index=a.get('start_index',0);require(type(index) is int and 0<=index<len(plan['workouts']),'Choose a starting session')
+    e={'id':str(uuid.uuid4()),'plan_id':plan['id'],'plan':copy.deepcopy(plan),'original_plan':copy.deepcopy(plan),
+       'start_date':start,'start_index':index,'paused':False,'revision':1,'moves':{},'ignored':[]}
+    e['original_schedule']=schedule(e,[],start,blocked_days(s,db,e,start))[0]
+    s.put(db,'endurance_enrollment',e['id'],e)
+    current.update(enrollment_id=e['id'],revision=current['revision']+1);s.put(db,'endurance_state','current',current)
+    reconcile(s,db)
+    return current
+
+
+def add_attempt(s,db,e,run,scheduled):
+    row={'id':str(uuid.uuid4()),'enrollment_id':e['id'],'activity_id':run['id'],
+         'date':run['date'],'scheduled_date':scheduled['date'],'workout_index':scheduled['workout_index'],
+         'prescription':copy.deepcopy(scheduled['prescription']),'completion':None,'difficulty':None,'pain':False,'continuous':False,'revision':1}
+    s.put(db,'endurance_attempt',row['id'],row);bump(s,db,e);return row
+
+
+def reconcile(s,db):
+    """Import matching is durable, account-local and independent of an open phone."""
+    e=enrollment(s,db)
+    if not e or e.get('paused'):return
+    today=s.current_day(db);runs=activities(s,db,today);rows=attempts(s,db,e)
+    if any(not r.get('excluded') and not r.get('skipped') and r.get('completion') is None for r in rows):return
+    used={r.get('activity_id') for r in s.all(db,'endurance_attempt') if not r.get('excluded')}
+    candidates=[r for r in runs.values() if r['id'] not in used and r['id'] not in e.get('ignored',[]) and r['date']>=e['start_date']]
+    for run in sorted(candidates,key=lambda r:(r['date'],r.get('started_at',''),r['id'])):
+        # Two recordings that day require an explicit choice; do not guess which run.
+        if sum(r['date']==run['date'] for r in candidates)>1:continue
+        latest=max([r['date'] for r in rows if not r.get('excluded')],default=None)
+        earliest=next_day(max(e['start_date'],plus(latest,2) if latest else e['start_date']),e['plan']['weekdays'])
+        if not earliest<=run['date']<=plus(earliest,7):continue
+        forecast,_,_=schedule(e,rows,earliest,blocked_days(s,db,e,earliest))
+        if not forecast:break
+        if run['date']<forecast[0]['date']:continue
+        rows.append(add_attempt(s,db,e,run,forecast[0]));break
+
+
+def feedback(s,db,a):
+    row=s.get(db,'endurance_attempt',a.get('id'));require(row and not row.get('excluded') and not row.get('skipped'),'Run not found')
+    revision(row,a,'Run review')
+    completion=a.get('completion',row.get('completion'));require(completion in (None,'completed','shortened'),'Choose completed or shortened')
+    difficulty=a.get('difficulty',row.get('difficulty'));require(difficulty is None or type(difficulty) is int and 1<=difficulty<=4,'Choose a difficulty from 1 to 4')
+    pain=a.get('pain',row.get('pain',False));continuous=a.get('continuous',row.get('continuous',False))
+    require(type(pain) is bool and type(continuous) is bool,'Invalid run review')
+    run=activities(s,db,s.current_day(db)).get(row['activity_id'])
+    if completion=='completed' and run and row.get('completion')!='completed':
+        target=row['prescription']
+        require(run['moving_seconds']>=target['run_seconds']*.8 and run['distance_m']>=(target.get('distance_m') or 0)*.9,
+                'Recorded run is shorter than this session. Choose Shortened or link the correct run.')
+    row.update(completion=completion,difficulty=difficulty,pain=pain,continuous=continuous,revision=row['revision']+1)
+    s.put(db,'endurance_attempt',row['id'],row)
+    e=s.get(db,'endurance_enrollment',row['enrollment_id'])
+    if pain:e['paused']=True;e['pause_reason']='Pain reported'
+    bump(s,db,e)
+    reconcile(s,db)
+    return row
+
+
+def adjust(s,db,a):
+    e=enrollment(s,db);require(e,'Choose an active plan');revision(e,a,'Schedule')
+    require(a.get('enrollment_id')==e['id'],'Active plan changed; refresh first')
+    mode=a.get('mode');today=s.current_day(db);rows=attempts(s,db,e)
+    forecast,cursor,_=schedule(e,rows,today,blocked_days(s,db,e,today))
+    if mode in ('pause','resume'):
+        e['paused']=mode=='pause';e['pause_reason']='Paused' if e['paused'] else None
+    elif mode=='move':
+        index=a.get('workout_index');require(type(index) is int and cursor<=index<len(e['plan']['workouts']),'Choose an upcoming run')
+        day=checked_date(a.get('date'));require(today<=day<=plus(today,365),'Choose today or a future date')
+        previous=[r['date'] for r in rows if not r.get('excluded')]+[r['date'] for r in forecast if r['workout_index']<index]
+        require(not previous or day>=plus(max(previous),2),'Leave a rest day after the preceding run')
+        require(day not in blocked_days(s,db,e,today),'This date overlaps a leg day or its recovery day')
+        e['moves']={k:v for k,v in e.get('moves',{}).items() if int(k)<index};e['moves'][str(index)]=day
+    elif mode=='skip':
+        require(forecast,'No upcoming run')
+        scheduled=forecast[0]
+        row={'id':str(uuid.uuid4()),'enrollment_id':e['id'],'date':max(today,scheduled['date']),
+             'scheduled_date':scheduled['date'],'workout_index':cursor,'prescription':scheduled['prescription'],'skipped':True,'revision':1}
+        s.put(db,'endurance_attempt',row['id'],row)
+        e.get('moves',{}).pop(str(cursor),None)
+    elif mode=='match':
+        rows=[r for r in rows if not r.get('excluded')]
+        require(not any(not r.get('skipped') and r.get('completion') is None for r in rows),'Review the linked run first')
+        run=activities(s,db,today).get(a.get('activity_id'));require(run,'Run unavailable')
+        require(run['date']>=e['start_date'],'This run predates the plan')
+        require(not any(r.get('activity_id')==run['id'] and not r.get('excluded') for r in s.all(db,'endurance_attempt')),'Run is already linked')
+        require(not rows or run['date']>=max(r['date'] for r in rows if not r.get('excluded')),'Link runs in date order')
+        planned,_,_=schedule(e,rows,run['date']);require(planned,'No remaining session')
+        require(not rows or run['date']>=plus(max(r['date'] for r in rows if not r.get('excluded')),2),'Leave a rest day between planned runs')
+        return add_attempt(s,db,e,run,planned[0])
+    elif mode=='unlink':
+        row=s.get(db,'endurance_attempt',a.get('attempt_id'));require(row and row['enrollment_id']==e['id'],'Run not found')
+        row['excluded']=True;row['revision']+=1;s.put(db,'endurance_attempt',row['id'],row)
+        e['ignored']=list(set(e.get('ignored',[])+[row.get('activity_id')]))
+    else:require(False,'Unknown schedule action')
+    bump(s,db,e);return e
+
+
+def run_save(s,db,a):
+    day=checked_date(a.get('date',s.current_day(db)));require(day<=s.current_day(db),'A completed run cannot be in the future')
+    seconds=number(a.get('moving_seconds'),'Run time',0);distance=number(a.get('distance_m'),'Distance',0)
+    require(0<seconds<=86400 and 0<distance<=200000,'Enter the actual run time and distance')
+    ident=a.get('id') or 'manual:'+str(uuid.uuid4());require(isinstance(ident,str) and ident.startswith('manual:') and len(ident)<=150,'Invalid manual run')
+    require(not s.get(db,'endurance_activity',ident),'Run already exists')
+    name=a.get('name') or 'Run';require(isinstance(name,str) and len(name)<=120,'Use a shorter run name')
+    row={'id':ident,'source':'manual','name':name,'date':day,'started_at':day+'T12:00:00',
+         'distance_m':distance,'moving_seconds':seconds,'elapsed_seconds':seconds,'elevation_m':None,'average_heartrate':None}
+    s.put(db,'endurance_activity',ident,row);reconcile(s,db);return row
+
+
+def milestones(e,rows,runs,forecast):
+    out=[]
+    for goal in e['plan']['goals']:
+        metric=goal['metric'];measurements=[]
+        for row in rows:
+            if row.get('excluded') or row.get('completion')!='completed':continue
+            value=row['prescription'].get(metric,0)
+            run=runs.get(row.get('activity_id'))
+            if row.get('continuous') and run:value=max(value,run['moving_seconds'] if metric=='continuous_seconds' else run['distance_m'])
+            measurements.append((value,row['date']))
+        achieved=[day for value,day in measurements if value>=goal['target']]
+        target=lambda schedule:next((r['date'] for r in schedule if r['prescription'].get(metric,0)>=goal['target']),None)
+        out.append({**goal,'best':max((v for v,_ in measurements),default=0),'achieved_date':min(achieved) if achieved else None,
+                    'original_date':target(e['original_schedule']),'projected_date':None if e.get('paused') else target(forecast)})
+    return out
+
+
+def analytics(runs,today):
+    weeks=[];monday=plus(today,-((date.fromisoformat(today).weekday()+1)%7))
+    for offset in range(7,-1,-1):
+        start=plus(monday,-7*offset);end=plus(start,6);selected=[r for r in runs.values() if start<=r['date']<=end]
+        weeks.append({'date':start,'distance_m':sum(r['distance_m'] for r in selected),
+                      'seconds':sum(r['moving_seconds'] for r in selected),'runs':len(selected)})
+    return {'weeks':weeks,'total_runs':len(runs)}
+
+
+def overview(s,db,a=None):
+    today=s.current_day(db);runs=activities(s,db,today);e=enrollment(s,db)
+    result={'plans':s.all(db,'endurance_plan'),'state':state(s,db),'active':None,
+            'activities':sorted(runs.values(),key=lambda r:(r['date'],r['id']),reverse=True)[:100],'analytics':analytics(runs,today)}
+    if not e:return result
+    rows=attempts(s,db,e);blocked=blocked_days(s,db,e,today);forecast,cursor,reasons=schedule(e,rows,today,blocked)
+    active={k:v for k,v in e.items() if k not in ('original_plan','ignored')}
+    active.update(schedule=forecast,cursor=cursor,adjustments=reasons[-12:],complete=cursor>=len(e['plan']['workouts']),
+                  attempts=[{**r,'activity':runs.get(r.get('activity_id'))} for r in rows if not r.get('excluded')],
+                  milestones=milestones(e,rows,runs,forecast),blocked_dates=sorted(blocked))
+    result['active']=active
+    latest=s.do_daily(db,{'date':today}) or {}
+    result['recovery']={'energy':latest.get('energy'),'sleep_hours':latest.get('sleep_hours'),
+                        'leg_days':sorted(leg_days(s,db,plus(today,-1),today))}
+    return result

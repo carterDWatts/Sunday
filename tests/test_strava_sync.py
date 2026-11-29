@@ -43,6 +43,19 @@ class StravaTests(unittest.TestCase):
     def records(self):
         with self.store.connection() as db: return self.store.all(db, 'endurance_activity')
 
+    def test_import_matches_an_active_plan_without_open_app(self):
+        from datetime import date
+        today=date.today().isoformat();day=date.fromisoformat(today).weekday()
+        plan=self.store.dispatch('endurance_start',{'request_id':'start','expected_state_revision':0,'start_date':today,
+            'plan':{'expected_revision':0,'weekdays':sorted([day,(day+2)%7,(day+4)%7])}})
+        self.sync.webhook(self.event())
+        with patch('strava_sync.request_json',return_value=activity(start_date_local=today+'T08:00:00Z')):
+            self.sync.drain_one()
+        active=self.store.dispatch('endurance')['active']
+        self.assertEqual(active['plan_id'],plan['id']);self.assertEqual(len(active['attempts']),1)
+        self.assertEqual(active['attempts'][0]['activity_id'],'strava:123')
+        self.assertIsNone(active['attempts'][0]['completion'])
+
     def test_precision_dates_and_missing_heart_rate(self):
         row = normalize(activity(), 42)
         self.assertEqual(row['distance_m'], 5102.25)

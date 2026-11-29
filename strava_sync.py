@@ -316,6 +316,10 @@ class StravaSync:
                     except StravaError as error:
                         if error.status != 404: raise
                         self.delete_activity(config, oid)
+                from endurance import reconcile
+                target=self.store(config)
+                with target.connection() as plan_db:
+                    plan_db.execute('BEGIN IMMEDIATE');reconcile(target,plan_db);plan_db.commit()
                 with self.queue() as db:
                     db.execute('DELETE FROM jobs WHERE key=? AND version=?', (row['key'], row['version']))
                     db.commit()
