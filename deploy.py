@@ -16,6 +16,18 @@ def run(*args, **kwargs):
     return subprocess.check_output(list(args), text=True, **kwargs).strip()
 
 
+def mount_arguments(source, runtime, catalogue):
+    # Docker cannot create nested mount targets under the read-only source mount.
+    (source/'runtime').mkdir(exist_ok=True)
+    mounts = ['--mount', 'type=bind,src='+str(source)+',dst=/app,readonly',
+              '--mount', 'type=bind,src='+str(runtime)+',dst=/app/runtime']
+    if catalogue.is_file():
+        (source/'data').mkdir(exist_ok=True)
+        (source/'data/movement-catalogue.sqlite').touch(exist_ok=True)
+        mounts += ['--mount', 'type=bind,src='+str(catalogue.resolve())+',dst=/app/data/movement-catalogue.sqlite,readonly']
+    return mounts
+
+
 def main(root=None):
     root = Path(root).resolve() if root else Path(__file__).resolve().parent
     if str(root) != os.environ.get('SUNDAY_DEPLOY_ROOT'):
@@ -56,7 +68,13 @@ def main(root=None):
     if not image:
         image = run('docker', 'build', '-q', '-f', str(source/'Dockerfile.web'), str(source))
     image = run('docker', 'image', 'inspect', image, '--format', '{{.Id}}')
+    catalogue = Path(os.environ.get('SUNDAY_MOVEMENT_CATALOGUE', str(root/'data/movement-catalogue.sqlite')))
+    mounts = mount_arguments(source, runtime, catalogue)
     verify_source(source, manifest)
+    # Exercise the real image and mount layout before stopping the current service.
+    probe = 'import os,web,movements;from pathlib import Path;assert Path(os.environ["GROCERY_DB"]).is_file();assert movements.CATALOGUE.is_file();print("ready")'
+    run('docker', 'run', '--rm', '--user', '1000:1000', '--read-only',
+        '--env-file', str(release_env), *mounts, '-w', '/app', image, 'python', '-c', probe)
     previous = None
     if subprocess.run(['docker', 'inspect', 'grocery-service'], capture_output=True).returncode == 0:
         previous = 'grocery-service-before-'+stamp
@@ -71,13 +89,9 @@ def main(root=None):
         '--user', '1000:1000', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
         '--memory', '512m', '--cpus', '0.5', '--pids-limit', '64',
         '--tmpfs', '/tmp:rw,noexec,nosuid,size=16m', '--env-file', str(release_env),
-        '-p', '127.0.0.1:8766:8766', '--mount', 'type=bind,src='+str(source)+',dst=/app,readonly',
-        '--mount', 'type=bind,src='+str(runtime)+',dst=/app/runtime',
+        '-p', '127.0.0.1:8766:8766', *mounts,
         '--health-cmd', 'python -c "import urllib.request; urllib.request.urlopen(\'http://127.0.0.1:8766/health\', timeout=3)"',
         '--health-interval', '30s', '--health-timeout', '5s', '--health-retries', '3', '-w', '/app']
-    catalogue = Path(os.environ.get('SUNDAY_MOVEMENT_CATALOGUE', str(root/'data/movement-catalogue.sqlite')))
-    if catalogue.is_file():
-        command += ['--mount', 'type=bind,src='+str(catalogue.resolve())+',dst=/app/data/movement-catalogue.sqlite,readonly']
     command += [image, 'python', 'web.py', '--host', '0.0.0.0']
     try:
         run(*command)

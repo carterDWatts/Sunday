@@ -61,6 +61,8 @@ class ReleaseTests(unittest.TestCase):
         runtime = self.root/'runtime'; runtime.mkdir()
         Store(runtime/'health.sqlite')
         (runtime/'service.env').write_text('PUBLIC_ORIGIN=https://sunday.example.test\n')
+        (self.root/'data').mkdir()
+        (self.root/'data/movement-catalogue.sqlite').write_bytes(b'local fixture')
         calls = []
         native_run = subprocess.run
 
@@ -71,7 +73,12 @@ class ReleaseTests(unittest.TestCase):
 
         def command(*args, **kwargs):
             calls.append(args)
-            if args[:2] == ('docker', 'run'):
+            if args[:2] == ('docker', 'stop'):
+                source = next((runtime/'releases').glob('*/source'))
+                self.assertTrue((source/'runtime').is_dir())
+                self.assertTrue((source/'data/movement-catalogue.sqlite').is_file())
+                self.assertTrue(any(c[:3] == ('docker', 'run', '--rm') for c in calls))
+            if args[:2] == ('docker', 'run') and '--name' in args:
                 raise RuntimeError('candidate failed to start')
             return 'test-image'
 
