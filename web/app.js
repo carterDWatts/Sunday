@@ -15,7 +15,8 @@ let chatState={enabled:false,turns:[]},chatDraft='',chatSending=false,chatEditin
 let chatReadSequence=0,chatAppliedSequence=0;
 let chatStateNeedsRefresh=false;
 const chatSends=new Map();
-let data,view='chat',tab='nutrition',run,shopping,busy=false,authToken='',authMode='login',googleEnabled=false,nativeBrowserLogin=false;
+const savedPrimaryView=sessionStorage.getItem('sunday-view');
+let data,view=['chat','today','train','endurance','stats'].includes(savedPrimaryView)?savedPrimaryView:'chat',tab='nutrition',run,shopping,busy=false,authToken='',authMode='login',googleEnabled=false,nativeBrowserLogin=false;
 // Canonical scan/health/goal masses stay in pounds; units are a display/input preference.
 const metricUnits=()=>data?.settings?.unit_system==='metric';
 const weightUnit=()=>metricUnits()?'kg':'lb',distanceUnit=()=>metricUnits()?'km':'mi';
