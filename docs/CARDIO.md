@@ -11,7 +11,9 @@ changes lifting programs, completion, volume, rest timers or nutrition targets. 
 2. Select two or three nonconsecutive run days, a start date and an optional
    starting session. Distance plans require the user's current continuous-distance
    baseline. Custom plans have explicit run/walk intervals and a time milestone.
-3. Read today's prescription in Cardio or Today, then record using Strava on the
+3. Read today's running target and effort in Cardio or Today. Full intervals,
+   warm-up and cooldown are under Details. Foundation sessions use a comfortable
+   pace, following NHS guidance; they do not prescribe a fixed speed. Record in Strava on the
    phone. The existing server importer runs independently of an open Sunday app.
 4. A unique recording in the current session's date window is linked automatically.
    Multiple recordings on one day, an already linked recording, or a recording

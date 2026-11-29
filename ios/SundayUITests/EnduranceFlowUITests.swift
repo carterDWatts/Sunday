@@ -9,14 +9,18 @@ final class EnduranceFlowUITests: XCTestCase {
             app.launch()
             XCTAssertTrue(app.buttons["Cardio"].waitForExistence(timeout: 25))
             app.buttons["Today"].tap()
-            let plannedRun = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Run / walk")).firstMatch
+            let plannedRun = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Run 1 min × 8")).firstMatch
             XCTAssertTrue(plannedRun.waitForExistence(timeout: 10)); plannedRun.tap()
+            XCTAssertTrue(app.staticTexts["Easy pace"].waitForExistence(timeout: 5))
+            app.buttons["Details"].tap()
             XCTAssertTrue(app.staticTexts["Warm-up walk"].waitForExistence(timeout: 5))
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.4)).tap()
             XCTAssertTrue(app.buttons["Close"].waitForNonExistence(timeout: 5))
             app.buttons["Cardio"].tap()
             let next = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Run 1 of 27")).firstMatch
             XCTAssertTrue(next.waitForExistence(timeout: 10)); next.tap()
+            XCTAssertTrue(app.staticTexts["Easy pace"].waitForExistence(timeout: 5))
+            app.buttons["Details"].tap()
             XCTAssertTrue(app.staticTexts["Warm-up walk"].waitForExistence(timeout: 5))
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.4)).tap()
             XCTAssertTrue(app.buttons["Close"].waitForNonExistence(timeout: 5))

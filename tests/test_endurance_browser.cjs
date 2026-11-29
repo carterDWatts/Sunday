@@ -22,7 +22,7 @@ const base=process.env.SUNDAY_TEST_ORIGIN||'http://127.0.0.1:18803';
   assert.equal(await page.locator('.today-workout + .today-endurance').count(),1);
   assert.equal(await page.locator('.endurance-today-entry svg').innerHTML(),await page.locator('.page-tabs [data-id=endurance] svg').innerHTML());
   await page.screenshot({path:`/tmp/sunday-cardio-today-${engine.name()}-${theme}.png`});
-  await page.locator('.endurance-today-entry').tap();await page.locator('.endurance-intervals').waitFor();
+  await page.locator('.endurance-today-entry').tap();assert.equal(await page.locator('.endurance-intervals').isVisible(),false);await page.locator('.endurance-breakdown summary').tap();await page.locator('.endurance-intervals').waitFor();
   await page.touchscreen.tap(2,200);assert.equal(await page.locator('#modal').evaluate(el=>el.open),false);
   await page.locator('[data-action=nav][data-id=endurance]').tap();
   await tap('log');assert.equal(await page.getByLabel('Distance (km)',{exact:true}).inputValue(),'');await page.getByLabel('Distance (km)',{exact:true}).fill('3.25');await page.getByLabel('Moving time (min)',{exact:true}).fill('30');await page.locator('#modal button[type=submit],#modal .endurance-footer button:not([type])').tap();
