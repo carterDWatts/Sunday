@@ -22,3 +22,11 @@ Set `SUNDAY_ORIGIN` and `SUNDAY_HOST` before archiving, and keep export options 
 For distribution, run `python3 scripts/archive_ios.py` from a clean `main` matching `origin/main`. It exports committed source, builds and verifies the signed archive, and embeds `SundaySourceRevision` in the app and widget. Private signing configuration is copied separately. The archive and release record are written under `runtime/ios-releases/`. Upload that verified archive, confirm processing in App Store Connect, and record the build and commit together. Do not label a build deployed merely because archiving or tests succeeded.
 
 Rest completion plays a bundled chime in the foreground and schedules a local notification outside the app when permission is granted. Timer changes, skip, undo and workout completion/discard update or cancel the notification. Minimizing the workout keeps its timer active.
+
+## Chat replies — 0.4.0 (9)
+
+The server owns the durable chat queue. Backgrounding or terminating the app does not cancel accepted messages. APNs alerts are optional, contain only “Your reply is ready,” and open the persisted conversation when tapped. Account → Notifications controls chat alerts; iOS notification permission also applies. Foreground alerts are suppressed. Logout revokes that session’s device registration.
+
+Release the isolated adapter with `SUNDAY_DEPLOY_ROOT=/path/to/repository python3 deploy_chat.py`, then the web service with `deploy.py`, both from the same clean published main commit. Configure the APNs key path, key ID and team in the private runtime environment. Keep the `.p8` outside Git. Archive with `scripts/archive_ios.py`; distribution signing must include the production `aps-environment` entitlement.
+
+Synthetic chat UI fixture: `python3 tests/chat_flow_server.py --port 18800`. `ChatFlowUITests` exercises stop/edit/queue, background/terminated reply recovery, and notification opening. The notification test requires APNs credentials in the fixture environment and an APNs-capable simulator with permission granted. No production account records are used. Browser flows use port 18799 and run via `node tests/test_chat_queue_browser.cjs` with Playwright installed.

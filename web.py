@@ -167,7 +167,9 @@ def make_server(store,host,port,origin,admin_token,dev=False):
         raise ValueError('Invalid release revision')
     auth=Auth(store)
     from chat_jobs import ChatJobs
-    chat_jobs=ChatJobs(store)
+    from push import PushService
+    push=PushService(store)
+    chat_jobs=ChatJobs(store,notifier=push)
     google=GoogleLogin(auth,origin,os.getenv('GOOGLE_CLIENT_ID',''),os.getenv('GOOGLE_CLIENT_SECRET',''))
     native=NativeLogin(auth)
     cookie_name='sunday-dev' if dev else '__Host-sunday'
@@ -322,12 +324,18 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                     return self.send(200,reply_audio(auth.user_store(self.session()),body))
                 if path=='/api/chat/send':
                     return self.send(202,chat_jobs.enqueue(auth.user_store(self.session()),auth.account(self.session())['id'],body))
+                if path=='/api/chat/device':
+                    return self.send(200,push.register(self.session(),auth.account(self.session())['id'],body))
+                if path=='/api/chat/read':
+                    return self.send(200,push.read(auth.user_store(self.session()),body))
+                if path=='/api/chat/cancel':
+                    return self.send(200,chat_jobs.cancel(auth.user_store(self.session()),auth.account(self.session())['id'],body.get('request_id')))
                 if path=='/api/chat/accept':
                     return self.send(200,Chat(auth.user_store(self.session()),auth.account(self.session())['id']).accept(body.get('turn_id')))
                 if path=='/api/agent-key':
                     return self.send(200,{'key':auth.issue_agent_key(self.session())})
                 if path=='/auth/logout':
-                    auth.logout(self.session());return self.send(200,{'ok':True},cookie=self.cookie('',0))
+                    push.unregister(self.session());auth.logout(self.session());return self.send(200,{'ok':True},cookie=self.cookie('',0))
                 if path in ('/api/action','/action'):
                     action=body['action']
                     if path=='/api/action':
@@ -339,6 +347,8 @@ def make_server(store,host,port,origin,admin_token,dev=False):
             except Exception:
                 return self.send(500,{'error':'Could not confirm that change. Refresh before trying again.'})
     server=ThreadingHTTPServer((host,port),Handler)
+    server.push=push
+    server.chat_jobs=chat_jobs
     server.auth=auth
     server.google=google
     server.native=native

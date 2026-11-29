@@ -1,0 +1,83 @@
+import XCTest
+
+final class ChatFlowUITests: XCTestCase {
+    @MainActor func testQueueStopEditAndBackgroundReply() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18800/__test/start?theme=evil-winter&test=native-queue"
+        app.launch()
+        let input = app.webViews.textViews.firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 20))
+        let suffix = UUID().uuidString.prefix(6)
+        func send(_ text: String) {
+            input.tap(); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5)); input.typeText(text)
+            app.buttons["Send message"].tap()
+            let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+            if allow.waitForExistence(timeout: 2) { allow.tap() }
+        }
+        send("Hold native \(suffix)")
+        XCTAssertTrue(app.buttons["Stop reply"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Send message"].isEnabled)
+        send("Hold queued \(suffix)")
+        XCTAssertTrue(app.staticTexts["Queued"].waitForExistence(timeout: 5))
+        app.buttons.matching(identifier: "Edit message").allElementsBoundByIndex.last!.tap()
+        XCTAssertTrue(app.staticTexts["Editing message"].waitForExistence(timeout: 5))
+        XCTAssertEqual(input.value as? String, "Hold queued \(suffix)")
+        // Tap/Edit selects the message for replacement, then resends independently.
+        input.typeText("Background edited \(suffix)")
+        app.buttons["Send message"].tap()
+        app.buttons["Stop reply"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Stopped"].firstMatch.waitForExistence(timeout: 5))
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 7)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Reply: Background edited \(suffix)"].waitForExistence(timeout: 15), app.debugDescription)
+        input.tap(); input.typeText("Unsent draft")
+        XCUIDevice.shared.press(.home); app.activate()
+        XCTAssertEqual(input.value as? String, "Unsent draft")
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "Chat queue and background reply"; shot.lifetime = .keepAlways; add(shot)
+    }
+
+    @MainActor func testReplySurvivesAppTermination() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18800/__test/start?theme=sunday&test=native-terminated"
+        app.launch()
+        let input = app.webViews.textViews.firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 20))
+        let message = "Background terminated \(UUID().uuidString.prefix(6))"
+        input.tap(); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5)); input.typeText(message); app.buttons["Send message"].tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if allow.waitForExistence(timeout: 2) { allow.tap() }
+        XCTAssertTrue(app.buttons["Stop reply"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Sending…"].waitForNonExistence(timeout: 10))
+        app.terminate()
+        Thread.sleep(forTimeInterval: 14)
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Reply: \(message)"].waitForExistence(timeout: 20),app.debugDescription)
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "Reply persisted while app terminated"; shot.lifetime = .keepAlways; add(shot)
+    }
+    @MainActor func testPushNotificationOpensItsReply() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18800/__test/start?theme=evil-winter&test=native-push"
+        app.launch()
+        let input = app.webViews.textViews.firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 20))
+        let message = "Background push \(UUID().uuidString.prefix(6))"
+        input.tap(); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5)); input.typeText(message)
+        app.buttons["Send message"].tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons["Allow"]
+        if allow.waitForExistence(timeout: 2) { allow.tap() }
+        XCTAssertTrue(app.staticTexts["Sending…"].waitForNonExistence(timeout: 10))
+        XCUIDevice.shared.press(.home)
+        let notification = springboard.staticTexts["Your reply is ready."].firstMatch
+        XCTAssertTrue(notification.waitForExistence(timeout: 20), springboard.debugDescription)
+        let shot = XCTAttachment(screenshot: springboard.screenshot()); shot.name = "APNs reply notification outside Sunday"; shot.lifetime = .keepAlways; add(shot)
+        notification.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        XCTAssertTrue(app.staticTexts["Reply: \(message)"].waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+}

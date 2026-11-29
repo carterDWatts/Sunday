@@ -1,59 +1,173 @@
-"""Durable account-local chat jobs independent of HTTP connections."""
-import threading,time
+"""Durable, ordered account-local chat, independent of the app's connection."""
+import http.client
+import json
+import socket
+import threading
+import time
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
-from grocery import Store,require
+from grocery import Store, require
 from chat import Chat
+
+
+class Cancelled(Exception):
+    pass
+
+
+class JobControl:
+    def __init__(self, lock, token=None):
+        self.lock = lock
+        self.token = token or str(uuid.uuid4())
+        self.cancelled = threading.Event()
+
+    def check(self):
+        if self.cancelled.is_set():
+            raise Cancelled()
+
+    @contextmanager
+    def commit(self):
+        # Cancellation and record writes have a single, explicit ordering.
+        with self.lock:
+            self.check()
+            yield
+
+    def interrupt(self, chat):
+        config = chat.connection() or {}
+        if config.get('provider') != 'codex':
+            return
+        try:
+            connection = http.client.HTTPConnection('localhost', timeout=3)
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            sock.settimeout(3)
+            sock.connect(config['socket'])
+            connection.sock = sock
+            connection.request('POST', '/cancel', json.dumps({'request_id': self.token}), {'Content-Type': 'application/json'})
+            connection.getresponse().read()
+            connection.close()
+        except (OSError, http.client.HTTPException):
+            pass  # The commit fence still prevents cancelled work from saving.
+
+
 class ChatJobs:
- def __init__(self,root):
-  self.lock=threading.Lock();self.active=set()
-  stores=[('owner',root)]+[(p.parent.name,Store(p)) for p in (Path(root.path).parent/'users').glob('*/health.sqlite')]
-  for account,store in stores:
-   with store.connection() as db:
-    jobs=store.all(db,'chat_job')
-    for job in jobs:
-     if job['status'] in ('queued','running'):
-      job['status']='queued';store.put(db,'chat_job',job['id'],job)
-      turn=store.get(db,'chat_turn',job['id'])
-      if turn and turn['status']=='pending':turn['deadline']=0;store.put(db,'chat_turn',turn['id'],turn)
-    db.commit()
-   for job in jobs:
-    if job['status'] in ('queued','running'):self.start(store,account,job)
- def enqueue(self,store,account,body,allow_queue=False):
-  rid=body.get('request_id');msg=body.get('message');photos=body.get('attachment_ids') or []
-  require(isinstance(rid,str) and 0<len(rid)<=100,'Invalid message ID')
-  require(isinstance(msg,str) and len(msg)<=8000 and (bool(msg.strip()) or bool(photos)),'Write a message or attach a file (up to 8,000 characters)')
-  require(Chat(store,account).enabled,'Assistant not connected')
-  from attachments import get
-  get(store,photos)
-  with self.lock:
-   with store.connection() as db:
-    db.execute('BEGIN IMMEDIATE');job=store.get(db,'chat_job',rid)
-    if job:
-     require(job['message']==msg and job['attachment_ids']==photos,'Message ID already used')
-     if job['status']=='failed':job['status']='queued';store.put(db,'chat_job',rid,job)
-    else:
-     require(allow_queue or not any(j['status'] in ('queued','running') for j in store.all(db,'chat_job')),'Wait for the previous reply')
-     job={'id':rid,'message':msg,'attachment_ids':photos,'status':'queued','started_at':int(time.time()*1000)}
-     store.put(db,'chat_job',rid,job)
-    db.commit()
-  if job['status'] in ('queued','running','failed'):self.start(store,account,job)
-  return {'id':rid,'accepted':True}
- def start(self,store,account,job):
-  key=(str(store.path),job['id'])
-  with self.lock:
-   if any(k[0]==key[0] for k in self.active):return
-   self.active.add(key)
-  def work():
-   try:
-    job['status']='running'
-    with store.connection() as db:store.put(db,'chat_job',job['id'],job);db.commit()
-    Chat(store,account).send(job['id'],job['message'],job['attachment_ids'])
-    job['status']='complete'
-   except Exception:
-    job['status']='failed'
-   finally:
-    with store.connection() as db:store.put(db,'chat_job',job['id'],job);db.commit()
-    with self.lock:self.active.discard(key)
-    with store.connection() as db:queued=[j for j in store.all(db,'chat_job') if j['status']=='queued']
-    if queued:self.start(store,account,min(queued,key=lambda j:j['started_at']))
-  threading.Thread(target=work,daemon=True).start()
+    def __init__(self, root, notifier=None):
+        self.lock = threading.RLock()
+        self.active = {}
+        self.notifier = notifier
+        stores = [('owner', root)] + [(p.parent.name, Store(p)) for p in (Path(root.path).parent/'users').glob('*/health.sqlite')]
+        for account, store in stores:
+            with store.connection() as db:
+                turns={t['id']:t for t in store.all(db,'chat_turn')}
+                jobs=sorted(store.all(db,'chat_job'),key=lambda j:(j['started_at'],j['id']))
+                last_seq=max([t.get('seq',0) for t in turns.values()]+[j.get('seq',0) for j in jobs]+[0])
+                for job in jobs:
+                    if 'seq' not in job:
+                        if job['id'] in turns:job['seq']=turns[job['id']]['seq']
+                        else:last_seq+=1;job['seq']=last_seq
+                        store.put(db,'chat_job',job['id'],job)
+                    if job['status'] in ('queued', 'running'):
+                        job['status'] = 'queued'
+                        store.put(db, 'chat_job', job['id'], job)
+                        turn = store.get(db, 'chat_turn', job['id'])
+                        if turn and turn['status'] == 'pending':
+                            turn['deadline'] = 0
+                            store.put(db, 'chat_turn', turn['id'], turn)
+                db.commit()
+            self.start(store, account)
+
+    def enqueue(self, store, account, body, allow_queue=True):
+        rid, msg, photos = body.get('request_id'), body.get('message'), body.get('attachment_ids') or []
+        require(isinstance(rid, str) and 0 < len(rid) <= 100, 'Invalid message ID')
+        require(isinstance(msg, str) and len(msg) <= 8000 and (bool(msg.strip()) or bool(photos)), 'Write a message or attach a file (up to 8,000 characters)')
+        require(Chat(store, account).enabled, 'Assistant not connected')
+        from attachments import get
+        get(store, photos)
+        with self.lock:
+            with store.connection() as db:
+                db.execute('BEGIN IMMEDIATE')
+                if store.get(db, 'chat_cancel', rid):
+                    return {'id': rid, 'accepted': False, 'status': 'cancelled'}
+                job = store.get(db, 'chat_job', rid)
+                if job:
+                    require(job['message'] == msg and job['attachment_ids'] == photos and job.get('edit_of') == body.get('edit_of'), 'Message ID already used')
+                    if job['status'] == 'failed':
+                        job['status'] = 'queued'
+                        store.put(db, 'chat_job', rid, job)
+                else:
+                    if body.get('edit_of'):
+                        require(isinstance(body['edit_of'], str) and 0<len(body['edit_of'])<=100, 'Invalid original message ID')
+                        require(store.get(db, 'chat_turn', body['edit_of']) or store.get(db, 'chat_job', body['edit_of']) or store.get(db, 'chat_cancel', body['edit_of']), 'Original message unavailable')
+                    jobs = store.all(db, 'chat_job')
+                    require(sum(j['status'] in ('queued', 'running') for j in jobs) < 25, 'The message queue is full')
+                    seq = max([t.get('seq', 0) for t in store.all(db, 'chat_turn')] + [j.get('seq', 0) for j in jobs] + [0]) + 1
+                    job = {'id': rid, 'seq': seq, 'message': msg, 'attachment_ids': photos, 'edit_of': body.get('edit_of'), 'status': 'queued', 'started_at': int(time.time()*1000), 'notify': True}
+                    store.put(db, 'chat_job', rid, job)
+                db.commit()
+        self.start(store, account)
+        return {'id': rid, 'accepted': True, 'status': job['status']}
+
+    def cancel(self, store, account, rid):
+        require(isinstance(rid, str) and 0 < len(rid) <= 100, 'Invalid message ID')
+        control = None
+        with self.lock:
+            with store.connection() as db:
+                db.execute('BEGIN IMMEDIATE')
+                job = store.get(db, 'chat_job', rid)
+                turn = store.get(db, 'chat_turn', rid)
+                if job and job['status'] == 'complete' or turn and (turn.get('saved') or turn.get('mutation_committed')):
+                    return {'id': rid, 'status': 'complete', 'saved': bool(turn and (turn.get('saved') or turn.get('mutation_committed')))}
+                store.put(db, 'chat_cancel', rid, {'id': rid})
+                if job:
+                    job['status'] = 'cancelled'
+                    store.put(db, 'chat_job', rid, job)
+                if turn:
+                    turn.update(status='cancelled', assistant='', proposal=None, deadline=0)
+                    store.put(db, 'chat_turn', rid, turn)
+                db.commit()
+                active = self.active.get(str(store.path))
+                if active and active[0] == rid:
+                    control = active[1]
+                    control.cancelled.set()
+        if control:
+            threading.Thread(target=control.interrupt, args=(Chat(store, account),), daemon=True).start()
+        return {'id': rid, 'status': 'cancelled'}
+
+    def start(self, store, account, job=None):
+        key = str(store.path)
+        with self.lock:
+            if key in self.active:
+                return
+            self.active[key] = (None, None)
+        def work():
+            while True:
+                with self.lock:
+                    with store.connection() as db:
+                        queued = [j for j in store.all(db, 'chat_job') if j['status'] == 'queued']
+                        if not queued:
+                            self.active.pop(key, None)
+                            return
+                        current = min(queued, key=lambda j: (j.get('seq', j['started_at']), j['id']))
+                        control = JobControl(self.lock)
+                        self.active[key] = (current['id'], control)
+                        current['status'] = 'running'
+                        store.put(db, 'chat_job', current['id'], current)
+                        db.commit()
+                try:
+                    control.check()
+                    Chat(store, account, control=control).send(current['id'], current['message'], current['attachment_ids'])
+                    status = 'complete'
+                except Cancelled:
+                    status = 'cancelled'
+                except Exception:
+                    status = 'cancelled' if control.cancelled.is_set() else 'failed'
+                with self.lock:
+                    with store.connection() as db:
+                        latest = store.get(db, 'chat_job', current['id'])
+                        if latest['status'] != 'cancelled':
+                            latest['status'] = status
+                            latest['completed_at'] = int(time.time()*1000)
+                            store.put(db, 'chat_job', latest['id'], latest)
+                        db.commit()
+                if self.notifier:
+                    self.notifier.wake()
+        threading.Thread(target=work, daemon=True).start()

@@ -2,12 +2,13 @@
 
 Updated November 29, 2026. Keep the current Sunday design and four primary tabs.
 
-## Chat issues reported — pending investigation
+## Chat delivery — implemented in 0.4.0 (9)
 
-- Cancel an in-flight message and edit/resend it without duplicate writes.
-- Accept additional messages while a response is running, with clear queue order.
-- Continue processing after the iPhone app is backgrounded or closed; recover the response on return.
-- Optional notifications when the assistant replies, linked to the relevant conversation.
+- Stop queued or running replies; fence cancelled work from record saves.
+- Edit/resend messages with correction context and preserved drafts/attachments.
+- Ordered account-scoped queue, duplicate protection and server restart recovery.
+- Reply processing independent of the iPhone app; refresh persisted results on return.
+- Optional APNs reply alerts with account-bound registration and conversation links.
 
 ## Development follow-up
 

@@ -1,56 +1,74 @@
-"""Install an operator's isolated ChatGPT adapter after device login."""
+"""Release the existing isolated chat adapter from clean, published main."""
+import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
+import socket
+import sqlite3
 import subprocess
+import time
+from release import export_source, verified_revision, verify_source
 
-ROOT=Path(os.environ['SUNDAY_DEPLOY_ROOT'])
-BINARY=Path(os.environ['SUNDAY_CODEX_BINARY'])
-AUTH_DIR=Path(os.environ['SUNDAY_CODEX_AUTH_DIR'])
+
+def run(*args, **kwargs):
+    return subprocess.check_output(list(args), text=True, **kwargs).strip()
+
 
 def main():
-    if Path(__file__).resolve().parent!=ROOT:raise SystemExit('Run in SUNDAY_DEPLOY_ROOT on the deployment server')
-    subprocess.run([str(BINARY),'login','status'],check=True)
-    os.umask(0o077)
-    sockets=ROOT/'runtime/assistant_socket';sockets.mkdir(exist_ok=True)
-    image=subprocess.check_output(['docker','image','inspect','python:3.12-slim-bookworm','--format','{{.Id}}'],text=True).strip()
-    if subprocess.run(['docker','inspect','sunday-codex'],capture_output=True).returncode==0:
-        subprocess.run(['docker','rm','-f','sunday-codex'],check=True,capture_output=True)
-    subprocess.run(['docker','run','-d','--name','sunday-codex','--init','--restart','unless-stopped',
-        '--user','1000:1000','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges',
-        '--memory','768m','--cpus','1','--pids-limit','128','--tmpfs','/tmp:rw,nosuid,size=128m,mode=1777',
-        '-e','CODEX_HOME=/codex-home','-e','HOME=/tmp','-e','PYTHONDONTWRITEBYTECODE=1',
-        '--mount','type=bind,src='+str(BINARY)+',dst=/usr/local/bin/codex,readonly',
-        '--mount','type=bind,src='+str(BINARY.with_name('codex-code-mode-host'))+',dst=/usr/local/bin/codex-code-mode-host,readonly',
-        '--mount','type=bind,src='+str(AUTH_DIR)+',dst=/codex-home',
-        '--mount','type=bind,src='+str(sockets)+',dst=/socket',
-        '--mount','type=bind,src='+str(ROOT/'codex_bridge.py')+',dst=/bridge.py,readonly',
-        '-w','/tmp',image,'python','/bridge.py'],check=True,capture_output=True)
-    # Activate only after a successful real inference through the isolated adapter.
-    import socket,http.client,time
-    for _ in range(20):
-        if (sockets/'codex.sock').exists():break
-        time.sleep(.25)
-    conn=http.client.HTTPConnection('localhost',timeout=165)
-    sock=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);sock.settimeout(165)
-    for attempt in range(40):
-        try:
-            sock.connect(str(sockets/'codex.sock'));break
-        except (FileNotFoundError,ConnectionRefusedError):
-            if attempt==39:raise
+    root=Path(__file__).resolve().parent
+    if os.getenv('SUNDAY_DEPLOY_ROOT')!=str(root):raise SystemExit('Set SUNDAY_DEPLOY_ROOT to this checkout')
+    revision=verified_revision(root)
+    runtime=(root/'runtime').resolve()
+    info=json.loads(run('docker','inspect','sunday-codex'))[0]
+    mounts={m['Destination']:m['Source'] for m in info['Mounts'] if m['Type']=='bind'}
+    for path in ('/usr/local/bin/codex','/usr/local/bin/codex-code-mode-host','/codex-home','/socket'):
+        if path not in mounts:raise SystemExit('Existing adapter mount missing: '+path)
+    stamp=time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())
+    release=runtime/'adapter-releases'/(stamp+'-'+revision[:12])
+    manifest=export_source(root,revision,release/'source');source=release/'source'
+    verify_source(source,manifest)
+    # Preserve existing credentials and isolation; only committed adapter code changes.
+    args=['docker','run','-d','--name','sunday-codex','--init','--restart','unless-stopped',
+          '--label','org.opencontainers.image.revision='+revision,'--user','1000:1000','--read-only',
+          '--cap-drop','ALL','--security-opt','no-new-privileges','--memory','768m','--cpus','1',
+          '--pids-limit','128','--tmpfs','/tmp:rw,nosuid,size=128m,mode=1777',
+          '-e','CODEX_HOME=/codex-home','-e','HOME=/tmp','-e','PYTHONDONTWRITEBYTECODE=1',
+          '-e','SUNDAY_SOURCE_REVISION='+revision]
+    for target in ('/usr/local/bin/codex','/usr/local/bin/codex-code-mode-host','/codex-home','/socket'):
+        args+=['--mount','type=bind,src='+mounts[target]+',dst='+target+(',readonly' if target.startswith('/usr/local/') else '')]
+    args+=['--mount','type=bind,src='+str(source/'codex_bridge.py')+',dst=/bridge.py,readonly',
+           '-w','/tmp',info['Image'],'python','/bridge.py']
+    for path in [runtime/'health.sqlite',*sorted((runtime/'users').glob('*/health.sqlite'))]:
+        with sqlite3.connect('file:'+str(path)+'?mode=ro',uri=True) as db:
+            if db.execute("SELECT count(*) FROM documents WHERE kind='chat_job' AND json_extract(body,'$.status') IN ('queued','running')").fetchone()[0]:
+                raise SystemExit('Chat jobs are active; retry after they finish')
+    previous='sunday-codex-before-'+stamp
+    run('docker','stop','--time','15','sunday-codex')
+    try:run('docker','rename','sunday-codex',previous)
+    except BaseException:
+        run('docker','start','sunday-codex');raise
+    try:
+        run(*args)
+        for attempt in range(30):
+            try:
+                conn=http.client.HTTPConnection('localhost',timeout=2)
+                sock=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);sock.settimeout(2)
+                sock.connect(str(Path(mounts['/socket'])/'codex.sock'));conn.sock=sock
+                conn.request('GET','/health');response=conn.getresponse();health=json.loads(response.read());conn.close()
+                if health=={'ok':True,'revision':revision}:break
+            except (OSError,ValueError,http.client.HTTPException):pass
             time.sleep(.25)
-    conn.sock=sock
-    conn.request('POST','/chat',json.dumps({'messages':[{'role':'system','content':'Return JSON with message and proposal:null.'},{'role':'user','content':'Reply with message: Sunday connection ready.'}]}),{'Content-Type':'application/json'})
-    response=conn.getresponse();reply=json.loads(response.read());conn.close()
-    if response.status!=200 or not isinstance(reply.get('message'),str):raise SystemExit('Live Astra check failed; app connection was not activated')
-    path=ROOT/'runtime/chat_connections.json'
-    config=json.loads(path.read_text()) if path.exists() else {}
-    config['owner']={'provider':'codex','socket':'/app/runtime/assistant_socket/codex.sock','name':'Astra · your ChatGPT plan'}
-    path.write_text(json.dumps(config));path.chmod(0o600)
-    env=ROOT/'runtime/service.env'
-    values=dict(line.split('=',1) for line in env.read_text().splitlines() if '=' in line)
-    values['SUNDAY_CHAT_CONNECTIONS_FILE']='/app/runtime/chat_connections.json'
-    env.write_text(''.join(k+'='+v+'\n' for k,v in values.items()));env.chmod(0o600)
-    print('Astra inference verified. Owner connection configured. Run deploy.py to activate in Sunday.')
+        else:raise RuntimeError('Adapter health did not confirm revision')
+        expected=manifest['files']['codex_bridge.py']
+        actual=run('docker','exec','sunday-codex','python','-c',"import hashlib;print(hashlib.sha256(open('/bridge.py','rb').read()).hexdigest())")
+        if actual!=expected:raise RuntimeError('Adapter source mismatch')
+    except BaseException:
+        subprocess.run(['docker','rm','-f','sunday-codex'],capture_output=True)
+        run('docker','rename',previous,'sunday-codex');run('docker','start','sunday-codex');raise
+    record={'revision':revision,'source':str(source),'rollback_container':previous,'verified_sha256':expected}
+    (release/'deployment.json').write_text(json.dumps(record,indent=2)+'\n')
+    (runtime/'current-adapter-release.json').write_text(json.dumps(record,indent=2)+'\n')
+    print(json.dumps(record))
 
 if __name__=='__main__':main()

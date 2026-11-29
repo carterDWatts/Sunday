@@ -1,5 +1,5 @@
 const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict');
-(async()=>{for(const engine of [chromium,webkit]){const b=await engine.launch();const p=await b.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true,serviceWorkers:'block'});const errors=[];p.on('pageerror',e=>errors.push(e.message));await p.addInitScript(()=>{window.setInterval=()=>0});await p.goto('http://127.0.0.1:18768/__test/start');await p.locator('#chat-message').waitFor();
+(async()=>{for(const engine of [chromium,webkit]){const b=await engine.launch();const p=await b.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true,serviceWorkers:'block'});const errors=[];p.on('pageerror',e=>errors.push(e.message));await p.addInitScript(()=>{window.setInterval=()=>0});await p.goto('http://127.0.0.1:18799/__test/start');await p.locator('#chat-message').waitFor();
 const field=p.locator('#chat-message'),draft='Keep this draft\nwith my edits.';
 // Typing remains available while the assistant is connecting or unavailable.
 await p.evaluate(()=>{chatState.enabled=false;render()});
@@ -35,7 +35,7 @@ await p.getByRole('button',{name:'Today',exact:true}).tap();await p.locator('.to
 await p.reload();await field.waitFor();assert.equal(await field.inputValue(),draft);
 await field.tap();await p.locator('.chat-thread').tap({position:{x:80,y:400}});await p.waitForFunction(()=>document.activeElement?.id!=='chat-message');assert.equal(await field.evaluate(el=>document.activeElement===el),false);
 await p.evaluate(()=>{chatState.turns=[];render();window.originalFetch=fetch;window.fetch=async(path,options)=>path==='/api/chat/send'?await new Promise(resolve=>window.finishSend=()=>resolve({ok:true,json:async()=>({})})):originalFetch(path,options)});
-await field.fill('First message');await p.locator('.send-button').tap();await p.waitForFunction(()=>!!window.finishSend);await field.tap();await field.fill('Next unsent message');await p.evaluate(()=>finishSend());await p.waitForFunction(()=>!busy);assert.equal(await field.inputValue(),'Next unsent message');assert.equal(await p.evaluate(()=>localStorage.getItem('sunday-chat-draft:'+data.account.id)),'Next unsent message');
+await field.fill('First message');await p.locator('.send-button').tap();await p.waitForFunction(()=>!!window.finishSend);await field.tap();await field.fill('Next unsent message');await p.evaluate(()=>finishSend());await p.waitForFunction(()=>chatFlushes.size===0&&!busy);assert.equal(await field.inputValue(),'Next unsent message');assert.equal(await p.evaluate(()=>localStorage.getItem('sunday-chat-draft:'+data.account.id)),'Next unsent message');
 await p.evaluate(async()=>{await syncChat()});assert.equal(await field.inputValue(),'Next unsent message');
 await p.evaluate(()=>{data.account.id='another-account';restoreChatDraft();render()});assert.equal(await field.inputValue(),'');
 assert.deepEqual(errors,[]);await b.close();console.log(engine.name()+': focus survives reply render, pending input enabled, dismissal, navigation/reload drafts, async-send draft retention and account isolation passed')}})().catch(e=>{console.error(e);process.exit(1)});

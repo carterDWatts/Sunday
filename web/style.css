@@ -1123,3 +1123,14 @@ dialog.strength-benchmark-dialog{width:min(360px,calc(100vw - 32px));max-height:
 
 .pantry-list .list-row h3{font-weight:var(--weight-body)}
 h1 small,h2 small,h3 small,h4 small{font-weight:var(--weight-body)}
+
+/* Message actions stay secondary; sending never disables the composer. */
+.chat-message-tools{display:flex;align-items:center;justify-content:flex-end;gap:2px;color:var(--muted);min-height:32px;margin-top:2px}
+.chat-message-tools button,.chat-editing button{border:0;background:transparent;color:inherit;display:grid;place-items:center;width:44px;height:36px;border-radius:50%;padding:10px}
+.chat-message-tools svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.chat-message-status,.chat-editing{font-size:12px;font-weight:400;color:var(--muted)}
+.chat-editing{display:flex;align-items:center;justify-content:space-between;padding:0 12px}
+.chat-turn[data-status="queued"] .chat-assistant:empty,.chat-turn[data-status="cancelled"] .chat-assistant:empty{display:none}
+
+.chat-assistant:not(:has(.sunny-footer)):not(:has(.chat-markdown:not(:empty))):not(:has(button)){display:none}
+.chat-message-tools + .chat-assistant{padding-top:8px}

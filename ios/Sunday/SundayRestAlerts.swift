@@ -64,6 +64,7 @@ import AudioToolbox
                 self.pendingWorkoutID=response.notification.request.content.userInfo["workoutID"] as? String
                 NotificationCenter.default.post(name:Notification.Name("SundayWorkoutAction"),object:nil)
             }
+            SundayReplyNotifications.shared.open(response.notification.request.content.userInfo)
             completionHandler()
         }
     }

@@ -68,7 +68,7 @@ window.SundayVoice=(()=>{
   if(data.settings.theme!==lastTheme){interrupt();command('silence');command('finished');lastTheme=data.settings.theme}
   if(waiting){
    const turn=chatState.turns.find(t=>t.id===waiting);
-   if(turn&&turn.status!=='pending'){
+   if(turn&&!['pending','queued'].includes(turn.status)){
     const skip=skipped.has(waiting)||queued.length;waiting=null;
     if(turn.status==='complete'&&!turn.save_error&&!skip&&turn.assistant?.trim())void readReply(turn);
     else command('finished');
@@ -76,8 +76,8 @@ window.SundayVoice=(()=>{
   }
   if(sending||waiting||!queued.length||chatState.turns.some(t=>t.status==='pending')||localStorage.getItem(chatOutboxKey())){paint();return}
   const req=queued.shift(),activeAccount=account,activeSession=session;waiting=req.request_id;sending=true;command('thinking');
-  localStorage.setItem(chatOutboxKey(),JSON.stringify(req));addQueuedChatTurn(req);render({chatEnd:true});
-  try{await sendQueuedChat(req,activeAccount);if(session===activeSession)await syncChat()}
+  queueChatRequest(req);addQueuedChatTurn(req);render({chatEnd:true});
+  try{await flushChatOutbox(activeAccount);if(session===activeSession)await syncChat()}
   catch(error){if(session===activeSession){toast(error.message,true);stop()}}
   finally{sending=false;paint()}
  }

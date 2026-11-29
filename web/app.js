@@ -11,7 +11,7 @@ function kitchenFraction(value){const n=Number(value),eighths=Math.round(n*8);if
 function kitchenVolume(value,unit){const n=Number(value),u=unit==='cups'?'cup':unit;if(u==='cup'&&Math.abs(n*4-Math.round(n*4))<1e-6)return kitchenFraction(n)+' cup';const teaspoons=n*({cup:48,tbsp:3,tsp:1}[u]),eighths=Math.round(teaspoons*8);if(Math.abs(teaspoons*8-eighths)>1e-6)return kitchenFraction(n)+' '+u;const tbsp=Math.floor(eighths/24),tsp=(eighths%24)/8;return [tbsp?tbsp+' tbsp':'',tsp?kitchenFraction(tsp)+' tsp':''].filter(Boolean).join(' + ')||'0 '+u}
 
 const uid=()=>crypto.randomUUID();
-let chatState={enabled:false,turns:[]},chatDraft='',chatSending=false;
+let chatState={enabled:false,turns:[]},chatDraft='',chatSending=false,chatEditing=null;
 let chatReadSequence=0,chatAppliedSequence=0;
 let chatStateNeedsRefresh=false;
 const chatSends=new Map();
@@ -39,8 +39,8 @@ async function action(action,args={},write=true){if(!navigator.onLine)throw new 
  p=p||{action,original:args,args:{...args,request_id:uid()}};sessionStorage.setItem('sunday-pending',JSON.stringify(p));
  try{const r=await request('/api/action',{action:p.action,args:p.args});sessionStorage.removeItem('sunday-pending');return r.result}catch(e){if(e.confirmed)sessionStorage.removeItem('sunday-pending');throw e}}
 function adoptState(fresh){
- if(data&&data.account.id!==fresh.account.id){chatStateNeedsRefresh=false;run=null;chatState={enabled:false,turns:[]};chatDraft='';localStorage.removeItem(chatOutboxKey());sessionStorage.removeItem('sunday-pending');workoutMonth=null;workoutDay=null;pagePositions.clear();workoutSheetExpanded=false;workoutSheetScroll=0}
- data=overlayOfflineWorkouts(fresh);cacheOfflineState(data);stateLoadedAt=Date.now();restoreChatDraft();run=data.runs.find(r=>r.run_id===run?.run_id)||data.runs.find(r=>r.status!=='received')||null;
+ if(data&&data.account.id!==fresh.account.id){chatStateNeedsRefresh=false;run=null;chatState={enabled:false,turns:[]};chatDraft='';chatEditing=null;sessionStorage.removeItem('sunday-pending');workoutMonth=null;workoutDay=null;pagePositions.clear();workoutSheetExpanded=false;workoutSheetScroll=0}
+ data=overlayOfflineWorkouts(fresh);queueMicrotask(()=>chatNotificationCommand('status'));cacheOfflineState(data);stateLoadedAt=Date.now();restoreChatDraft();run=data.runs.find(r=>r.run_id===run?.run_id)||data.runs.find(r=>r.status!=='received')||null;
 }
 async function refresh(){
  const epoch=++stateEpoch,wantsChat=view==='chat',chatSequence=++chatReadSequence;
@@ -299,14 +299,15 @@ function chatMarkdown(text,mealCards=[]){
  return fragment.innerHTML;
 }
 let draftAccount=null,mealReferenceOpen=false;
-function persistChatDraft(){if(!data?.account?.id)return;try{localStorage.setItem('sunday-chat-photos:'+data.account.id,JSON.stringify(chatPhotos));const key='sunday-chat-draft:'+data.account.id;if(chatDraft)localStorage.setItem(key,chatDraft);else localStorage.removeItem(key)}catch{}}
-function restoreChatDraft(){if(draftAccount===data.account.id)return;draftAccount=data.account.id;chatPhotos=[];try{chatPhotos=JSON.parse(localStorage.getItem('sunday-chat-photos:'+draftAccount)||'[]');chatDraft=localStorage.getItem('sunday-chat-draft:'+draftAccount)||''}catch{chatDraft=''}mealReferenceOpen=false}
+function persistChatDraft(){if(!data?.account?.id)return;try{localStorage.setItem('sunday-chat-edit:'+data.account.id,JSON.stringify(chatEditing));localStorage.setItem('sunday-chat-photos:'+data.account.id,JSON.stringify(chatPhotos));const key='sunday-chat-draft:'+data.account.id;if(chatDraft)localStorage.setItem(key,chatDraft);else localStorage.removeItem(key)}catch{}}
+function restoreChatDraft(){if(draftAccount===data.account.id)return;draftAccount=data.account.id;chatPhotos=[];chatEditing=null;try{chatEditing=JSON.parse(localStorage.getItem('sunday-chat-edit:'+draftAccount)||'null');chatPhotos=JSON.parse(localStorage.getItem('sunday-chat-photos:'+draftAccount)||'[]');chatDraft=localStorage.getItem('sunday-chat-draft:'+draftAccount)||''}catch{chatDraft=''}mealReferenceOpen=false}
 function mealReferenceView(){return `<aside class="meal-reference" ${mealReferenceOpen?'':'hidden'} aria-label="Meal reference"><header><h2>Meals</h2><button type="button" class="btn secondary small" data-action="meal-reference" aria-label="Close meal reference">×</button></header><input id="meal-reference-search" type="search" placeholder="Search meals" aria-label="Search meal reference"><div class="meal-reference-list">${data.recipes.map(r=>`<div data-ref-search="${E((r.recipe_id+' '+r.name).toLowerCase())}">${mealCard(r)}</div>`).join('')||'<p>No recipes yet.</p>'}</div></aside>`}
 function showChatProposal(t){if(!t.proposal||t.save_error)return false;if(t.saved)return ['grocery_plan','workout_save'].includes(t.proposal.action);return !data.settings.chat_auto_save||t.proposal.action==='grocery_plan'}
-function chatUserMessage(t){return `<div class="chat-user-message"><span class="sr-only">You</span>${photoStrip(t.attachment_ids||[])}${t.user?`<div class="chat-user"><p class="chat-text">${E(t.user)}</p></div>`:''}</div>`}
-function chatView(){return `<div class="chat-workspace ${mealReferenceOpen?'reference-open':''}"><div class="chat-layout">${!chatState.enabled?'<p class="notice">Assistant not connected.</p>':''}<section class="chat-thread" aria-label="Conversation" aria-live="polite" aria-busy="${chatSending}">${chatState.turns.length?chatState.turns.map(t=>`<article class="chat-turn" data-turn-id="${E(t.id)}" data-status="${E(t.status)}">${chatUserMessage(t)}<div class="chat-assistant"><span class="sr-only">Sunday</span><div class="chat-markdown">${t.status==='pending'?'':chatMarkdown(t.status==='failed'?'That reply couldn’t be completed.':t.assistant,t.proposal?.args?.meals?[]:t.meal_cards||[])}</div>${t.status==='failed'||t.save_error?btn('Retry','chat-retry',t.id,'secondary small'):''}${t.workout_cards?.length?`<div class="chat-workout-cards">${t.workout_cards.map(w=>workoutSummary({...w,date:w.day})).join('')}</div>`:''}${showChatProposal(t)?`<div class="chat-proposal ${t.proposal.action==='workout_save'?'workout-proposal':''}">${proposalView(t.proposal)}${t.saved?'<p class="save-status">✓ Saved</p>':t.seq!==chatState.turns.at(-1).seq?'<p class="trailing-note">Earlier draft</p>':`${data.settings.chat_auto_save?'':btn(t.proposal.action==='grocery_plan'?'Save plan':t.proposal.action==='workout_save'?'Save workout':'Save this','chat-save',t.id)}`}</div>`:''}${t.shopping_list?`<details class="chat-shopping-list" open><summary>Saved recipe shopping list</summary>${t.shopping_list.items.map(i=>`<p><strong>${E(i.name)}</strong> · ${i.required?num(i.required)+' '+E(i.unit):E(i.unit)||'to taste'}${i.on_hand==null?' · stock unknown':''}</p>`).join('')}</details>`:''}${t.handoff?handoffView(t.handoff):''}${t===chatState.turns.at(-1)?`<div class="sunny-footer">${t.status==='pending'?pendingReply():sunnyAvatar(t.status==='complete'?'idle':'still')}</div>`:''}</div></article>`).join(''):''}</section><div class="compose-wrap"><button type="button" class="chat-jump-bottom" aria-label="Scroll to latest message" title="Scroll to latest message" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></button><div class="compose-attachments">${photoStrip(chatPhotos,true)}</div>${window.SundayVoice?.panel()||''}<form data-form="chat" class="chat-compose"><label class="sr-only" for="chat-message">Message Sunday</label><textarea id="chat-message" name="message" rows="1" maxlength="8000" placeholder="Message Sunday…">${E(chatDraft)}</textarea><label class="photo-button" title="Attach a file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg><input id="chat-photos" type="file" accept="image/*,application/pdf,.pdf" multiple aria-label="Attach a file" ${chatSending?'disabled':''}></label>${window.SundayVoice?.button()||''}<button class="btn send-button" aria-label="Send message" ${!chatState.enabled||chatSending?'disabled':''}>${chatSending?'…':'↑'}</button></form></div></div>${mealReferenceView()}</div>`}
+function chatMessageTools(t){return `<div class="chat-message-tools">${['pending','queued'].includes(t.status)?`<span class="chat-message-status">${t.local&&!t.accepted?'Sending…':t.status==='queued'?'Queued':''}</span><button type="button" data-chat-control="stop" data-id="${E(t.id)}" aria-label="Stop reply"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>`:t.status==='cancelled'?'<span class="chat-message-status">Stopped</span>':''}<button type="button" data-chat-control="edit" data-id="${E(t.id)}" aria-label="Edit message"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5M4 20l5-1L20 8a2 2 0 0 0-4-4L5 15Z"/></svg></button></div>`}
+function chatUserMessage(t){return `<div class="chat-user-message"><span class="sr-only">You</span>${photoStrip(t.attachment_ids||[])}${t.user?`<div class="chat-user"><p class="chat-text">${E(t.user)}</p></div>`:''}</div>${chatMessageTools(t)}`}
+function chatView(){return `<div class="chat-workspace ${mealReferenceOpen?'reference-open':''}"><div class="chat-layout">${!chatState.enabled?'<p class="notice">Assistant not connected.</p>':''}<section class="chat-thread" aria-label="Conversation" aria-live="polite" aria-busy="${chatSending}">${chatState.turns.length?chatState.turns.map(t=>`<article class="chat-turn" data-turn-id="${E(t.id)}" data-status="${E(t.status)}">${chatUserMessage(t)}<div class="chat-assistant"><span class="sr-only">Sunday</span><div class="chat-markdown">${['pending','queued','cancelled'].includes(t.status)?'':chatMarkdown(t.status==='failed'?(t.delivery_error||'That reply couldn’t be completed.'):t.assistant,t.proposal?.args?.meals?[]:t.meal_cards||[])}</div>${t.status==='failed'||t.save_error?btn('Retry','chat-retry',t.id,'secondary small'):''}${t.workout_cards?.length?`<div class="chat-workout-cards">${t.workout_cards.map(w=>workoutSummary({...w,date:w.day})).join('')}</div>`:''}${showChatProposal(t)?`<div class="chat-proposal ${t.proposal.action==='workout_save'?'workout-proposal':''}">${proposalView(t.proposal)}${t.saved?'<p class="save-status">✓ Saved</p>':t.seq!==chatState.turns.at(-1).seq?'<p class="trailing-note">Earlier draft</p>':`${data.settings.chat_auto_save?'':btn(t.proposal.action==='grocery_plan'?'Save plan':t.proposal.action==='workout_save'?'Save workout':'Save this','chat-save',t.id)}`}</div>`:''}${t.shopping_list?`<details class="chat-shopping-list" open><summary>Saved recipe shopping list</summary>${t.shopping_list.items.map(i=>`<p><strong>${E(i.name)}</strong> · ${i.required?num(i.required)+' '+E(i.unit):E(i.unit)||'to taste'}${i.on_hand==null?' · stock unknown':''}</p>`).join('')}</details>`:''}${t.handoff?handoffView(t.handoff):''}${t===(chatState.turns.find(t=>t.status==='pending')||chatState.turns.findLast(t=>t.status==='complete')||chatState.turns.at(-1))?`<div class="sunny-footer">${t.status==='pending'?pendingReply():sunnyAvatar(t.status==='complete'?'idle':'still')}</div>`:''}</div></article>`).join(''):''}</section><div class="compose-wrap"><button type="button" class="chat-jump-bottom" aria-label="Scroll to latest message" title="Scroll to latest message" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></button><div class="compose-attachments">${chatEditing?`<div class="chat-editing"><span>Editing message</span><button type="button" data-chat-control="cancel-edit" aria-label="Cancel editing">×</button></div>`:''}${photoStrip(chatPhotos,true)}</div>${window.SundayVoice?.panel()||''}<form data-form="chat" class="chat-compose"><label class="sr-only" for="chat-message">Message Sunday</label><textarea id="chat-message" name="message" rows="1" maxlength="8000" placeholder="Message Sunday…">${E(chatDraft)}</textarea><label class="photo-button" title="Attach a file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg><input id="chat-photos" type="file" accept="image/*,application/pdf,.pdf" multiple aria-label="Attach a file" ${chatUploading?'disabled':''}></label>${window.SundayVoice?.button()||''}<button class="btn send-button" aria-label="Send message" ${!chatState.enabled||chatUploading?'disabled':''}>↑</button></form></div></div>${mealReferenceView()}</div>`}
 function accountLink(label,id){return `<button type="button" class="settings-link" data-action="nav" data-id="${id}"><span>${label}</span><span aria-hidden="true">›</span></button>`}
-function moreView(){return `<header class="page-head"><h1>Account</h1></header><div class="account-groups"><section class="account-group" aria-labelledby="account-records"><h2 id="account-records">Your data</h2>${accountLink('Food log','food')}${accountLink('Meals & groceries','log')}${accountLink('Body goals','goals')}</section><section class="account-group" aria-labelledby="account-preferences"><h2 id="account-preferences">Preferences</h2><details class="settings-fold"><summary><span>Appearance & units</span></summary><div class="account-display-settings"><label class="theme-setting"><span>Appearance</span><select id="theme-choice" aria-label="Appearance">${[['sunday','Sunday Morning'],['evil-winter','Sunday Night']].map(([key,label])=>`<option value="${key}" ${(data.settings.theme||'sunday')===key?'selected':''}>${label}</option>`).join('')}</select></label><label class="theme-setting"><span>Units</span><select id="unit-system" aria-label="Units"><option value="imperial" ${!metricUnits()?'selected':''}>Imperial (lb, mi)</option><option value="metric" ${metricUnits()?'selected':''}>Metric (kg, km)</option></select></label></div></details><details class="settings-fold"><summary><span>Daily targets</span><small>${foodNumber(data.settings.calorie_goal,'calories')} cal · ${foodNumber(data.settings.protein_goal_g)} g protein</small></summary><form data-form="goals"><div class="form-grid">${nutritionGoalFields()}</div><button class="btn">Save goals</button></form></details>${workoutGoalsForm()}<details class="settings-fold"><summary><span>Profile & shopping</span><small>${E(data.settings.display_name||'Profile & shopping')}</small></summary><form data-form="profile"><div class="form-grid">${field('Name','display_name','text',data.settings.display_name||'')}${field('Office area','office_area','text',data.settings.office_area||'','maxlength="300" placeholder="Neighborhood or nearby intersection, city"')}${field('Home area','home_area','text',data.settings.home_area||'','maxlength="300" placeholder="Neighborhood or nearby intersection, city"')}${field('Timezone','timezone','text',data.settings.timezone||Intl.DateTimeFormat().resolvedOptions().timeZone,'required list="timezones"')}<datalist id="timezones"><option value="America/Los_Angeles"><option value="America/New_York"><option value="Europe/London"><option value="UTC"></datalist><label class="field">Usual shopping day<select name="shopping_day">${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].map(d=>`<option ${d===(data.settings.shopping_day||'Sunday')?'selected':''}>${d}</option>`).join('')}</select></label>${field('Preferred retailer','retailer','text',data.settings.retailer||'')}${field('Dietary restrictions','dietary_restrictions','text',data.settings.dietary_restrictions||'')}</div><button class="btn">Save preferences</button></form></details></section><section class="account-group settings-section" aria-labelledby="account-access"><h2 id="account-access">Access</h2>${googleEnabled&&!window.webkit?.messageHandlers?.sunday?btn('Link Google account','google-link','','secondary'):''}${btn('Sign out','logout','','secondary')}<details class="settings-details"><summary>Agent connection</summary>${btn('Create connection key','agent-key','','secondary')}</details>${window.webkit?.messageHandlers?.sunday?'':'<details class="settings-details"><summary>Install on iPhone</summary><p>In Safari, open Share → Add to Home Screen.</p></details>'}</section></div>`}
+function moreView(){return `<header class="page-head"><h1>Account</h1></header><div class="account-groups">${window.sundayNativeReplyNotifications?`<section class="account-group"><h2>Notifications</h2><button type="button" class="account-link" data-chat-notifications>Chat replies <span>${replyNotificationStatus==='enabled'?'On':replyNotificationStatus==='denied'?'Settings':'Off'}</span></button></section>`:''}<section class="account-group" aria-labelledby="account-records"><h2 id="account-records">Your data</h2>${accountLink('Food log','food')}${accountLink('Meals & groceries','log')}${accountLink('Body goals','goals')}</section><section class="account-group" aria-labelledby="account-preferences"><h2 id="account-preferences">Preferences</h2><details class="settings-fold"><summary><span>Appearance & units</span></summary><div class="account-display-settings"><label class="theme-setting"><span>Appearance</span><select id="theme-choice" aria-label="Appearance">${[['sunday','Sunday Morning'],['evil-winter','Sunday Night']].map(([key,label])=>`<option value="${key}" ${(data.settings.theme||'sunday')===key?'selected':''}>${label}</option>`).join('')}</select></label><label class="theme-setting"><span>Units</span><select id="unit-system" aria-label="Units"><option value="imperial" ${!metricUnits()?'selected':''}>Imperial (lb, mi)</option><option value="metric" ${metricUnits()?'selected':''}>Metric (kg, km)</option></select></label></div></details><details class="settings-fold"><summary><span>Daily targets</span><small>${foodNumber(data.settings.calorie_goal,'calories')} cal · ${foodNumber(data.settings.protein_goal_g)} g protein</small></summary><form data-form="goals"><div class="form-grid">${nutritionGoalFields()}</div><button class="btn">Save goals</button></form></details>${workoutGoalsForm()}<details class="settings-fold"><summary><span>Profile & shopping</span><small>${E(data.settings.display_name||'Profile & shopping')}</small></summary><form data-form="profile"><div class="form-grid">${field('Name','display_name','text',data.settings.display_name||'')}${field('Office area','office_area','text',data.settings.office_area||'','maxlength="300" placeholder="Neighborhood or nearby intersection, city"')}${field('Home area','home_area','text',data.settings.home_area||'','maxlength="300" placeholder="Neighborhood or nearby intersection, city"')}${field('Timezone','timezone','text',data.settings.timezone||Intl.DateTimeFormat().resolvedOptions().timeZone,'required list="timezones"')}<datalist id="timezones"><option value="America/Los_Angeles"><option value="America/New_York"><option value="Europe/London"><option value="UTC"></datalist><label class="field">Usual shopping day<select name="shopping_day">${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].map(d=>`<option ${d===(data.settings.shopping_day||'Sunday')?'selected':''}>${d}</option>`).join('')}</select></label>${field('Preferred retailer','retailer','text',data.settings.retailer||'')}${field('Dietary restrictions','dietary_restrictions','text',data.settings.dietary_restrictions||'')}</div><button class="btn">Save preferences</button></form></details></section><section class="account-group settings-section" aria-labelledby="account-access"><h2 id="account-access">Access</h2>${googleEnabled&&!window.webkit?.messageHandlers?.sunday?btn('Link Google account','google-link','','secondary'):''}${btn('Sign out','logout','','secondary')}<details class="settings-details"><summary>Agent connection</summary>${btn('Create connection key','agent-key','','secondary')}</details>${window.webkit?.messageHandlers?.sunday?'':'<details class="settings-details"><summary>Install on iPhone</summary><p>In Safari, open Share → Add to Home Screen.</p></details>'}</section></div>`}
 function ingredientFields(){return `<div class="form-grid ingredient-form">${field('Ingredient','ingredient_name','text','','required')}${field('Amount (blank if to taste)','ingredient_quantity','number','','min="0.001" step="any"')}${field('Unit','ingredient_unit','text','','required placeholder="oz, tsp, each…"')}${field('State','ingredient_state','text','','placeholder="raw, cooked, dry…"')}</div>`}
 function newRecipe(){modal('Add a recipe',`<form data-form="recipe"><div class="form-grid">${field('Recipe number','recipe_id','number',Math.max(0,...data.recipes.map(r=>Number(r.recipe_id)))+1,'min="1" required')}${field('Name','name','text','','required')}${field('Servings made','yield','number',1,'min="0.25" step="0.25" required')}${field('Calories per serving','calories','number','','min="0" required')}${field('Protein per serving (g)','protein','number','','min="0" step="any" required')}${field('Cooking time','time')}</div><h3>Ingredients</h3><div id="ingredient-fields">${ingredientFields()}</div><button type="button" class="btn secondary small" data-action="ingredient">Add another ingredient</button><label class="field">Instructions<textarea name="instructions" rows="5" required></textarea></label><button class="btn">Save recipe</button></form>`)}
 function mealDateFields(day=data.today){return `<div class="meal-date-fields full">${field('Date eaten','date','date',day,'required')}<div class="meal-date-shortcuts">${btn('Today','meal-date',data.today,'secondary small')}${btn('Yesterday','meal-date',previousDay(data.today),'secondary small')}</div></div>`}
@@ -318,7 +319,7 @@ function pacific(day,time){const base=new Date(day+'T'+time+':00Z');const part=n
 document.addEventListener('input',e=>{if(e.target.name==='message'){chatDraft=e.target.value;persistChatDraft();sizeComposer()}if(e.target.id==='meal-reference-search')document.querySelectorAll('[data-ref-search]').forEach(el=>el.hidden=!el.dataset.refSearch.includes(e.target.value.toLowerCase()));if(e.target.id==='search')document.querySelectorAll('[data-search]').forEach(el=>el.hidden=!el.dataset.search.includes(e.target.value.toLowerCase()))});
 document.addEventListener('click',async e=>{const el=e.target.closest('[data-action]');if(!el||busy)return;const a=el.dataset.action,id=el.dataset.id,mealSwipeRow=['planned-eat','planned-remove'].includes(el.dataset.action)?el.closest('[data-swipe-commit]'):null;if(el.tagName==='A')e.preventDefault();busy=true;try{
  if(a==='stats-tab'){statsTab=id;render()}else if(a==='native-login'){window.webkit?.messageHandlers?.sunday.postMessage({action:'signIn'})}else if(a==='variation-detail'){variationDetail(id)}else if(a==='planned-detail'){plannedMealDetail(id)}else if(a==='planned-remove'){await commitPlannedMeal(id,false,mealSwipeRow)}else if(a==='undo-plan-remove'){const m=removedPlans.get(id);if(!m)throw new Error('This change is no longer available.');await action('plan_slot',{date:m.date,slot:m.slot,status:'planned',expected_slot:m});removedPlans.delete(id);await refresh();toast('Meal restored.')}else if(a==='planned-eat'){await commitPlannedMeal(id,true,mealSwipeRow)}else if(a==='goal-new'){goalForm()}else if(a==='goal-detail'){goalDetail(id)}else if(a==='goal-edit'){goalForm((data.goals||[]).find(g=>g.id===id))}else if(a==='goal-status'){const g=(data.goals||[]).find(g=>g.id===id);await action('goal_save',{id,expected_revision:g.revision,status:el.dataset.status});closeDialog($('#modal'));await refresh()}else if(a==='workout-calendar'){calendarProgramDay=null;modal('Calendar',workoutCalendarView());const sc=$('.scroll-calendar');sc.scrollTop=sc.scrollHeight-sc.clientHeight}else if(a==='log-tab'){logTab=id;render()}else if(a==='workout-month'){workoutMonth=shiftMonth(workoutMonth||data.today.slice(0,7),Number(id));workoutDay=null;modal('Calendar',workoutCalendarView())}else if(a==='workout-current'){workoutMonth=data.today.slice(0,7);workoutDay=null;modal('Calendar',workoutCalendarView())}else if(a==='program-calendar-day'){const scroll=$('.scroll-calendar')?.scrollTop||0;calendarProgramDay=id;modal('Calendar',workoutCalendarView());$('.scroll-calendar').scrollTop=scroll}else if(a==='workout-day'){workoutDay=workoutDay===id?null:id;closeDialog($('#modal'));render()}else if(a==='photo-remove'){chatPhotos=chatPhotos.filter(x=>x!==id);persistChatDraft();render()}else if(a==='meal-reference'){mealReferenceOpen=!mealReferenceOpen;$('.chat-workspace').classList.toggle('reference-open',mealReferenceOpen);$('.meal-reference').hidden=!mealReferenceOpen;$('.header-tools [data-action=meal-reference]')?.setAttribute('aria-expanded',String(mealReferenceOpen));if(mealReferenceOpen)$('#meal-reference-search').focus();else $('.header-tools [data-action=meal-reference]')?.focus()}else if(a==='trend-step'||a==='trend-current'){const slider=$('.weekly-slider');slider.scrollTo({left:a==='trend-current'?slider.scrollWidth:slider.scrollLeft+Number(id)*slider.clientWidth,behavior:'smooth'})}else if(a==='meal-date'){el.closest('form').querySelector('[name=date]').value=id;}else if(a==='copy-handoff'){const h=chatState.turns.map(t=>t.handoff).find(h=>h?.id===id);if(!h)throw new Error('Message unavailable. Refresh and try again.');try{await navigator.clipboard.writeText(h.message);toast('Shopping message copied.')}catch{modal('Shopping message',`<textarea readonly rows="14">${E(h.message)}</textarea>`);}}else if(a==='menu'){captureChatDraft();dismissChatKeyboard();modal('Sunday',`<nav class="menu-links" aria-label="More sections">${[['chat','Assistant',''],['today','Today',''],['training','Workouts',''],['goals','Goals',''],['more','Account','']].map(([k,l,d])=>`<button data-action="nav" data-id="${k}" ${(view===k||(k==='more'&&['log','groceries','meals'].includes(view)))?'aria-current="page"':''}>${l}</button>`).join('')}</nav>`);$('#modal').classList.add('navigation-drawer')}else if(a==='chat-suggest'){chatDraft=id;persistChatDraft();render();$('#chat-message').focus()}else if(a==='goals'){modal('Daily goals',`<form data-form="goals">${nutritionGoalFields()}<button class="btn">Save goals</button></form>`)}else if(a==='google'||a==='google-link'){const r=await request('/auth/google/start',{setup_token:authMode==='setup'?authToken:'',link:a==='google-link'});location.assign(r.url)}else if(a==='auth-switch'){authMode=authMode==='signup'?'login':'signup';login()}else if(a==='close')closeDialog($('#modal'));else if(a==='nav'){navigate(id)}else if(a==='tab'){tab=id;render()}
- else if(a==='chat-retry'){const t=chatState.turns.find(t=>t.id===id);if(!t||(t.status!=='failed'&&!t.save_error))return;await request('/api/chat/send',{request_id:t.id,message:t.user,attachment_ids:t.attachment_ids||[]});await refresh()}
+ else if(a==='chat-retry'){const t=chatState.turns.find(t=>t.id===id);if(!t||(t.status!=='failed'&&!t.save_error))return;queueChatRequest({request_id:t.id,message:t.user,attachment_ids:t.attachment_ids||[],...(t.edit_of?{edit_of:t.edit_of}:{})});t.status='queued';delete t.delivery_error;render();void flushChatOutbox().then(syncChat).catch(e=>toast(e.message,true))}
  else if(a==='chat-save'){await request('/api/chat/accept',{turn_id:id});await refresh();toast('Saved to your records.')}else if(a==='new-recipe')newRecipe();else if(a==='ingredient')$('#ingredient-fields').insertAdjacentHTML('beforeend',ingredientFields());else if(a==='quick-meal'){const result=await action('meal',{event_id:uid(),recipe_id:id,prepared:1,eaten:1});quickLogs.set(result.event_id,result);await refresh();toast('One whole meal logged for today.',false,result.event_id)}
  else if(a==='undo-meal'){const event=quickLogs.get(id);if(!event)throw new Error('Open Health to correct this meal.');await action('meal',{event_id:id,expected_revision:event.revision,recipe_id:event.recipe_id,prepared:0,eaten:0,date:event.date});quickLogs.delete(id);await refresh();toast('Meal undone.')}
  else if(a==='recipe'||a==='log')recipeDialog(id,a==='log');
@@ -333,22 +334,12 @@ document.addEventListener('click',async e=>{const el=e.target.closest('[data-act
  else if(a==='workout'){const w=await action('workouts',{session_id:id},false);modal(w.activity,workoutReview({...w,date:w.day})+`<button class="btn secondary" data-training="from-history" data-id="${E(w.id)}">Save as routine</button>`)}
  else if(a==='retry'){const p=JSON.parse(sessionStorage.getItem('sunday-pending'));if(p){await action(p.action,p.original);if(p.action==='training_session'&&['finish','discard'].includes(p.original.mode)){for(const key of [liveKey(),liveRestKey(),livePendingKey()])localStorage.removeItem(key);trainingError='';if(p.original.mode==='finish'){view='stats';statsTab='strength'}}await refresh();toast('Save confirmed.')}}
  else if(a==='agent-key'){const r=await request('/api/agent-key',{});modal('Your private agent key',`<label class="field">Account key (replaces previous key)<input readonly value="${E(r.key)}"></label><p>Service endpoint: ${E(location.origin)}/action</p>`)}
- else if(a==='logout'){stateEpoch++;pagePositions.clear();await request('/auth/logout',{});localStorage.removeItem(offlineCacheKey);data=null;draftAccount=null;run=null;chatState={enabled:false,turns:[]};chatDraft='';localStorage.removeItem(chatOutboxKey());sessionStorage.removeItem('sunday-pending');authMode='login';login()}
+ else if(a==='logout'){chatNotificationCommand('logout');stateEpoch++;pagePositions.clear();await request('/auth/logout',{});localStorage.removeItem(offlineCacheKey);data=null;draftAccount=null;run=null;chatState={enabled:false,turns:[]};chatDraft='';chatEditing=null;sessionStorage.removeItem('sunday-pending');authMode='login';login()}
  }catch(err){toast(err.message,true)}finally{restoreMealSwipe(mealSwipeRow);busy=false}});
-document.addEventListener('submit',async e=>{const f=e.target.closest('[data-form]');if(!f)return;e.preventDefault();const type=f.dataset.form;if(busy||(type==='chat'&&(!chatState.enabled||chatSending)))return;busy=true;const v=Object.fromEntries(new FormData(f));try{
+document.addEventListener('submit',async e=>{const f=e.target.closest('[data-form]');if(!f)return;e.preventDefault();const type=f.dataset.form;if(type==='chat'){void submitChatMessage(f);return}if(busy)return;busy=true;const v=Object.fromEntries(new FormData(f));try{
  if(type==='goal'){const old=(data.goals||[]).find(g=>g.id===v.id),args={title:v.title,metric:v.metric,target:v.metric==='body_fat_pct'?Number(v.target):inputWeightLb(v.target),target_date:v.target_date||null,plan:v.plan,expected_revision:old?.revision||0};if(old)args.id=old.id;if(v.metric.startsWith('strength')){args.exercise=v.exercise;if(v.metric==='strength_weight')args.target_reps=Number(v.target_reps)}if(v.metric==='lean_mass_lb'&&v.target_mode==='gain'){args.target_delta=args.target;delete args.target}await action('goal_save',args);closeDialog($('#modal'));await refresh();toast('Goal saved.');return}
  if(type==='workout-goals'){await action('workout_preferences',{workout_sessions_goal:v.workout_sessions_goal===''?null:Number(v.workout_sessions_goal),workout_goal_notes:v.workout_goal_notes});await refresh();toast('Workout goals saved.');return}
  if(type==='auth'){if(authMode!=='login'&&v.password!==v.confirm)throw new Error('Passwords don’t match.');await request('/auth/'+authMode,{username:v.username,password:v.password,token:authToken});authToken='';run=null;chatState={enabled:false,turns:[]};chatDraft='';localStorage.removeItem(chatOutboxKey());sessionStorage.removeItem('sunday-pending');await refresh();return}
- if(type==='chat'){
-  const pending=localStorage.getItem(chatOutboxKey()),account=data.account.id;
-  const req=pending?JSON.parse(pending):{request_id:uid(),message:v.message,attachment_ids:[...chatPhotos],started_at:Date.now()};
-  if(!req.message.trim()&&!req.attachment_ids.length)throw new Error('Write a message or attach a photo.');
-  if(pending&&req.message!==v.message)throw new Error('Retry your previous message first.');
-  localStorage.setItem(chatOutboxKey(),JSON.stringify(req));chatDraft='';chatPhotos=[];persistChatDraft();
-  addQueuedChatTurn(req);render({chatEnd:true});
-  try{await sendQueuedChat(req,account)}catch(error){if(data?.account.id===account)render();throw error}
-  if(data?.account.id===account){render();await syncChat()}return;
- }
  if(type==='recipe'){const ingredients=[...f.querySelectorAll('.ingredient-form')].map(row=>{const val=n=>row.querySelector('[name="ingredient_'+n+'"]').value;return {name:val('name'),quantity:val('quantity')===''?null:Number(val('quantity')),unit:val('unit'),state:val('state')}});await action('recipe_save',{recipe_id:v.recipe_id,name:v.name,yield:Number(v.yield),calories:Number(v.calories),protein:Number(v.protein),time:v.time,instructions:v.instructions,ingredients});closeDialog($('#modal'));toast('Recipe saved.')}
  if(type==='goals'){const goals=Object.fromEntries(Object.entries(v).map(([k,val])=>[k,val===''?null:Number(val)]));if(goals.tdee==null&&goals.calorie_offset==null&&data.settings.tdee==null){delete goals.tdee;delete goals.calorie_offset}await action('settings',goals);closeDialog($('#modal'));toast('Goals saved.')}
  if(type==='profile'){await action('settings',v);toast('Preferences saved.')}
@@ -394,7 +385,7 @@ async function encodeChatPhoto(file){
   throw new Error('Photo could not be prepared. Try a smaller image.');
  }finally{clearTimeout(loadTimer);image.src='';canvas.width=canvas.height=0}
 }
-async function attachChatFiles(input){if(chatSending||chatUploading){toast('Wait for the current reply or upload to finish.');return}try{const files=[...input];if(!files.length)return;if(files.some(f=>!f.type.startsWith('image/')&&f.type!=='application/pdf'&&!f.name.toLowerCase().endsWith('.pdf')))throw new Error('Attach an image or PDF.');if(chatPhotos.length+files.length>3)throw new Error('Attach up to three files at a time.');chatUploading=true;chatSending=true;render();for(const file of files){if(file.type==='application/pdf'||file.name.toLowerCase().endsWith('.pdf')){if(file.size>10000000)throw new Error('PDFs must be under 10 MB.');const encoded=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Could not read PDF.'));reader.onload=()=>resolve(reader.result.split(',')[1]);reader.readAsDataURL(file)});const result=await request('/api/chat/upload',{mime:'application/pdf',data:encoded});chatPhotos.push(result.id);persistChatDraft();continue}if(file.size>25000000)throw new Error('Choose a photo under 25 MB.');const encoded=await encodeChatPhoto(file);const result=await request('/api/chat/upload',{mime:'image/jpeg',data:encoded});chatPhotos.push(result.id);persistChatDraft()}}catch(error){toast(error.message)}finally{chatUploading=false;chatSending=false;render()}}
+async function attachChatFiles(input){if(chatUploading)return;try{const files=[...input];if(!files.length)return;if(files.some(f=>!f.type.startsWith('image/')&&f.type!=='application/pdf'&&!f.name.toLowerCase().endsWith('.pdf')))throw new Error('Attach an image or PDF.');if(chatPhotos.length+files.length>3)throw new Error('Attach up to three files at a time.');chatUploading=true;chatSending=true;render();for(const file of files){if(file.type==='application/pdf'||file.name.toLowerCase().endsWith('.pdf')){if(file.size>10000000)throw new Error('PDFs must be under 10 MB.');const encoded=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Could not read PDF.'));reader.onload=()=>resolve(reader.result.split(',')[1]);reader.readAsDataURL(file)});const result=await request('/api/chat/upload',{mime:'application/pdf',data:encoded});chatPhotos.push(result.id);persistChatDraft();continue}if(file.size>25000000)throw new Error('Choose a photo under 25 MB.');const encoded=await encodeChatPhoto(file);const result=await request('/api/chat/upload',{mime:'image/jpeg',data:encoded});chatPhotos.push(result.id);persistChatDraft()}}catch(error){toast(error.message)}finally{chatUploading=false;chatSending=false;render()}}
 document.addEventListener('click',e=>{if(e.target.id==='chat-photos'&&!e.target.disabled)chatPickerOpen=true},true);
 document.addEventListener('cancel',e=>{if(e.target.id==='chat-photos')chatPickerOpen=false},true);
 document.addEventListener('change',e=>{if(e.target.id==='chat-photos'){chatPickerOpen=false;const files=[...e.target.files];e.target.value='';attachChatFiles(files)}});
@@ -427,45 +418,85 @@ function pantryProposal(p){const a=p.args;const item=id=>data.inventory.find(i=>
 
 function pendingReply(){return `<div class="pending-reply" role="status" aria-label="Sunday is thinking">${sunnyAvatar('thinking')}</div>`}
 
-// Reconcile by message ID: a poll started before Send must never erase the local turn.
+// Account-scoped durable outbox. Older clients stored a single request.
+function chatOutbox(account=data?.account.id){try{const value=JSON.parse(localStorage.getItem('sunday-chat-outbox:'+account)||'[]');return Array.isArray(value)?value:value?[value]:[]}catch{return []}}
+function saveChatOutbox(rows,account=data?.account.id){const key='sunday-chat-outbox:'+account;if(rows.length)localStorage.setItem(key,JSON.stringify(rows));else localStorage.removeItem(key)}
+function queueChatRequest(req,account=data.account.id){const rows=chatOutbox(account);if(!rows.some(r=>r.request_id===req.request_id))rows.push(req);saveChatOutbox(rows,account)}
 function addQueuedChatTurn(req){
  if(chatState.turns.some(t=>t.id===req.request_id))return;
- chatState.turns.push({id:req.request_id,seq:Math.max(0,...chatState.turns.map(t=>t.seq||0))+1,user:req.message,attachment_ids:req.attachment_ids||[],status:'pending',started_at:req.started_at||Date.now(),local:true});
+ chatState.turns.push({id:req.request_id,seq:Math.max(0,...chatState.turns.map(t=>t.seq||0))+1,user:req.message,attachment_ids:req.attachment_ids||[],status:req.cancelRequested?'cancelled':'queued',started_at:req.started_at||Date.now(),edit_of:req.edit_of,local:true,accepted:!!req.accepted});
 }
 function adoptChatHistory(fresh,sequence){
  if(sequence<chatAppliedSequence)return false;chatAppliedSequence=sequence;
  const previous=new Map(chatState.turns.map(t=>[t.id,t]));
- // A saved receipt invalidates all derived views until a later state read succeeds.
  if(fresh.turns.some(t=>t.saved&&!previous.get(t.id)?.saved)){chatStateNeedsRefresh=true;stateLoadedAt=0;stateEpoch++}
- const turns=fresh.turns.map(t=>{const old=previous.get(t.id);previous.delete(t.id);return old?.status==='complete'&&!old.save_error&&t.status==='pending'?old:t});
- // Chat history is append-only. Preserve turns absent from a stale server snapshot.
+ const turns=fresh.turns.map(t=>{const old=previous.get(t.id);previous.delete(t.id);return old&&['complete','cancelled'].includes(old.status)&&['pending','queued'].includes(t.status)?old:t});
  turns.push(...previous.values());turns.sort((a,b)=>(a.seq||0)-(b.seq||0));
- const queued=JSON.parse(localStorage.getItem(chatOutboxKey())||'null');
- if(queued&&fresh.turns.some(t=>t.id===queued.request_id))localStorage.removeItem(chatOutboxKey());
- const before=JSON.stringify(chatState);chatState={...fresh,turns};if(queued&&!fresh.turns.some(t=>t.id===queued.request_id))addQueuedChatTurn(queued);
+ const queued=chatOutbox().filter(r=>r.cancelRequested?!fresh.turns.some(t=>t.id===r.request_id&&['cancelled','complete'].includes(t.status)):!fresh.turns.some(t=>t.id===r.request_id));
+ saveChatOutbox(queued);
+ const before=JSON.stringify(chatState);chatState={...fresh,turns};queued.forEach(addQueuedChatTurn);
  return before!==JSON.stringify(chatState);
 }
 async function sendQueuedChat(req,account){
- const key='sunday-chat-outbox:'+account,sendKey=account+':'+req.request_id;
- if(req.accepted)return;
+ const sendKey=account+':'+req.request_id;
+ if(req.accepted&&!req.cancelRequested)return;
  if(chatSends.has(sendKey))return chatSends.get(sendKey);
  const sending=(async()=>{
-  try{
-   await request('/api/chat/send',{request_id:req.request_id,message:req.message,attachment_ids:req.attachment_ids||[]});
-   const queued=JSON.parse(localStorage.getItem(key)||'null');
-   if(queued?.request_id===req.request_id)localStorage.setItem(key,JSON.stringify({...queued,accepted:true}));
-  }catch(error){
-   // An uncertain network failure retains the visible turn and retries the same ID.
-   if(error.confirmed&&data?.account.id===account&&!chatState.turns.some(t=>t.id===req.request_id&&!t.local)){
-    const queued=JSON.parse(localStorage.getItem(key)||'null');if(queued?.request_id===req.request_id)localStorage.removeItem(key);
-    chatState.turns=chatState.turns.filter(t=>t.id!==req.request_id);
-    if(!chatDraft){chatDraft=req.message;chatPhotos=[...(req.attachment_ids||[])]}persistChatDraft();
-   }
-   throw error;
-  }
+  const result=await request(req.cancelRequested?'/api/chat/cancel':'/api/chat/send',req.cancelRequested?{request_id:req.request_id}:{request_id:req.request_id,message:req.message,attachment_ids:req.attachment_ids||[],...(req.edit_of?{edit_of:req.edit_of}:{})});
+  const rows=chatOutbox(account),entry=rows.find(r=>r.request_id===req.request_id);
+  if(entry){if(req.cancelRequested||result.status==='cancelled')saveChatOutbox(rows.filter(r=>r!==entry),account);else{entry.accepted=true;saveChatOutbox(rows,account)}}
+  if(data?.account.id===account){const turn=chatState.turns.find(t=>t.id===req.request_id);if(turn){turn.accepted=true;if(result.status==='cancelled')turn.status='cancelled'}}
  })();
  chatSends.set(sendKey,sending);try{return await sending}finally{chatSends.delete(sendKey)}
 }
+const chatFlushes=new Map();
+async function flushChatOutbox(account=data?.account.id){
+ if(!account||!navigator.onLine)return;
+ if(chatFlushes.has(account))return chatFlushes.get(account);
+ const pending=(async()=>{for(;;){const req=chatOutbox(account).find(r=>!r.accepted||r.cancelRequested);if(!req)break;try{await sendQueuedChat(req,account)}catch(error){if(error.confirmed&&!req.cancelRequested){saveChatOutbox(chatOutbox(account).filter(r=>r.request_id!==req.request_id),account);if(data?.account.id===account){const turn=chatState.turns.find(t=>t.id===req.request_id);if(turn?.local){turn.status='failed';turn.delivery_error=error.message}render()}}throw error}}})();
+ chatFlushes.set(account,pending);try{await pending}finally{chatFlushes.delete(account)}
+}
+async function submitChatMessage(form){
+ if(!chatState.enabled||chatUploading)return;
+ const account=data.account.id,message=new FormData(form).get('message')||'';
+ if(!message.trim()&&!chatPhotos.length)return;
+ const req={request_id:uid(),message,attachment_ids:[...chatPhotos],started_at:Date.now(),...(chatEditing?.id?{edit_of:chatEditing.id}:{})};
+ queueChatRequest(req,account);addQueuedChatTurn(req);chatNotificationCommand('sent');
+ chatDraft=chatEditing?.draft||'';chatPhotos=chatEditing?.photos||[];chatEditing=null;persistChatDraft();render({chatEnd:true});
+ try{await flushChatOutbox(account);if(data?.account.id===account){render();await syncChat()}}
+ catch(error){if(data?.account.id===account){render();toast(error.confirmed?error.message:'Message waiting for connection.',true)}}
+}
+async function stopChatTurn(turn){
+ const account=data.account.id;
+ if(!['pending','queued','failed'].includes(turn.status)&&!turn.save_error)return;
+ // Tombstones also cover Cancel arriving before a timed-out Send reaches the server.
+ const rows=chatOutbox(account);let req=rows.find(r=>r.request_id===turn.id);
+ if(!req){req={request_id:turn.id,message:turn.user,attachment_ids:turn.attachment_ids||[],accepted:true};rows.push(req)}
+ req.cancelRequested=true;saveChatOutbox(rows,account);
+ const result=await request('/api/chat/cancel',{request_id:turn.id});
+ if(data?.account.id!==account)return;
+ saveChatOutbox(chatOutbox(account).filter(r=>r.request_id!==turn.id),account);
+ turn.status=result.status;turn.local=false;
+ await syncChat();
+ if(result.status==='complete')toast(result.saved?'Reply already saved.':'Reply already completed.');
+ render();
+}
+document.addEventListener('click',async event=>{
+ const button=event.target.closest('[data-chat-control]');if(!button)return;event.preventDefault();
+ const action=button.dataset.chatControl,account=data?.account.id;
+ if(action==='cancel-edit'){chatDraft=chatEditing?.draft||'';chatPhotos=chatEditing?.photos||[];chatEditing=null;persistChatDraft();render();return}
+ const turn=chatState.turns.find(t=>t.id===button.dataset.id);if(!turn)return;
+ button.disabled=true;
+ try{
+  if(action==='stop')await stopChatTurn(turn);
+  if(action==='edit'){
+   await stopChatTurn(turn);if(data?.account.id!==account)return;
+   chatEditing={id:turn.id,draft:chatEditing?.draft??chatDraft,photos:chatEditing?.photos??[...chatPhotos]};
+   chatDraft=turn.user;chatPhotos=[...(turn.attachment_ids||[])];persistChatDraft();render();
+   $('#chat-message')?.focus({preventScroll:true});$('#chat-message')?.select();
+  }
+ }catch(error){toast(error.confirmed?error.message:'Couldn’t confirm the stop. Reconnecting…',true)}finally{button.disabled=false}
+});
 let chatPollBusy=false,chatStateRefresh=null;
 async function refreshChatSavedState(){
  if(!data||!chatStateNeedsRefresh||busy)return;
@@ -482,17 +513,19 @@ async function refreshChatSavedState(){
  try{await pending}finally{if(chatStateRefresh===pending)chatStateRefresh=null}
 }
 async function syncChat(){
- if(!data||document.hidden||chatPollBusy||(view!=='chat'&&!chatStateNeedsRefresh&&!chatState.turns.some(t=>t.status==='pending')))return;
+ if(!data||document.hidden||chatPollBusy||(view!=='chat'&&!chatStateNeedsRefresh&&!chatState.turns.some(t=>['pending','queued'].includes(t.status))&&!chatOutbox().length))return;
  chatPollBusy=true;const account=data.account.id,sequence=++chatReadSequence;
  try{
   const fresh=await request('/api/chat');if(data?.account.id!==account)return;
+  chatNotificationCommand('status');
   const changed=adoptChatHistory(fresh,sequence);if(changed&&view==='chat')render();
-  const queued=JSON.parse(localStorage.getItem(chatOutboxKey())||'null');if(queued)await sendQueuedChat(queued,account);
+  await flushChatOutbox(account);
   if(data?.account.id!==account)return;
   await refreshChatSavedState();
+  void markChatRead();
  }catch{if(data?.account.id===account&&view==='chat')render()}finally{chatPollBusy=false}
 }
-setInterval(syncChat,2000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncChat()});window.addEventListener('pageshow',syncChat);
+setInterval(syncChat,2000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncChat()});window.addEventListener('pageshow',syncChat);window.addEventListener('online',syncChat);
 
 // A new offline shell must never interrupt a picker, keyboard, gesture or save.
 let shellRefreshPending=false,shellRefreshing=false,shellRefreshTimer=null,shellLastInteraction=0;
@@ -510,7 +543,7 @@ let chatDragDepth=0;
 const isFileDrag=e=>Array.from(e.dataTransfer?.types||[]).includes('Files');
 function clearChatDrop(){chatDragDepth=0;document.querySelector('.chat-workspace')?.classList.remove('file-dragging')}
 document.addEventListener('dragenter',e=>{if(view!=='chat'||!isFileDrag(e))return;e.preventDefault();chatDragDepth++;document.querySelector('.chat-workspace')?.classList.add('file-dragging')});
-document.addEventListener('dragover',e=>{if(view!=='chat'||!isFileDrag(e))return;e.preventDefault();e.dataTransfer.dropEffect=chatSending||chatUploading?'none':'copy'});
+document.addEventListener('dragover',e=>{if(view!=='chat'||!isFileDrag(e))return;e.preventDefault();e.dataTransfer.dropEffect=chatUploading?'none':'copy'});
 document.addEventListener('dragleave',e=>{if(view!=='chat'||!isFileDrag(e))return;chatDragDepth=Math.max(0,chatDragDepth-1);if(!chatDragDepth)clearChatDrop()});
 document.addEventListener('drop',e=>{if(view!=='chat'||!isFileDrag(e))return;e.preventDefault();const files=Array.from(e.dataTransfer.files);clearChatDrop();attachChatFiles(files)});
 window.addEventListener('dragend',clearChatDrop);window.addEventListener('blur',clearChatDrop);
@@ -758,7 +791,7 @@ function patchChatThread(current,next){
   const node=existing||incoming;
   if(existing){
    existing.dataset.status=incoming.dataset.status;
-   for(const selector of ['.chat-user-message','.chat-assistant']){
+   for(const selector of ['.chat-user-message','.chat-message-tools','.chat-assistant']){
     const before=existing.querySelector(selector),after=incoming.querySelector(selector);
     if(before&&after&&before.outerHTML!==after.outerHTML)before.replaceWith(after);
    }
@@ -985,3 +1018,27 @@ window.visualViewport?.addEventListener('resize',sunnyViewportMove,{passive:true
 window.addEventListener('resize',sunnyViewportMove,{passive:true});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopSunnyMotion();else scheduleSunnyIdle()});
 sunnyReducedMotion.addEventListener('change',()=>{stopSunnyMotion();scheduleSunnyIdle()});
+
+let replyNotificationStatus='disabled',chatReadBusy=false;
+const readChatReplies=new Set();
+function chatNotificationCommand(kind,extra={}){if(data?.account.id)window.webkit?.messageHandlers?.sunday?.postMessage({action:'chatNotifications',kind,account:data.account.id,...extra})}
+async function markChatRead(){
+ if(view!=='chat'||document.hidden||chatReadBusy||!data?.account.id)return;
+ const account=data.account.id,ids=chatState.turns.filter(t=>t.status==='complete'&&!readChatReplies.has(account+':'+t.id)).map(t=>t.id).slice(-200);
+ if(!ids.length)return;
+ chatReadBusy=true;
+ try{await request('/api/chat/read',{turn_ids:ids});ids.forEach(id=>readChatReplies.add(account+':'+id));if(data?.account.id===account)chatNotificationCommand('read',{ids})}catch{}finally{chatReadBusy=false}
+}
+window.SundayChatNotifications={receive:async payload=>{
+ if(!data?.account.id||payload.account!==data.account.id)return false;
+ if(payload.kind==='status'){replyNotificationStatus=payload.status;const label=document.querySelector('[data-chat-notifications] span');if(label)label.textContent=payload.status==='enabled'?'On':payload.status==='denied'?'Settings':'Off';return true}
+ if(payload.kind==='register'){try{const result=await request('/api/chat/device',payload);return !!result.configured}catch{return false}}
+ if(payload.kind==='open'){
+  if(view!=='chat'){rememberPagePosition();view='chat';render()}
+  await syncChat();
+  const turn=[...document.querySelectorAll('.chat-turn')].find(el=>el.dataset.turnId===payload.turn_id);
+  if(turn){turn.scrollIntoView({block:'nearest'});chatNotificationCommand('ack');void markChatRead();return true}
+ }
+ return false;
+}};
+document.addEventListener('click',event=>{if(event.target.closest('[data-chat-notifications]'))chatNotificationCommand(replyNotificationStatus==='enabled'?'disable':'enable')});

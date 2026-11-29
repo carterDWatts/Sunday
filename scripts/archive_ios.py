@@ -28,7 +28,7 @@ def main():
     archive = destination/'Sunday.xcarchive'
     subprocess.run(['xcodebuild', '-project', str(source/'ios/Sunday.xcodeproj'), '-scheme', 'Sunday',
                     '-destination', 'generic/platform=iOS', '-archivePath', str(archive),
-                    'SUNDAY_SOURCE_REVISION='+revision, 'archive'], check=True)
+                    'SUNDAY_SOURCE_REVISION='+revision, '-allowProvisioningUpdates', 'archive'], check=True)
     verify_source(source, manifest)
     app = archive/'Products/Applications/Sunday.app'
     info = plistlib.loads((app/'Info.plist').read_bytes())
@@ -39,7 +39,10 @@ def main():
         if any(properties[k] != info[k] for k in ('CFBundleVersion', 'CFBundleShortVersionString')):
             raise RuntimeError('App and widget versions differ')
     subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
-    record = {'revision': revision, 'version': info['CFBundleShortVersionString'],
+    entitlements=plistlib.loads(subprocess.check_output(['codesign','-d','--entitlements',':-',str(app)],stderr=subprocess.DEVNULL))
+    if entitlements.get('aps-environment') not in ('development','production'):
+        raise RuntimeError('Archive is missing the push notification entitlement')
+    record = {'push_environment':entitlements['aps-environment'],'revision': revision, 'version': info['CFBundleShortVersionString'],
               'build': info['CFBundleVersion'], 'archive': str(archive), 'uploaded': False}
     (destination/'release.json').write_text(json.dumps(record, indent=2)+'\n')
     print(json.dumps(record))

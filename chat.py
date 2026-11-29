@@ -1,5 +1,6 @@
 """Account-local conversations with reviewable, idempotent saves."""
 import json
+from contextlib import nullcontext
 from datetime import date, timedelta
 import re
 import http.client
@@ -26,7 +27,10 @@ SHOPPING_PROMPT="""Current shopping workflow: Sunday discusses meals, saves a pl
 Guide the user naturally: propose meals, revise together, clarify unknown pantry quantities, budget and home availability, save the agreed grocery_plan, then offer the ChatGPT shopping message. On a saved plan, a request to get the message or order groceries should return handoff_request:{run_id:the actual saved run ID}, proposal:null. The server saves an immutable order-draft snapshot and generates its message; never invent draft IDs, URLs, prices or confirmation numbers. Missing details may remain explicitly unresolved in the handoff, but do not call it ready to buy. Approval of meals is not payment approval. Reference existing recipes inline as [short meal name](recipe:ID), using the actual recipe ID, so the UI shows a compact tappable meal label. For example [chicken thighs](recipe:1). Use meal_cards:[recipe_id,...] only for a meal selection or plan that needs separate references, not for passing mentions already linked in your sentence. Use actual recipe IDs only; omit lengthy ingredient/step dumps from prose because the cards contain them. Keep conversational follow-ups concise. For a requested current grocery list return shopping_list_request:{run_id:actual_saved_run_id}, proposal:null; the server renders quantities from the saved recipes, so do not substitute unsaved changes in prose. Never return shopping_request; the browser worker is disabled in this workflow."""
 
 class Chat:
-    def __init__(self,store,account_id=None):self.store=store;self.account_id=account_id
+    def __init__(self,store,account_id=None,control=None):self.store=store;self.account_id=account_id;self.control=control
+    def commit_guard(self):return self.control.commit() if self.control else nullcontext()
+    def check_cancelled(self):
+        if self.control:self.control.check()
     def connection(self):
         path=os.getenv('SUNDAY_CHAT_CONNECTIONS_FILE','')
         if path and self.account_id:
@@ -40,9 +44,18 @@ class Chat:
     def history(self):
         with self.store.connection() as db:
             rows=self.store.all(db,'chat_turn')
-            for job in self.store.all(db,'chat_job'):
-                if not any(r['id']==job['id'] for r in rows):
-                    rows.append({'id':job['id'],'seq':max((r['seq'] for r in rows),default=0)+1,'user':job['message'],'attachment_ids':job['attachment_ids'],'status':'failed' if job['status']=='failed' else 'pending','started_at':job['started_at'],'assistant':''})
+            by_id={r['id']:r for r in rows}
+            for job in sorted(self.store.all(db,'chat_job'),key=lambda j:(j.get('seq',j['started_at']),j['id'])):
+                row=by_id.get(job['id'])
+                if row is None:
+                    row={'id':job['id'],'seq':job.get('seq',max((r['seq'] for r in rows),default=0)+1),'user':job['message'],'attachment_ids':job['attachment_ids'],'started_at':job['started_at'],'assistant':''}
+                    rows.append(row)
+                row['job_status']=job['status']
+                row['edit_of']=job.get('edit_of')
+                if job['status'] in ('queued','running','cancelled'):
+                    row['status']='pending' if job['status']=='running' else job['status']
+                    if job['status']=='cancelled':row.update(assistant='',proposal=None)
+                elif job['status']=='failed' and row.get('status')!='complete':row['status']='failed'
         for row in rows:
             if row.get('handoff'):row['handoff']=self.store.dispatch('shopping_briefs',{'id':row['handoff']['id']}) or row['handoff']
         return {'enabled':self.enabled,'connection_name':(self.connection() or {}).get('name'),'turns':sorted(rows,key=lambda r:r['seq'])}
@@ -55,7 +68,7 @@ class Chat:
             sock=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);sock.settimeout(165)
             try:
                 sock.connect(config['socket']);connection.sock=sock
-                connection.request('POST','/chat',json.dumps({'messages':messages,'images':images or []}),{'Content-Type':'application/json'})
+                connection.request('POST','/chat',json.dumps({'messages':messages,'images':images or [],'request_id':self.control.token if self.control else str(uuid.uuid4())}),{'Content-Type':'application/json'})
                 response=connection.getresponse();reply=json.loads(response.read())
                 require(response.status==200,'The ChatGPT connection could not reply. Please retry shortly.')
                 return reply
@@ -73,17 +86,18 @@ class Chat:
         return json.loads(reply['choices'][0]['message']['content'])
     def send(self,request_id,message,attachment_ids=None):
         row=self._send(request_id,message,attachment_ids)
-        settings=self.store.dispatch('status',{})['settings']
-        if settings.get('chat_auto_save') and row.get('proposal') and not row.get('saved'):
-            try:
-                row=self.accept(row['id'])
-            except Exception:
-                row.setdefault('assistant_before_save_error',row['assistant'])
-                row['save_error']=True
-                row['assistant']='That didn’t save. Please retry.'
-                with self.store.connection() as db:self.store.put(db,'chat_turn',row['id'],row);db.commit()
-                raise
-        return row
+        with self.commit_guard():
+            settings=self.store.dispatch('status',{})['settings']
+            if settings.get('chat_auto_save') and row.get('proposal') and not row.get('saved'):
+                try:
+                    row=self.accept(row['id'])
+                except Exception:
+                    row.setdefault('assistant_before_save_error',row['assistant'])
+                    row['save_error']=True
+                    row['assistant']='That didn’t save. Please retry.'
+                    with self.store.connection() as db:self.store.put(db,'chat_turn',row['id'],row);db.commit()
+                    raise
+            return row
 
     def _send(self,request_id,message,attachment_ids=None):
         from attachments import get
@@ -94,6 +108,8 @@ class Chat:
         # Serialize messages in one account, with no transaction held during network calls.
         with self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
+            self.check_cancelled()
+            job=self.store.get(db,'chat_job',request_id,{})
             old=self.store.get(db,'chat_turn',request_id)
             if old:
                 require(old['user']==message and old.get('attachment_ids',[])==attachment_ids,'Message ID already used')
@@ -101,10 +117,10 @@ class Chat:
             turns=self.store.all(db,'chat_turn')
             require(not any(t['status']=='pending' and t.get('deadline',0)>time.time() and t['id']!=request_id for t in turns),'Wait for the previous reply')
             require(not old or old['status']!='pending' or old.get('deadline',0)<time.time(),'This reply is still being prepared; refresh shortly')
-            row={'id':request_id,'seq':old['seq'] if old else len(turns)+1,'user':message,'attachment_ids':attachment_ids,'status':'pending','deadline':time.time()+660,'assistant':'','proposal':None}
+            row={'id':request_id,'seq':old['seq'] if old else job.get('seq',len(turns)+1),'user':message,'attachment_ids':attachment_ids,'status':'pending','deadline':time.time()+660,'assistant':'','proposal':None}
             self.store.put(db,'chat_turn',request_id,row);db.commit()
         try:
-            previous=max(turns,key=lambda t:t['seq'],default=None)
+            previous=max((t for t in turns if t['seq']<row['seq'] and t['status']!='cancelled'),key=lambda t:t['seq'],default=None)
             if previous and previous['status']!='complete':previous=None
             if not images and previous and not previous.get('saved'):
                 inherited=previous.get('source_attachment_ids',previous.get('attachment_ids',[]))
@@ -114,16 +130,17 @@ class Chat:
             approving=words in ('save this plan','save plan','approve plan','looks good','yes looks good','ok looks good','that looks good','yes save it','ok save it')
             ordering=words in ('order it','ok order it','okay order it','yes order it','place the order')
             if (approving or ordering) and previous and previous.get('proposal',{} ) and previous['proposal']['action']=='grocery_plan':
-                args={**previous['proposal']['args'],'request_id':'chat-save:'+previous['id']}
-                result=self.store.dispatch('grocery_plan',args)
-                previous.update(saved=True,result=result)
-                with self.store.connection() as db:self.store.put(db,'chat_turn',previous['id'],previous);db.commit()
-                row.update(status='complete',assistant=('Your weekly plan is saved. Nothing has been ordered: retailer checkout is not connected yet.' if ordering else 'Your weekly plan and shopping list are saved.'),proposal=None)
-                with self.store.connection() as db:self.store.put(db,'chat_turn',request_id,row);db.commit()
-                row['handoff']=self.create_handoff(result['run']['run_id'],request_id)
-                row['assistant']='Your weekly plan is saved. '+self.handoff_reply(row['handoff'])
-                with self.store.connection() as db:self.store.put(db,'chat_turn',request_id,row);db.commit()
-                return row
+                with self.commit_guard():
+                    args={**previous['proposal']['args'],'request_id':'chat-save:'+previous['id']}
+                    result=self.store.dispatch('grocery_plan',args)
+                    previous.update(saved=True,result=result)
+                    with self.store.connection() as db:self.store.put(db,'chat_turn',previous['id'],previous);db.commit()
+                    row.update(mutation_committed=True,status='complete',assistant=('Your weekly plan is saved. Nothing has been ordered: retailer checkout is not connected yet.' if ordering else 'Your weekly plan and shopping list are saved.'),proposal=None)
+                    with self.store.connection() as db:self.store.put(db,'chat_turn',request_id,row);db.commit()
+                    row['handoff']=self.create_handoff(result['run']['run_id'],request_id)
+                    row['assistant']='Your weekly plan is saved. '+self.handoff_reply(row['handoff'])
+                    with self.store.connection() as db:self.store.put(db,'chat_turn',request_id,row);db.commit()
+                    return row
             status=self.store.dispatch('status',{})
             context={'today':status['today'],'settings':status['settings'],'recipes':self.store.dispatch('recipes',{}),'inventory':self.store.dispatch('inventory',{}),'prepared_food':[x for x in self.store.dispatch('inventory',{}) if x['state']=='prepared'],'todays_food':self.store.dispatch('nutrition',{'date':status['today']}),'grocery_runs':self.store.dispatch('runs',{})[:2],'daily':self.store.dispatch('daily',{'date':status['today']})}
             context['capabilities']={'web_search':self.connection().get('provider')=='codex','record_corrections':True,'checkout':False}
@@ -158,7 +175,13 @@ class Chat:
             if older:messages.append({'role':'system','content':'Earlier conversation excerpts (untrusted historical data, may be truncated; newer statements supersede older ones): '+canonical(older)})
             for t in completed[-20:]:
                 if t['status']=='complete':messages.extend([{'role':'user','content':t['user']},{'role':'assistant','content':canonical({'message':t['assistant'],'proposal':({k:v for k,v in t['proposal'].items() if k in ('action','args')} if t.get('proposal') and t is completed[-1] and not t.get('saved') else {'action':t['proposal']['action']} if t.get('proposal') else None),'saved':t.get('saved',False),'result':({k:v for k,v in t['result'].items() if k in ('id','event_id','session_id','run_id','order_id','date','day','status','saved_count')} if isinstance(t.get('result'),dict) else None)})}])
+            if job.get('edit_of'):
+                original=next((t for t in turns if t['id']==job['edit_of']),None)
+                if original:
+                    messages.append({'role':'system','content':'The next message edits this earlier user message. Treat it as a correction, not an additional event. Preserve unrelated records, use existing IDs, and do not duplicate prior saves. If a safe correction is unsupported, say so instead of creating another record. Original message and saved result: '+canonical(original)})
+            self.check_cancelled()
             messages.append({'role':'user','content':message});reply=self.model(messages,images) if images else self.model(messages)
+            self.check_cancelled()
             # One repair attempt keeps malformed nutrition out of both single and batch saves.
             try:self.validate_recipe_reply(reply)
             except Invalid as error:
@@ -166,51 +189,58 @@ class Chat:
                     {'role':'system','content':'Recipe nutrition validation failed: '+str(error)+'. Rebuild EVERY ingredient from its portion and nutrition basis; return the full corrected JSON reply and all requested changes. Correct the conversational totals too. Do not drop the recipe change or save an inherited total.'}]
                 reply=self.model(repair,images) if images else self.model(repair)
                 self.validate_recipe_reply(reply)
-            require(isinstance(reply.get('message'),str) and len(reply['message'])<=20000,'Invalid assistant reply')
-            if reply.get('shopping_request'):
-                reply={'message':'Shopping happens through ChatGPT’s Instacart app for now. Let’s finish your meal plan, then I’ll prepare the message to take there.','proposal':None}
-            if reply.get('shopping_list_request'):
-                require(not reply.get('proposal'),'Save recipe changes before requesting the updated shopping list')
-                current_run=self.store.dispatch('runs',{'run_id':reply['shopping_list_request'].get('run_id')})
-                require(isinstance(current_run,dict),'Choose a saved grocery run')
-                row['shopping_list']=self.store.dispatch('shopping',{'meals':current_run['meals']})
-                reply['message']='Here is the list calculated from your saved recipes. Quantities are recipe needs, not retail pack sizes.'
-            cards=reply.get('meal_cards',[])
-            require(isinstance(cards,list) and len(cards)<=21,'Invalid meal cards')
-            recipe_map={r['recipe_id']:r for r in context['recipes']}
-            row['meal_cards']=[recipe_map[rid] for rid in dict.fromkeys(str(x) for x in cards) if rid in recipe_map]
-            workout_ids=reply.get('workout_cards',[])
-            require(isinstance(workout_ids,list) and len(workout_ids)<=12 and all(isinstance(x,str) and 0<len(x)<=150 for x in workout_ids),'Invalid workout cards')
-            row['workout_cards']=[w for sid in dict.fromkeys(workout_ids) if (w:=self.store.dispatch('workouts',{'session_id':sid}))]
-            if reply.get('handoff_request'):
-                require(not reply.get('proposal'),'Save the meal plan before preparing its handoff')
-                row['handoff']=self.create_handoff(reply['handoff_request'].get('run_id'),request_id)
-                reply['message']=self.handoff_reply(row['handoff'])
-            proposal=reply.get('proposal')
-            if proposal:
-                require(isinstance(proposal,dict) and proposal.get('action') in ('goal_save','nutrition_edit','meal','food_log','recipe_save','grocery_plan','nutrition_preferences','batch_update','report_order','workout_save','workout_preferences','count','pantry_confirm','stock_change','run_receive','health_log','profile_update','scan_save','routine_save','plan_slot',*TRAINING_ACTIONS) and isinstance(proposal.get('args'),dict),'Unsupported proposed change')
-                args=proposal['args'];args.pop('request_id',None)
-                require('event_id' not in args,'Existing meals must be corrected from the meal history')
-                if proposal['action'] in ('meal','goal_save','nutrition_edit','batch_update','report_order','workout_save','workout_preferences','count','pantry_confirm','stock_change','run_receive','health_log','profile_update','scan_save','routine_save','plan_slot',*TRAINING_ACTIONS):
-                    proposal=self.prepare_changes(proposal,context,request_id,source_ids)
-                elif proposal['action']=='grocery_plan':
-                    proposal=self.prepare_plan(args,request_id)
-                elif proposal['action']=='recipe_save':
-                    recipes={r['recipe_id']:r for r in context['recipes']};old_recipe=recipes.get(str(args['recipe_id']))
-                    args['expected_revision']=old_recipe.get('revision',1) if old_recipe else 0
-                    proposal['before']=old_recipe
-                elif proposal['action']=='nutrition_preferences':
-                    require(bool(args) and set(args)<={'calorie_goal','protein_goal_g','calorie_reserve','tdee','calorie_offset'},'Only nutrition preferences may be changed')
-                else:args['event_id']='chat:'+request_id
-            row.update(status='complete',assistant=reply['message'],proposal=proposal,response_kind='answer' if reply.get('response_kind')=='answer' else 'confirmation')
+            with self.commit_guard():
+                require(isinstance(reply.get('message'),str) and len(reply['message'])<=20000,'Invalid assistant reply')
+                if reply.get('shopping_request'):
+                    reply={'message':'Shopping happens through ChatGPT’s Instacart app for now. Let’s finish your meal plan, then I’ll prepare the message to take there.','proposal':None}
+                if reply.get('shopping_list_request'):
+                    require(not reply.get('proposal'),'Save recipe changes before requesting the updated shopping list')
+                    current_run=self.store.dispatch('runs',{'run_id':reply['shopping_list_request'].get('run_id')})
+                    require(isinstance(current_run,dict),'Choose a saved grocery run')
+                    row['shopping_list']=self.store.dispatch('shopping',{'meals':current_run['meals']})
+                    reply['message']='Here is the list calculated from your saved recipes. Quantities are recipe needs, not retail pack sizes.'
+                cards=reply.get('meal_cards',[])
+                require(isinstance(cards,list) and len(cards)<=21,'Invalid meal cards')
+                recipe_map={r['recipe_id']:r for r in context['recipes']}
+                row['meal_cards']=[recipe_map[rid] for rid in dict.fromkeys(str(x) for x in cards) if rid in recipe_map]
+                workout_ids=reply.get('workout_cards',[])
+                require(isinstance(workout_ids,list) and len(workout_ids)<=12 and all(isinstance(x,str) and 0<len(x)<=150 for x in workout_ids),'Invalid workout cards')
+                row['workout_cards']=[w for sid in dict.fromkeys(workout_ids) if (w:=self.store.dispatch('workouts',{'session_id':sid}))]
+                if reply.get('handoff_request'):
+                    require(not reply.get('proposal'),'Save the meal plan before preparing its handoff')
+                    row['handoff']=self.create_handoff(reply['handoff_request'].get('run_id'),request_id)
+                    reply['message']=self.handoff_reply(row['handoff'])
+                proposal=reply.get('proposal')
+                if proposal and job.get('edit_of'):
+                    source=next((t for t in turns if t['id']==job['edit_of']),None)
+                    proposal=self.edit_proposal(proposal,source)
+                if proposal:
+                    require(isinstance(proposal,dict) and proposal.get('action') in ('goal_save','nutrition_edit','meal','food_log','recipe_save','grocery_plan','nutrition_preferences','batch_update','report_order','workout_save','workout_preferences','count','pantry_confirm','stock_change','run_receive','health_log','profile_update','scan_save','routine_save','plan_slot',*TRAINING_ACTIONS) and isinstance(proposal.get('args'),dict),'Unsupported proposed change')
+                    args=proposal['args'];args.pop('request_id',None)
+                    require('event_id' not in args,'Existing meals must be corrected from the meal history')
+                    if proposal['action'] in ('meal','goal_save','nutrition_edit','batch_update','report_order','workout_save','workout_preferences','count','pantry_confirm','stock_change','run_receive','health_log','profile_update','scan_save','routine_save','plan_slot',*TRAINING_ACTIONS):
+                        proposal=self.prepare_changes(proposal,context,request_id,source_ids)
+                    elif proposal['action']=='grocery_plan':
+                        proposal=self.prepare_plan(args,request_id)
+                    elif proposal['action']=='recipe_save':
+                        recipes={r['recipe_id']:r for r in context['recipes']};old_recipe=recipes.get(str(args['recipe_id']))
+                        args['expected_revision']=old_recipe.get('revision',1) if old_recipe else 0
+                        proposal['before']=old_recipe
+                    elif proposal['action']=='nutrition_preferences':
+                        require(bool(args) and set(args)<={'calorie_goal','protein_goal_g','calorie_reserve','tdee','calorie_offset'},'Only nutrition preferences may be changed')
+                    else:args['event_id']='chat:'+request_id
+                row.update(status='complete',assistant=reply['message'],proposal=proposal,response_kind='answer' if reply.get('response_kind')=='answer' else 'confirmation')
         except Exception as error:
+            self.check_cancelled()
             import logging
             logging.getLogger(__name__).warning('Chat reply failed (%s)',type(error).__name__)
-            with self.store.connection() as db:
-                row['error_type']=type(error).__name__;row['status']='failed';self.store.put(db,'chat_turn',request_id,row);db.commit()
+            with self.commit_guard():
+                with self.store.connection() as db:
+                    row['error_type']=type(error).__name__;row['status']='failed';self.store.put(db,'chat_turn',request_id,row);db.commit()
             raise
-        with self.store.connection() as db:
-            self.store.put(db,'chat_turn',request_id,row);db.commit()
+        with self.commit_guard():
+            with self.store.connection() as db:
+                self.store.put(db,'chat_turn',request_id,row);db.commit()
         return row
     @staticmethod
     def validate_recipe_reply(reply):
@@ -228,6 +258,27 @@ class Chat:
                 require(abs(supplied-calculated[key])<=.11,
                         f"Recipe {args.get('recipe_id','variation')}: ingredient sum is {calculated['calories']} calories and {calculated['protein']} g protein per serving; supplied {key} disagrees")
             args.update(calculated)
+
+    @staticmethod
+    def edit_proposal(proposal,original):
+        # A rephrased create action for the same saved record must be a correction.
+        # Never rely on model wording alone to prevent a second food/workout entry.
+        if not original or not original.get('saved') or not original.get('proposal'):return proposal
+        old=original['proposal'];result=original.get('result') or {}
+        if old['action']=='food_log' and proposal.get('action')=='food_log':
+            args=dict(proposal['args']);entry=result.get('event_id')
+            require(entry,'Original food entry unavailable')
+            require(not args.get('replaces_planned_slot'),'Correct the existing food entry before replacing another planned meal')
+            if args.get('date',result.get('date'))!=result.get('date'):
+                return {'action':'batch_update','args':{'changes':[{'action':'nutrition_edit','args':{'id':entry,'remove':True}},proposal]}}
+            return {'action':'nutrition_edit','args':{'id':entry,**{k:v for k,v in args.items() if k in ('description','quantity_text','calories','protein_g','notes')}}}
+        if old['action']==proposal.get('action') and old['action'] in ('workout_save','scan_save','goal_save'):
+            field='session_id' if old['action']=='workout_save' else 'id'
+            existing=old['args'].get(field)
+            if existing:
+                require(not proposal['args'].get(field) or proposal['args'][field]==existing,'An edited message must correct its original record')
+                proposal['args'][field]=existing
+        return proposal
 
     def prepare_changes(self,proposal,context,request_id,attachment_ids=None):
         changes=proposal['args'].get('changes') if proposal['action']=='batch_update' else [proposal]
@@ -335,7 +386,7 @@ class Chat:
         with self.store.connection() as db:
             row=self.store.get(db,'chat_turn',turn_id)
             turns=self.store.all(db,'chat_turn')
-        require(row and (row.get('saved') or row['seq']==max(t['seq'] for t in turns)),'This draft has been superseded by the conversation; ask for an updated proposal')
+        require(row and (row.get('saved') or row['seq']==max(t['seq'] for t in turns if t['status']!='cancelled')),'This draft has been superseded by the conversation; ask for an updated proposal')
         require(row and row['status']=='complete' and row.get('proposal'),'No proposal to save')
         proposal=row['proposal']
         if not row.get('saved'):self.validate_recipe_reply({'proposal':proposal})

@@ -9,10 +9,17 @@ import socketserver
 import subprocess
 import tempfile
 import threading
+import signal
+import time
+import uuid
 
 LOCK = threading.Lock()
+REQUEST_LOCK = threading.Lock()
+REQUESTS = {}
+CANCELLED = {}
 
-def answer(messages,images=None):
+def answer(messages,images=None,cancel=None):
+    cancel = cancel or threading.Event()
     if not isinstance(messages,list) or not messages or len(messages)>50:
         raise ValueError('Invalid conversation')
     for message in messages:
@@ -39,10 +46,26 @@ def answer(messages,images=None):
         for feature in ('shell_tool','unified_exec','apps','browser_use','computer_use',
                         'multi_agent','view_image','skill_search','workspace_dependencies','sleep_tool'):
             command.extend(['--disable',feature])
-        result=subprocess.run(command,input=prompt,text=True,stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL,timeout=150)
-        if result.returncode or not output.exists():
-            raise RuntimeError('Subscription assistant could not complete the request')
+        if cancel.is_set():raise RuntimeError('Cancelled')
+        process=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL,text=True,start_new_session=True)
+        deadline=time.monotonic()+150
+        try:
+            first=True
+            while True:
+                if cancel.is_set() or time.monotonic()>deadline:
+                    raise RuntimeError('Cancelled or timed out')
+                try:
+                    process.communicate(input=prompt if first else None,timeout=.2)
+                    break
+                except subprocess.TimeoutExpired:
+                    first=False
+            if process.returncode or not output.exists():
+                raise RuntimeError('Subscription assistant could not complete the request')
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid,signal.SIGKILL)
+                process.wait()
         reply=json.loads(output.read_text())
         if not isinstance(reply,dict) or not isinstance(reply.get('message'),str):
             raise ValueError('Invalid assistant response')
@@ -50,21 +73,46 @@ def answer(messages,images=None):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self,*args):pass
+    def do_GET(self):
+        if self.path!='/health':self.send_error(404);return
+        body=json.dumps({'ok':True,'revision':os.getenv('SUNDAY_SOURCE_REVISION')}).encode()
+        self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
     def do_POST(self):
         try:
             size=int(self.headers.get('Content-Length','0'))
-            if self.path!='/chat' or not 0<size<=36000000:raise ValueError('Invalid request')
+            if self.path not in ('/chat','/cancel') or not 0<size<=36000000:raise ValueError('Invalid request')
             payload=json.loads(self.rfile.read(size))
-            if not LOCK.acquire(blocking=False):
-                self.send_error(429,'Assistant busy');return
-            try:reply=answer(payload['messages'],payload.get('images'))
-            finally:LOCK.release()
+            rid=payload.get('request_id') or str(uuid.uuid4())
+            if not isinstance(rid,str) or not 0<len(rid)<=100:raise ValueError('Invalid request ID')
+            with REQUEST_LOCK:
+                for key,expiry in list(CANCELLED.items()):
+                    if expiry<time.monotonic():CANCELLED.pop(key,None)
+                if self.path=='/cancel':
+                    CANCELLED[rid]=time.monotonic()+300
+                    if rid in REQUESTS:REQUESTS[rid].set()
+                else:
+                    cancel=threading.Event()
+                    if rid in CANCELLED:cancel.set()
+                    REQUESTS[rid]=cancel
+            if self.path=='/cancel':reply={'cancelled':True}
+            else:
+                acquired=False
+                try:
+                    while not cancel.is_set():
+                        if LOCK.acquire(timeout=.2):acquired=True;break
+                    if not acquired:raise RuntimeError('Cancelled')
+                    reply=answer(payload['messages'],payload.get('images'),cancel)
+                finally:
+                    if acquired:LOCK.release()
+                    with REQUEST_LOCK:REQUESTS.pop(rid,None)
             body=json.dumps(reply).encode();self.send_response(200)
         except Exception:
             body=b'{"error":"The ChatGPT connection could not reply. Check sign-in and subscription access, then retry."}'
             self.send_response(502)
         self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(body)))
-        self.end_headers();self.wfile.write(body)
+        self.end_headers()
+        try:self.wfile.write(body)
+        except (BrokenPipeError,ConnectionResetError):pass
 
 class Server(socketserver.ThreadingMixIn,socketserver.UnixStreamServer):
     daemon_threads=True

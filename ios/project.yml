@@ -12,8 +12,8 @@ settings:
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "0.3.1"
-    CURRENT_PROJECT_VERSION: "8"
+    MARKETING_VERSION: "0.4.0"
+    CURRENT_PROJECT_VERSION: "9"
 targets:
   Sunday:
     type: application
@@ -22,6 +22,10 @@ targets:
       - path: Sunday
         excludes: [Native]
       - path: Shared
+    entitlements:
+      path: Sunday/Sunday.entitlements
+      properties:
+        aps-environment: development
     dependencies:
       - target: SundayWorkoutWidget
     info:

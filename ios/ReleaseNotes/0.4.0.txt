@@ -1,0 +1,1 @@
+Chat now supports stopping replies, editing and resending messages, and sending follow-ups while a reply is running. Accepted messages continue processing when Sunday is closed. Optional reply notifications open the completed conversation.

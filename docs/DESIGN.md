@@ -79,3 +79,9 @@ See `UI_AUDIT_2026-11-20.md` for the reviewed surfaces and regression checks.
 Use the shared `num()`/`weightText()` formatters for measurements, weights, distances, records, chart readouts and prices: up to two decimal places, with no unnecessary trailing zeroes. A 31.25 lb load must display as 31.25 lb in Previous, history, suggestions and lock-screen details. Keep full-precision source values for calculations, comparisons and saves; inputs must not silently reduce existing precision. Nutrition uses its separate formatter: calories to the nearest five and protein to whole grams. Practical kitchen fractions stay exact.
 
 Weight and rep fields use shared replacement entry in templates and active workouts. A tap highlights the entire existing value; the first digit or Delete replaces it, and subsequent digits continue that entry. Retapping the focused field selects it again. Keep numeric/decimal keyboards and full stored precision. Only a stationary tap opens editing; swipes and scrolling must not focus a field or change its value.
+
+## Conversation controls
+
+Sending a message clears only that submitted draft. Keep the composer and file picker enabled while replies run. Each message has quiet 44px Stop/Edit touch targets with small line icons; queue state and stopped state are concise labels. Keep the original bubble and attachment nodes mounted when status changes. One character follows the active reply, or the latest completed reply when idle.
+
+Editing stops unfinished work before loading that message into the composer. Preserve an existing draft and restore it after sending or cancelling the edit. Edits to a completed message are explicit corrections with the original saved result in context. Stopping never claims to undo an already committed record. Notification permission is requested from sending or the Account notification control, never as a launch popup. Reply notifications contain no health details.

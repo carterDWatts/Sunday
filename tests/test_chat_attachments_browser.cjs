@@ -2,7 +2,7 @@ const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict
 (async()=>{for(const engine of [chromium,webkit])for(const theme of ['sunday','evil-winter']){
  const browser=await engine.launch(),page=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true,serviceWorkers:'block'}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
- await page.goto(`http://127.0.0.1:18768/__test/start?theme=${theme}`);
+ await page.goto(`http://127.0.0.1:18799/__test/start?theme=${theme}`);
  const field=page.locator('#chat-message');await field.fill('Keep this caption.');
  // Upload actual images through the normal file input and disposable-account API.
  const image=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=200;c.height=160;const ctx=c.getContext('2d');ctx.fillStyle='#b9d9dd';ctx.fillRect(0,0,200,160);ctx.fillStyle='#eef3ed';ctx.beginPath();ctx.arc(100,80,55,0,Math.PI*2);ctx.fill();return c.toDataURL('image/png').split(',')[1]});

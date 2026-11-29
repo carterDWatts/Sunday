@@ -6,7 +6,7 @@ const assert=require('node:assert/strict');const {webkit,chromium}=require('play
  await page.route('**/api/chat',route=>route.fulfill({json:{enabled:true,turns}}));
  await page.route('**/api/chat/send',route=>{const b=route.request().postDataJSON();sends.push(b);turns.push({id:b.request_id,seq:turns.length+1,status:'pending',user:b.message});return route.fulfill({status:202,json:{ok:true}})});
  await page.route('**/api/voice/speech',route=>{audio.push(route.request().postDataJSON());return route.fulfill({json:{audio:'UklGRg==',text:'Saved.',last:true}})});
- await page.goto('http://127.0.0.1:18767/__test/start?theme=evil-winter');await page.waitForSelector('.voice-button');
+ await page.goto('http://127.0.0.1:18799/__test/start?theme=evil-winter');await page.waitForSelector('.voice-button');
  await page.locator('#chat-message').fill('Keep my draft');await page.locator('#chat-message').dispatchEvent('input');
  await page.getByRole('button',{name:'Start voice conversation',exact:true}).click();
  let session=await page.evaluate(()=>nativeEvents.findLast(e=>e.command==='start').session);

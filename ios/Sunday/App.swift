@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct SundayApp: App {
+    @UIApplicationDelegateAdaptor(SundayAppDelegate.self) var appDelegate
     var body: some Scene {
         WindowGroup { SundayWebContainer().ignoresSafeArea() }
     }

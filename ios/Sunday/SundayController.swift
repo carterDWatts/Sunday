@@ -31,6 +31,7 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
         let script = """
         if (location.origin === new URL('\(AppConfiguration.origin.absoluteString)').origin) {
           window.sundayNativeVoice = true;
+          window.sundayNativeReplyNotifications = true;
           window.sundayNativeRestAlerts = true;
           const update = () => window.webkit.messageHandlers.sunday.postMessage({action:'theme',dark:document.documentElement.dataset.theme==='evil-winter'});
           new MutationObserver(update).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
@@ -39,6 +40,7 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
         """
         config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         webView = SundayWebView(frame: .zero, configuration: config)
+        SundayReplyNotifications.shared.webView = webView
         voiceBridge = SundayVoiceBridge(webView: webView)
         workoutBridge = SundayWorkoutBridge(webView: webView)
         webView.navigationDelegate = self
@@ -109,6 +111,7 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
     @objc private func resume() {
         if failedLoad { loadSunday(); return }
         workoutBridge?.deliver()
+        SundayReplyNotifications.shared.deliver()
         // Resume polling without replacing the document or interrupting a draft.
         webView?.evaluateJavaScript("if(typeof syncChat==='function' && typeof data!=='undefined' && data){void syncChat();void refreshNavigation();}", completionHandler: nil)
     }
@@ -123,6 +126,7 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
         guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
               AppConfiguration.isInternal(url), let body = message.body as? [String: Any] else { return }
         switch body["action"] as? String {
+        case "chatNotifications": SundayReplyNotifications.shared.handle(body)
         case "voice": voiceBridge?.handle(body)
         case "workout": workoutBridge?.handle(body)
         case "signIn": voiceBridge?.stop(); signIn()

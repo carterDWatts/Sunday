@@ -11,7 +11,7 @@ const gate=()=>{let release;return {promise:new Promise(r=>release=r),release:()
   let history={enabled:true,turns:[]},readGate=null,sendGate=null,sendMode='accept',posts=[];
   await page.route('**/api/chat',async route=>{const snapshot=structuredClone(history),held=readGate;readGate=null;if(held)await held.promise;await route.fulfill({json:snapshot})});
   await page.route('**/api/chat/send',async route=>{const body=route.request().postDataJSON();posts.push(body);if(sendGate)await sendGate.promise;if(sendMode==='network')return route.abort();if(sendMode==='reject')return route.fulfill({status:400,json:{error:'Assistant not connected'}});await route.fulfill({status:202,json:{id:body.request_id,accepted:true}})});
-  await page.goto('http://127.0.0.1:18767/__test/start?theme=evil-winter');await page.waitForSelector('#chat-message');
+  await page.goto('http://127.0.0.1:18799/__test/start?theme=evil-winter');await page.waitForSelector('#chat-message');
   // A poll that started before Send returns while the POST is still in flight.
   readGate=gate();const held=readGate,firstRead=page.waitForRequest(r=>r.url().endsWith('/api/chat'));await page.evaluate(()=>{window.poll=syncChat()});await firstRead;
   sendGate=gate();await page.evaluate(()=>{chatPhotos=['photo-test'];render()});await page.locator('#chat-message').fill('Keep this message visible');await page.locator('.send-button').tap();
@@ -19,7 +19,7 @@ const gate=()=>{let release;return {promise:new Promise(r=>release=r),release:()
   await page.evaluate(()=>{window.userNode=document.querySelector('.chat-user-message');window.photoNode=userNode.querySelector('img');window.missing=0;window.watcher=new MutationObserver(()=>{if(!userNode.isConnected)missing++});watcher.observe(document.querySelector('.chat-thread'),{childList:true,subtree:true})});
   held.release();await page.waitForTimeout(100);
   assert.equal(await page.locator('.chat-turn').count(),1);assert.equal(posts.length,1,'Poll reuses in-flight send');
-  sendGate.release();await page.waitForFunction(()=>!busy&&!chatPollBusy);sendGate=null;
+  sendGate.release();await page.waitForFunction(()=>chatFlushes.size===0&&!chatPollBusy);sendGate=null;
   await page.evaluate(()=>syncChat());
   assert.equal(posts.length,1,'Accepted outbox is not resent');assert.equal(await page.locator('.chat-turn').count(),1);
   const req=posts[0];history.turns=[{id:req.request_id,seq:1,user:req.message,attachment_ids:req.attachment_ids,status:'pending'}];
@@ -33,14 +33,14 @@ const gate=()=>{let release;return {promise:new Promise(r=>release=r),release:()
   history.turns[0].status='complete';history.turns[0].assistant='Latest reply';await page.evaluate(()=>syncChat());stale.release();await page.evaluate(()=>window.oldRefresh);
   assert.equal(await page.locator('.chat-markdown').innerText(),'Latest reply');
   // Unknown delivery failures retain the turn and retry with the same ID.
-  sendMode='network';await page.locator('#chat-message').fill('Network recovery');await page.locator('.send-button').tap();await page.waitForFunction(()=>!busy);
+  sendMode='network';await page.locator('#chat-message').fill('Network recovery');await page.locator('.send-button').tap();await page.waitForFunction(()=>chatFlushes.size===0&&!busy);
   assert.equal(await page.locator('.chat-turn').count(),2);const failedId=posts.at(-1).request_id;
   sendMode='accept';await page.evaluate(()=>syncChat());assert.equal(posts.at(-1).request_id,failedId);
   await page.reload();await page.waitForSelector('#chat-message');assert.equal(await page.locator('.chat-turn').count(),2,'Accepted outbox survives reload before history catches up');
   history.turns.push({id:failedId,seq:2,user:'Network recovery',attachment_ids:[],status:'complete',assistant:'Recovered'});await page.evaluate(()=>syncChat());assert.equal(await page.locator('.chat-turn').count(),2);
   // A confirmed rejection restores the draft, rather than pretending it was sent.
-  sendMode='reject';await page.locator('#chat-message').fill('Rejected message');await page.locator('.send-button').tap();await page.waitForFunction(()=>!busy);
-  assert.equal(await page.locator('#chat-message').inputValue(),'Rejected message');assert.equal(await page.locator('.chat-turn').count(),2);
+  sendMode='reject';await page.locator('#chat-message').fill('Rejected message');await page.locator('.send-button').tap();await page.waitForFunction(()=>chatFlushes.size===0&&!busy);
+  assert.equal(await page.locator('.chat-turn').count(),3);assert.equal(await page.locator('.chat-turn').last().getAttribute('data-status'),'failed');assert.match(await page.locator('.chat-turn').last().innerText(),/Assistant not connected/);
   assert.equal(await page.evaluate(()=>localStorage.getItem(chatOutboxKey())),null);
   assert.deepEqual(errors,[]);
   console.log(engine.name()+': stale polls, POST deduplication, stable DOM, late replies, network retry, reload, rejection passed');
