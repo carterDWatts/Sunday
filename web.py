@@ -332,6 +332,9 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                     session=auth.login(body,path.rsplit('/',1)[1])
                     return self.send(200,{'ok':True},cookie=self.cookie(session))
                 if path!='/action' and not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
+                if path=='/api/endurance/preview':
+                    require(isinstance(body.get('plan'),dict),'Choose a running goal')
+                    return self.send(200,auth.user_store(self.session()).dispatch('endurance_preview',body))
                 if path=='/api/endurance/action':
                     from endurance import WRITE_ACTIONS
                     require(body.get('account_id')==auth.account(self.session())['id'],'Account changed. Reopen Cardio.')

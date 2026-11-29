@@ -39,8 +39,8 @@ def distance_plan(baseline, target):
     return rows
 
 
-def clean_workouts(rows):
-    require(isinstance(rows,list) and 1<=len(rows)<=180,'Use 1–180 planned runs')
+def clean_workouts(rows,limit=180):
+    require(isinstance(rows,list) and 1<=len(rows)<=limit,f'Use 1–{limit} planned runs')
     result=[]
     for row in rows:
         require(isinstance(row,dict),'Invalid run')
@@ -73,14 +73,27 @@ def prescription(row):
 
 def make_plan(args, old=None):
     old=old or {};kind=args.get('kind',old.get('kind','foundation'))
-    require(kind in ('foundation','5k','10k','custom'),'Choose a running plan')
+    require(kind in ('foundation','5k','10k','custom','goal'),'Choose a running plan')
     if old:require(kind==old['kind'],'Create a new plan to change its goal')
-    if 'workouts' in args:workouts=clean_workouts(args['workouts'])
+    extra={}
+    if kind=='goal':
+        from endurance_goals import build_goal
+        if old:
+            for key in ('goal_type','target_distance_m','starting_point','distance_units'):
+                require(key not in args or args[key]==old[key],'Use Change goal to update your goal or starting point')
+            extra={k:old[k] for k in ('goal_type','target_distance_m','starting_point','distance_units','training_stage')}
+            if 'distance_stage_baseline_m' in old:extra['distance_stage_baseline_m']=old['distance_stage_baseline_m']
+        else:
+            generated=build_goal(args)
+            extra={k:generated[k] for k in ('goal_type','target_distance_m','starting_point','distance_units','training_stage')}
+    if 'workouts' in args:workouts=clean_workouts(args['workouts'],450 if kind=='goal' else 180)
     elif old:workouts=old['workouts']
+    elif kind=='goal':workouts=generated['workouts']
     elif kind=='foundation':workouts=foundation()
     elif kind in ('5k','10k'):workouts=distance_plan(number(args.get('baseline_m'),'Current continuous distance'),5000 if kind=='5k' else 10000)
     else:require(False,'Add the custom plan workouts')
     names={'foundation':'Run 30 minutes','5k':'Run a 5K','10k':'Run a 10K','custom':'Running plan'}
+    if kind=='goal':names['goal']=old.get('name') or generated['name']
     name=args.get('name',old.get('name')) or names[kind]
     require(isinstance(name,str) and 0<len(name.strip())<=120,'Use a plan name under 120 characters')
     days=args.get('weekdays',old.get('weekdays',[0,2,4]))
@@ -89,6 +102,7 @@ def make_plan(args, old=None):
     require(all((days[(i+1)%len(days)]-day)%7>=2 for i,day in enumerate(days)),'Leave a rest day between runs')
     goals=args.get('goals',old.get('goals'))
     if goals is None and kind=='custom':require(False,'Add a milestone')
+    if goals is None and kind=='goal':goals=generated['goals']
     if goals is None:
         goals=([{'metric':'continuous_seconds','target':v,'title':f'Run {v//60} minutes'} for v in (600,1200,1800)]
                if kind=='foundation' else [{'metric':'continuous_distance_m','target':5000 if kind=='5k' else 10000,'title':names[kind]}])
@@ -100,5 +114,5 @@ def make_plan(args, old=None):
         value=number(goal.get('target'),'Milestone',0);require(0<value<= (14400 if metric=='continuous_seconds' else 50000),'Invalid milestone')
         title=goal.get('title');require(isinstance(title,str) and 0<len(title.strip())<=100,'Name the milestone')
         clean.append({'metric':metric,'target':value,'title':title.strip()})
-    return {'kind':kind,'name':name.strip(),'weekdays':days,'workouts':copy.deepcopy(workouts),
+    return {**extra,'kind':kind,'name':name.strip(),'weekdays':days,'workouts':copy.deepcopy(workouts),
             'goals':clean,'baseline_m':args.get('baseline_m',old.get('baseline_m'))}

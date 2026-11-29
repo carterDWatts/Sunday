@@ -1,16 +1,23 @@
 # Cardio
 
-Cardio is independent of lifting: a separate icon tab, plan library, active plan,
+Cardio is independent of lifting: a separate icon tab, ongoing running goal,
 calendar, run history, reviews and progression. Its shoe icon is shared with the
 Today entry, shown below lifting on days with a scheduled or recorded run. It never
 changes lifting programs, completion, volume, rest timers or nutrition targets. Running is the first supported activity.
 
 ## Phone flow
 
-1. Choose Run 30 minutes, Run a 5K, Run a 10K, or Custom.
-2. Select two or three nonconsecutive run days, a start date and an optional
-   starting session. Distance plans require the user's current continuous-distance
-   baseline. Custom plans have explicit run/walk intervals and a time milestone.
+1. Choose a goal: 1 mile, 2 miles, 5K, 10K, half marathon, marathon or a custom
+   distance in the account's units.
+2. Confirm a starting point: new to running, run/walk, comfortable continuous time
+   or distance. Recent runs from the last 28 days supply evidence; only explicitly
+   run-only, completed, non-painful and non-difficult recordings offer a distance
+   shortcut, and the user must choose it. Unknown or mixed recordings never
+   establish continuous ability. Choose two or three nonconsecutive run days and a
+   start date. The first-run preview uses the same generator as saved training.
+   Custom interval editing remains under Custom sessions. Old plans are preserved
+   under Previous goals; changing goals creates a new enrollment, not a rewritten
+   history.
 3. Read today's running target and effort in Cardio or Today. Full intervals,
    warm-up and cooldown are under Details. Targets use the account unit setting, including min/mi or min/km. Pace ranges
    adapt from recent run entries; without qualifying history, the effort label remains. Record in Strava on the
@@ -44,12 +51,28 @@ current level; it does not rewrite the prescriptions of later historical runs.
 Foundation is adapted from the [NHS nine-week Couch to 5K plan](https://www.nhs.uk/better-health/get-active/get-running-with-couch-to-5k/couch-to-5k-running-plan/):
 27 run/walk sessions, five-minute warm-up/cool-down walks, ending at 30 continuous
 minutes. Thirty minutes is not assumed to equal 5 km. Two selected days per week
-extend the calendar duration. Distance plans use two shorter easy sessions and a
-longer easy session per progression block; the longer session increases by 8%,
-clamped to 100–500 m, with a reduced fourth block. This distance progression is
-Sunday's configurable heuristic, not an NHS prescription or an injury guarantee.
+extend the calendar duration. Time-based starting points use conservative entry
+checkpoints within that foundation: 2, 5, 10, 20, 25 and 30 comfortable minutes.
+Run/walk entry is capped at the interval portion. These placement rules are Sunday
+heuristics; NHS does not validate these personalized checkpoints.
 
-Milestones use confirmed prescribed intervals. An explicit no-walking report can
+Goal distance stages use two shorter easy runs and one longer easy run per block,
+with a reduced fourth block. Longer targets grow by roughly 8%, bounded by one
+practical distance step and 0.5 mile, then rounded down in account units (0.1 unit
+below 2.5 units; 0.25 above). The final target is exact, including named races.
+These are application heuristics, not an NHS distance plan or an injury guarantee.
+Legacy distance plans retain their existing 100–500 m step behavior.
+
+Completing the foundation extends the same goal into distance training using an
+explicitly run-only recording. Without that evidence, Sunday asks for a current
+comfortable distance. A 30-minute session alone never proves a 5K. Goal completion
+requires a completed, pain-free review and actual run-only recorded distance at or
+above the target. Unconfirmed final distances repeat rather than mark the goal
+reached. The home screen shows the next run and a milestone path, not a fixed
+number of weeks. Original schedules and past attempts remain unchanged.
+
+Legacy milestones use confirmed prescribed intervals; new goal milestones require
+actual recorded run-only distances. An explicit no-walking report can
 qualify the actual recording's continuous duration/distance. A GPS summary alone
 cannot establish a continuous-running milestone. Projection dates depend on future
 completion. No VO2 max, HR zones or missing physiology is inferred.
@@ -65,12 +88,12 @@ without silently applying them. Cached Cardio screens use the shared offline she
 
 The chat agent uses the same validated plan operations, including custom interval
 plans, scheduling, activation, pauses and manual run logs. Its context includes
-plans, account-owned run summaries and user-confirmed reviews. Credentials and
+goals, starting-point evidence, account-owned run summaries and user-confirmed reviews. Credentials and
 route geometry never enter model context. Chat does not fabricate completed runs from planned sessions.
 
 ## Verification
 
-`tests/test_endurance.py`, `tests/test_endurance_web.py`, the Strava background
+`tests/test_endurance_goals.py`, `tests/test_endurance.py`, `tests/test_endurance_web.py`, the Strava background
 matching test, and `tests/test_chat_endurance.py` cover schedules, original snapshots,
 complete-plan progression, regressions, missing feedback, imports, account isolation,
 atomic edits and retries. `tests/test_endurance_browser.cjs` and
@@ -94,3 +117,5 @@ Targets adapt only with evidence; future calendar dates do not imply faster pace
 Profile values remain in seconds/metre so switching units never retrains the model.
 Original schedules and recorded-attempt targets retain their snapshots. Explicit
 feedback edits recalculate upcoming suggestions and do not rewrite past targets.
+
+`tests/test_cardio_goals_browser.cjs` covers personal starting points, explicit recent-run confirmation, both unit settings, preview/save consistency, placeholders, invalid days, dismissal and offline creation in Chromium/WebKit and both themes. The iOS goal flow uses the actual app WebView.

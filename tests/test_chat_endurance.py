@@ -18,6 +18,16 @@ class ChatEnduranceTests(unittest.TestCase):
         result=self.send([{'action':'endurance_run_review','args':{'id':run['id'],'continuous':False,'intensity':'easy'}}])
         self.assertTrue(result['saved'])
         self.assertEqual(self.s.dispatch('endurance')['pace_profiles'],{})
+    def test_agent_can_create_personal_goal_and_access_starting_evidence(self):
+        from chat_endurance import context
+        self.s.dispatch('endurance_run_save',{'request_id':'start-evidence','distance_m':3218.688,'moving_seconds':1200,'continuous':True,'intensity':'easy'})
+        self.assertTrue(context(self.s)['starting_suggestion']['confirmed_run_only'])
+        result=self.send([{'action':'endurance_start','args':{'plan':{'kind':'goal','goal_type':'10k','distance_units':'imperial','starting_point':{'mode':'distance','distance_m':3218.688}}}}])
+        self.assertTrue(result['saved'])
+        active=context(self.s)['active']
+        self.assertEqual(active['plan']['target_distance_m'],10000)
+        self.assertEqual(active['plan']['training_stage'],'distance')
+        self.assertFalse(active['needs_distance'])
     def send(self,changes):
         reply={'message':'Updated the running plan.','proposal':{'action':'batch_update','args':{'changes':copy.deepcopy(changes)}}}
         with patch.object(self.c,'connection',return_value={'name':'test'}),patch.object(self.c,'model',return_value=reply) as model:

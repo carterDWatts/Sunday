@@ -6,6 +6,7 @@ import uuid
 from grocery import require, checked_date, number
 from endurance_plans import make_plan, prescription
 from endurance_pace import learn_paces, apply_paces
+from endurance_goals import starting_suggestion, reached, distance_workouts
 
 WRITE_ACTIONS={'endurance_start','endurance_plan_save','endurance_plan_delete','endurance_activate','endurance_adjust','endurance_feedback','endurance_run_save','endurance_run_review'}
 
@@ -68,8 +69,11 @@ def progress(e,rows):
     return min(cursor,len(e['plan']['workouts'])),reasons
 
 
-def schedule(e,rows,today,blocked=()):
+def schedule(e,rows,today,blocked=(),runs=None):
     cursor,reasons=progress(e,rows)
+    if reached(e,rows,runs or {}):return [],len(e['plan']['workouts']),reasons
+    if e['plan'].get('kind')=='goal' and e['plan'].get('training_stage')=='distance' and cursor>=len(e['plan']['workouts']):
+        cursor=len(e['plan']['workouts'])-1
     latest=max([r['date'] for r in rows if not r.get('excluded')],default=None)
     earliest=max(e['start_date'],plus(latest,2) if latest else e['start_date'])
     nominal=next_day(earliest,e['plan']['weekdays'])
@@ -151,6 +155,7 @@ def reconcile(s,db):
     e=enrollment(s,db)
     if not e or e.get('paused'):return
     today=s.current_day(db);runs=activities(s,db,today);rows=attempts(s,db,e)
+    if reached(e,rows,runs):return
     if any(not r.get('excluded') and not r.get('skipped') and r.get('completion') is None for r in rows):return
     used={r.get('activity_id') for r in s.all(db,'endurance_attempt') if not r.get('excluded')}
     candidates=[r for r in runs.values() if r['id'] not in used and r['id'] not in e.get('ignored',[]) and r['date']>=e['start_date']]
@@ -160,7 +165,7 @@ def reconcile(s,db):
         latest=max([r['date'] for r in rows if not r.get('excluded')],default=None)
         earliest=next_day(max(e['start_date'],plus(latest,2) if latest else e['start_date']),e['plan']['weekdays'])
         if not earliest<=run['date']<=plus(earliest,7):continue
-        forecast,_,_=schedule(e,rows,earliest)
+        forecast,_,_=schedule(e,rows,earliest,runs=runs)
         if not forecast:break
         if run['date']<forecast[0]['date']:continue
         rows.append(add_attempt(s,db,e,run,forecast[0]));break
@@ -182,18 +187,39 @@ def feedback(s,db,a):
     s.put(db,'endurance_attempt',row['id'],row)
     e=s.get(db,'endurance_enrollment',row['enrollment_id'])
     if pain:e['paused']=True;e['pause_reason']='Pain reported'
+    rows=attempts(s,db,e)
+    if (state(s,db)['enrollment_id']==e['id'] and e['plan'].get('kind')=='goal' and e['plan'].get('training_stage')=='run_walk'
+            and progress(e,rows)[0]>=len(e['plan']['workouts']) and not pain and continuous
+            and row['workout_index']==len(e['plan']['workouts'])-1 and completion=='completed'
+            and run and not reached(e,rows,activities(s,db,s.current_day(db)))):
+        extend_distance(s,db,e,run['distance_m'])
     bump(s,db,e)
     reconcile(s,db)
     return row
+
+
+def extend_distance(s,db,e,baseline):
+    plan=copy.deepcopy(e['plan'])
+    plan['workouts']+=distance_workouts(baseline,plan['target_distance_m'],plan['distance_units'])
+    plan['training_stage']='distance';plan['revision']+=1
+    plan['distance_stage_baseline_m']=baseline
+    e['plan']=plan
+    # Past attempts and the original calendar remain immutable.
+    if s.get(db,'endurance_plan',e['plan_id']):s.put(db,'endurance_plan',e['plan_id'],plan)
 
 
 def adjust(s,db,a):
     e=enrollment(s,db);require(e,'Choose an active plan');revision(e,a,'Schedule')
     require(a.get('enrollment_id')==e['id'],'Active plan changed; refresh first')
     mode=a.get('mode');today=s.current_day(db);rows=attempts(s,db,e)
-    forecast,cursor,_=schedule(e,rows,today)
+    runs=activities(s,db,today)
+    forecast,cursor,_=schedule(e,rows,today,runs=runs)
     if mode in ('pause','resume'):
         e['paused']=mode=='pause';e['pause_reason']='Paused' if e['paused'] else None
+    elif mode=='baseline':
+        require(e['plan'].get('kind')=='goal' and e['plan'].get('training_stage')=='run_walk'
+                and cursor>=len(e['plan']['workouts']) and not reached(e,rows,runs),'A current distance is not needed')
+        extend_distance(s,db,e,number(a.get('distance_m'),'Comfortable continuous distance',0))
     elif mode=='move':
         index=a.get('workout_index');require(type(index) is int and cursor<=index<len(e['plan']['workouts']),'Choose an upcoming run')
         day=checked_date(a.get('date'));require(today<=day<=plus(today,365),'Choose today or a future date')
@@ -214,7 +240,7 @@ def adjust(s,db,a):
         require(run['date']>=e['start_date'],'This run predates the plan')
         require(not any(r.get('activity_id')==run['id'] and not r.get('excluded') for r in s.all(db,'endurance_attempt')),'Run is already linked')
         require(not rows or run['date']>=max(r['date'] for r in rows if not r.get('excluded')),'Link runs in date order')
-        planned,_,_=schedule(e,rows,run['date']);require(planned,'No remaining session')
+        planned,_,_=schedule(e,rows,run['date'],runs=runs);require(planned,'No remaining session')
         require(not rows or run['date']>=plus(max(r['date'] for r in rows if not r.get('excluded')),2),'Leave a rest day between planned runs')
         return add_attempt(s,db,e,run,planned[0])
     elif mode=='unlink':
@@ -262,6 +288,9 @@ def milestones(e,rows,runs,forecast):
             if row.get('excluded') or row.get('completion')!='completed':continue
             value=row['prescription'].get(metric,0)
             run=runs.get(row.get('activity_id'))
+            if e['plan'].get('kind')=='goal':
+                if row.get('pain') or not row.get('continuous') or not run:continue
+                value=run['moving_seconds'] if metric=='continuous_seconds' else run['distance_m']
             if row.get('continuous') and run:value=max(value,run['moving_seconds'] if metric=='continuous_seconds' else run['distance_m'])
             measurements.append((value,row['date']))
         achieved=[day for value,day in measurements if value>=goal['target']]
@@ -286,15 +315,29 @@ def overview(s,db,a=None):
     reviews={r['id']:r for r in s.all(db,'endurance_run_review') if r['id'] in runs}
     result={'plans':s.all(db,'endurance_plan'),'state':state(s,db),'active':None,
             'activities':sorted(runs.values(),key=lambda r:(r['date'],r['id']),reverse=True)[:100],'analytics':analytics(runs,today),
-            'pace_profiles':profiles,'run_reviews':reviews}
+            'pace_profiles':profiles,'run_reviews':reviews,
+            'starting_suggestion':starting_suggestion(runs,reviews,s.all(db,'endurance_attempt'),today)}
     if not e:return result
-    rows=attempts(s,db,e);forecast,cursor,reasons=schedule(e,rows,today)
+    rows=attempts(s,db,e);forecast,cursor,reasons=schedule(e,rows,today,runs=runs)
     apply_paces(forecast,profiles)
     active={k:v for k,v in e.items() if k not in ('original_plan','ignored')}
     active.update(schedule=forecast,cursor=cursor,adjustments=reasons[-12:],complete=cursor>=len(e['plan']['workouts']),
                   attempts=[{**r,'activity':runs.get(r.get('activity_id'))} for r in rows if not r.get('excluded')],
                   milestones=milestones(e,rows,runs,forecast))
+    active['goal_reached']=reached(e,rows,runs)
+    active['needs_distance']=bool(e['plan'].get('kind')=='goal' and e['plan'].get('training_stage')=='run_walk'
+                                  and active['complete'] and not active['goal_reached'])
     result['active']=active
     latest=s.do_daily(db,{'date':today}) or {}
     result['recovery']={'energy':latest.get('energy'),'sleep_hours':latest.get('sleep_hours')}
     return result
+
+
+def preview(s,db,a):
+    require(isinstance(a.get('plan'),dict),'Choose a running goal')
+    plan=make_plan(a['plan']);today=s.current_day(db)
+    start=checked_date(a.get('start_date',today))
+    require(today<=start<=plus(today,365),'Choose a start date within the next year')
+    e={'id':'preview','plan':plan,'start_date':start,'start_index':0}
+    rows=apply_paces(schedule(e,[],start)[0],paces(s,db,today))
+    return {'plan':plan,'first_run':rows[0],'milestones':plan['goals']}

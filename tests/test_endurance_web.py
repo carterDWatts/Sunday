@@ -5,6 +5,14 @@ class EnduranceWebTests(unittest.TestCase):
     setUp=StravaWebTests.setUp
     tearDown=StravaWebTests.tearDown
     call=StravaWebTests.call
+    def test_goal_preview_is_authenticated_account_local_and_read_only(self):
+        payload={'plan':{'kind':'goal','goal_type':'5k','starting_point':{'mode':'new'}}}
+        self.assertEqual(self.call('/api/endurance/preview',payload)[0],401)
+        self.assertEqual(self.call('/api/endurance/preview',payload,self.owner,origin='https://wrong.test')[0],403)
+        self.assertEqual(self.call('/api/endurance/preview',{},self.owner)[0],400)
+        before=self.call('/api/endurance',token=self.other)[1]
+        self.assertEqual(self.call('/api/endurance/preview',payload,self.other)[0],200)
+        self.assertEqual(self.call('/api/endurance',token=self.other)[1],before)
     def test_auth_origin_and_account_binding(self):
         self.assertEqual(self.call('/api/endurance')[0],401)
         payload={'account_id':'owner','action':'endurance_plan_save','args':{'request_id':'one','expected_revision':0}}

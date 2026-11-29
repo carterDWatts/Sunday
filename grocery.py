@@ -1205,6 +1205,10 @@ class Store:
         from endurance import run_review
         return run_review(self, db, a)
 
+    def do_endurance_preview(self, db, a):
+        from endurance import preview
+        return preview(self, db, a)
+
     def do_predictions(self, db, a):
         return {'settings':[dict(r) for r in db.execute('SELECT * FROM prediction_settings')],
                 'imported_snapshots':[dict(r) for r in db.execute('SELECT * FROM prediction_records')],
@@ -1236,7 +1240,7 @@ class Store:
                 'nutrition_entries': [dict(r) for r in db.execute('SELECT * FROM nutrition_entries ORDER BY day,id')]}
 
 
-READ_ACTIONS = {'endurance','movements','meal_variations','goals','day_plan','training','plan_assessments', 'shopping_briefs', 'status', 'recipes', 'inventory', 'events', 'shopping', 'orders', 'export', 'daily', 'nutrition', 'workouts', 'scans', 'predictions', 'history', 'source', 'runs'}
+READ_ACTIONS = {'endurance_preview','endurance','movements','meal_variations','goals','day_plan','training','plan_assessments', 'shopping_briefs', 'status', 'recipes', 'inventory', 'events', 'shopping', 'orders', 'export', 'daily', 'nutrition', 'workouts', 'scans', 'predictions', 'history', 'source', 'runs'}
 ACTIONS = READ_ACTIONS | {'endurance_run_review','endurance_start','endurance_plan_save','endurance_plan_delete','endurance_activate','endurance_adjust','endurance_feedback','endurance_run_save','program_save','program_activate','program_delete','program_rest','routine_delete','training_library','movement_save','goal_save','nutrition_edit','plan_slot','routine_save','training_session','health_log','profile_update','scan_save','workout_save','workout_preferences','batch_update','report_order', 'nutrition_preferences', 'shopping_handoff', 'catalogue_import', 'count', 'stock_change', 'meal', 'plan', 'settings',
                           'product', 'order_draft', 'order_placed', 'receive', 'pantry_confirm', 'daily_update', 'run_save', 'run_order', 'run_receive', 'run_approve', 'recipe_save', 'food_log', 'grocery_plan'}
 
