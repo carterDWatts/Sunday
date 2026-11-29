@@ -3,7 +3,7 @@ import os,sys,tempfile,time
 from pathlib import Path
 from urllib.parse import urlsplit,parse_qs
 from uuid import uuid4
-from datetime import date
+from datetime import date,timedelta
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from grocery import Store
 from web import make_server
@@ -19,7 +19,9 @@ def main():
                 parsed=urlsplit(self.path);q=parse_qs(parsed.query)
                 if parsed.path=='/__test/start':
                     token=server.auth.login({'username':'test'+uuid4().hex[:12],'password':'disposable test password'},'signup');store=server.auth.user_store(token)
-                    store.dispatch('settings',{'request_id':'settings','theme':q.get('theme',['sunday'])[0],'unit_system':'metric'})
+                    store.dispatch('settings',{'request_id':'settings','theme':q.get('theme',['sunday'])[0],'unit_system':q.get('units',['metric'])[0]})
+                    if 'pace' in q:
+                        store.dispatch('endurance_run_save',{'request_id':'pace-seed','date':(date.today()-timedelta(days=1)).isoformat(),'distance_m':3218.688,'moving_seconds':1200,'continuous':True,'intensity':'easy'})
                     if 'lifting' in q:
                         routine=store.dispatch('routine_save',{'request_id':'routine','id':'upper','name':'Upper body','sets':[{'exercise':'Seated Row','weight':40,'weight_unit':'kg','reps':8}]})
                         program=store.dispatch('program_save',{'request_id':'program','name':'Strength','mode':'flexible','steps':[{'routine_id':routine['id']}]})
