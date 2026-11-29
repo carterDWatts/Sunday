@@ -1,6 +1,7 @@
 # Development and releases
 
 - `main` is the source of truth. Develop on branches; merge tested changes before releasing.
+- Commit tested, cohesive changes during development. Keep independent backend, interface and release changes in separate reviewable commits; do not accumulate an entire feature and unrelated fixes into one release-sized commit.
 - Never deploy loose working files or use ad hoc rsync as a release. Server and iPhone releases must come from the same identified commit on `origin/main`.
 - Use `deploy.py` and `scripts/archive_ios.py`. They reject dirty, unpublished or non-main source, export committed files, and record the revision.
 - Verify served web files and container source hashes after deployment. Verify the iPhone archive's `SundaySourceRevision`, version and build number, then confirm upload and Apple processing before claiming it is available.
