@@ -1,0 +1,2 @@
+# Install torch and torchaudio from https://download.pytorch.org/whl/cpu first.
+pocket-tts==4.0.1

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>Sunday</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.carterwatts.sunday.auth</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.carterwatts.sunday</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo to send to Sunday when you choose the camera.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Talk with Sunday when you start a voice conversation.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Attach photos and screenshots to your Sunday conversation.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Turn your spoken messages into text for Sunday.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>SundayOrigin</key>
+	<string>$(SUNDAY_ORIGIN)</string>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>WKAppBoundDomains</key>
+	<array>
+		<string>$(SUNDAY_HOST)</string>
+		<string>localhost</string>
+		<string>127.0.0.1</string>
+	</array>
+</dict>
+</plist>

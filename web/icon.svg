@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 60 60">
+  <title>Excited Sunny</title>
+  <rect x="-6" y="-6" width="60" height="60" fill="#ffffff"/>
+  <g stroke="#f0c84b" stroke-linecap="round" fill="none">
+    <path stroke-width="3" d="M24 3v4m0 34v4M3 24h4m34 0h4"/>
+    <path stroke-width="2.5" d="m9 9 3 3m24 24 3 3M9 39l3-3m24-24 3-3"/>
+  </g>
+  <circle cx="24" cy="24" r="13.5" fill="#f0c84b"/>
+  <g fill="#d97d47" opacity=".65">
+    <ellipse cx="16" cy="27" rx="2.6" ry="1.5"/>
+    <ellipse cx="32" cy="27" rx="2.6" ry="1.5"/>
+  </g>
+  <path d="M17.5 24q2-3 4 0m5 0q2-3 4 0" fill="none" stroke="#3c3217" stroke-width="1.5" stroke-linecap="round"/>
+  <g transform="translate(0 -6) rotate(3 24 22)">
+    <path d="M13 19.5h22m-12 2h2" fill="none" stroke="#15202b" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M14 19.5h9l-.8 4.2q-.4 2-3.6 2t-3.8-2ZM25 19.5h9l-.8 4.2q-.4 2-3.6 2t-3.8-2Z" fill="#15202b"/>
+  </g>
+  <path d="M20 28.5q4 7 8 0Z" fill="#3c3217" stroke="#3c3217" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

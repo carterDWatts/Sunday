@@ -1,0 +1,357 @@
+"""Authenticated website/PWA for the independent database; no Google connection."""
+import argparse
+import hashlib
+import hmac
+import json
+import mimetypes
+import os
+import secrets
+import time
+import re
+import uuid
+from zoneinfo import ZoneInfo
+from datetime import datetime
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit, parse_qs
+from google_login import GoogleLogin
+from native_login import NativeLogin
+from chat import Chat
+from grocery import Store, Invalid, require, canonical, ROOT, today, ACTIONS
+
+STATIC=ROOT/'web'
+SCHEMA='''
+CREATE TABLE IF NOT EXISTS share_keys(digest TEXT PRIMARY KEY,user_id TEXT UNIQUE NOT NULL);
+CREATE TABLE IF NOT EXISTS agent_keys(digest TEXT PRIMARY KEY,user_id TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS account_users(id TEXT PRIMARY KEY,username TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,password_hash TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS web_owner(id INTEGER PRIMARY KEY CHECK(id=1),salt TEXT NOT NULL,password_hash TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS web_sessions(digest TEXT PRIMARY KEY,expires REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS web_links(digest TEXT PRIMARY KEY,scope TEXT NOT NULL,expires REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS web_attempts(bucket TEXT PRIMARY KEY,attempts INTEGER NOT NULL,reset_at REAL NOT NULL);
+'''
+
+
+def hash_token(value): return hashlib.sha256(value.encode()).hexdigest()
+def password_hash(value,salt):
+    return hashlib.scrypt(value.encode(),salt=bytes.fromhex(salt),n=16384,r=8,p=1,maxmem=64*1024*1024).hex()
+
+
+class Auth:
+    def __init__(self,store):
+        self.store=store
+        with store.connection() as db:
+            db.executescript(SCHEMA)
+            for table in ('web_sessions','web_links'):
+                if 'user_id' not in [r[1] for r in db.execute('PRAGMA table_info('+table+')')]:
+                    db.execute('ALTER TABLE '+table+" ADD COLUMN user_id TEXT NOT NULL DEFAULT 'owner'")
+            db.commit()
+
+    def issue(self,scope='setup',seconds=86400):
+        require(scope in ('setup','pair'),'Invalid link scope')
+        token=secrets.token_urlsafe(32)
+        with self.store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if scope=='setup':
+                require(not db.execute("SELECT 1 FROM account_users WHERE id='owner'").fetchone(),'Password already configured')
+                db.execute('DELETE FROM web_links WHERE scope=?',('setup',))
+            db.execute('INSERT INTO web_links(digest,scope,expires) VALUES(?,?,?)',(hash_token(token),scope,time.time()+seconds))
+            db.commit()
+        return token
+
+    def rate_limit(self,bucket):
+        with self.store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row=db.execute('SELECT attempts,reset_at FROM web_attempts WHERE bucket=?',(bucket,)).fetchone()
+            if row and row[1]>time.time():
+                require(row[0]<10,'Too many attempts. Try again in 15 minutes.')
+                db.execute('UPDATE web_attempts SET attempts=attempts+1 WHERE bucket=?',(bucket,))
+            else:
+                db.execute('INSERT INTO web_attempts VALUES(?,?,?) ON CONFLICT(bucket) DO UPDATE SET attempts=excluded.attempts,reset_at=excluded.reset_at',(bucket,1,time.time()+900))
+            db.commit()
+
+    def login(self,body,scope):
+        password=body.get('password','')
+        username=body.get('username','owner').strip().lower()
+        require(isinstance(password,str) and len(password)<=1024,'Invalid password')
+        require(re.fullmatch(r'[a-z0-9_.-]{3,64}',username),'Use 3–64 letters, numbers, dots, underscores or hyphens for your username')
+        with self.store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            user=db.execute('SELECT * FROM account_users WHERE username=?',(username,)).fetchone()
+            user_id=user['id'] if user else None
+            if scope in ('setup','pair'):
+                link=body.get('token','')
+                require(isinstance(link,str) and len(link)<=200,'Invalid access link')
+                row=db.execute('SELECT scope,expires,user_id FROM web_links WHERE digest=?',(hash_token(link),)).fetchone()
+                require(row and row[0]==scope and row[1]>time.time(),'Access link expired or already used')
+                user_id=row['user_id']
+                if scope=='setup':
+                    require(not db.execute('SELECT 1 FROM account_users WHERE id=?',(user_id,)).fetchone(),'Account already set up; sign in instead')
+                    require(not user,'Username unavailable')
+                    require(len(password)>=12,'Choose a password with at least 12 characters')
+                    salt=secrets.token_hex(16)
+                    db.execute('INSERT INTO account_users VALUES(?,?,?,?)',(user_id,username,salt,password_hash(password,salt)))
+                db.execute('DELETE FROM web_links WHERE digest=?',(hash_token(link),))
+            elif scope=='signup':
+                require(not user,'Username unavailable')
+                require(len(password)>=12,'Choose a password with at least 12 characters')
+                user_id=str(uuid.uuid4());salt=secrets.token_hex(16)
+                # Each account gets a fresh database, never a copy of the imported owner data.
+                Store(Path(self.store.path).parent/'users'/user_id/'health.sqlite')
+                db.execute('INSERT INTO account_users VALUES(?,?,?,?)',(user_id,username,salt,password_hash(password,salt)))
+            else:
+                hashed=password_hash(password,user['salt'] if user else '0'*32)
+                require(user and hmac.compare_digest(hashed,user['password_hash']),'Incorrect username or password')
+            session=secrets.token_urlsafe(32)
+            db.execute('DELETE FROM web_sessions WHERE expires<?',(time.time(),))
+            db.execute('INSERT INTO web_sessions(digest,expires,user_id) VALUES(?,?,?)',(hash_token(session),time.time()+30*86400,user_id))
+            db.commit()
+            return session
+
+    def account(self,token):
+        with self.store.connection() as db:
+            row=db.execute('SELECT user_id FROM web_sessions WHERE digest=? AND expires>?',(hash_token(token),time.time())).fetchone()
+            if not row:return None
+            user=db.execute('SELECT username FROM account_users WHERE id=?',(row['user_id'],)).fetchone()
+            return {'id':row['user_id'],'username':user[0] if user else 'Account setup'}
+
+    def user_store(self,token):
+        account=self.account(token)
+        require(account,'Sign in to continue')
+        return self.store if account['id']=='owner' else Store(Path(self.store.path).parent/'users'/account['id']/'health.sqlite')
+
+    def issue_agent_key(self,token):
+        account=self.account(token);require(account,'Sign in first')
+        key=secrets.token_urlsafe(40)
+        with self.store.connection() as db:
+            db.execute('DELETE FROM agent_keys WHERE user_id=?',(account['id'],))
+            db.execute('INSERT INTO agent_keys VALUES(?,?)',(hash_token(key),account['id']));db.commit()
+        return key
+
+    def agent_store(self,key):
+        with self.store.connection() as db:
+            row=db.execute('SELECT user_id FROM agent_keys WHERE digest=?',(hash_token(key),)).fetchone()
+            if not row:return None
+        return self.store if row[0]=='owner' else Store(Path(self.store.path).parent/'users'/row[0]/'health.sqlite')
+
+    def share_key(self,token,revoke=False):
+        account=self.account(token);require(account,'Sign in first')
+        key=secrets.token_urlsafe(40)
+        with self.store.connection() as db:
+            db.execute('DELETE FROM share_keys WHERE user_id=?',(account['id'],))
+            if not revoke:db.execute('INSERT INTO share_keys VALUES(?,?)',(hash_token(key),account['id']))
+            db.commit()
+        return {'revoked':True} if revoke else {'key':key}
+
+    def share_account(self,key):
+        if not key or len(key)>200:return None
+        with self.store.connection() as db:
+            row=db.execute('SELECT user_id FROM share_keys WHERE digest=?',(hash_token(key),)).fetchone()
+        if not row:return None
+        account=row['user_id']
+        return account,(self.store if account=='owner' else Store(Path(self.store.path).parent/'users'/account/'health.sqlite'))
+
+    def valid(self,token):
+        with self.store.connection() as db:
+            row=db.execute('SELECT expires FROM web_sessions WHERE digest=?',(hash_token(token),)).fetchone()
+            return bool(row and row[0]>time.time())
+
+    def logout(self,token):
+        with self.store.connection() as db:
+            db.execute('DELETE FROM web_sessions WHERE digest=?',(hash_token(token),));db.commit()
+
+
+def make_server(store,host,port,origin,admin_token,dev=False):
+    auth=Auth(store)
+    from chat_jobs import ChatJobs
+    chat_jobs=ChatJobs(store)
+    google=GoogleLogin(auth,origin,os.getenv('GOOGLE_CLIENT_ID',''),os.getenv('GOOGLE_CLIENT_SECRET',''))
+    native=NativeLogin(auth)
+    cookie_name='sunday-dev' if dev else '__Host-sunday'
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*args): pass
+        def send(self,code,data,ctype='application/json; charset=utf-8',cookie=None):
+            if self.path=='/api/share/incoming' and isinstance(data,dict) and data.get('error'):
+                data={**data,'message':'Could not send to Sunday: '+data['error']}
+            if not isinstance(data,bytes): data=canonical(data).encode()
+            self.send_response(code)
+            self.send_header('Content-Type',ctype)
+            if self.path=='/share-with-sunday.shortcut':self.send_header('Content-Disposition','attachment; filename="Share with Sunday.shortcut"')
+            self.send_header('Content-Length',str(len(data)))
+            self.send_header('Cache-Control','no-store' if self.path.startswith(('/api','/auth','/action')) else 'no-cache')
+            self.send_header('X-Content-Type-Options','nosniff')
+            self.send_header('X-Frame-Options','DENY')
+            self.send_header('Referrer-Policy','no-referrer')
+            self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+            self.send_header('Permissions-Policy','camera=(), microphone=(), geolocation=()')
+            if not dev:self.send_header('Strict-Transport-Security','max-age=31536000')
+            if cookie:self.send_header('Set-Cookie',cookie)
+            self.end_headers();self.wfile.write(data)
+        def session(self):
+            c=SimpleCookie()
+            try:c.load(self.headers.get('Cookie',''))
+            except Exception:return ''
+            return c[cookie_name].value if cookie_name in c else ''
+        def cookie(self,value,age=30*86400):
+            return f'{cookie_name}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}'+('' if dev else '; Secure')
+        def google_cookie(self,value,age=600):
+            name='sunday-oauth-dev' if dev else '__Host-sunday-oauth'
+            return f'{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}'+('' if dev else '; Secure')
+        def native_token(self):
+            cookies=SimpleCookie()
+            try:cookies.load(self.headers.get('Cookie',''))
+            except Exception:return ''
+            name='sunday-native-dev' if dev else '__Host-sunday-native'
+            return cookies[name].value if name in cookies else ''
+        def native_cookie(self,value,age=600):
+            name='sunday-native-dev' if dev else '__Host-sunday-native'
+            return f'{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}'+('' if dev else '; Secure')
+        def redirect(self,url,cookies=()):
+            self.send_response(303);self.send_header('Location',url)
+            self.send_header('Cache-Control','no-store');self.send_header('Referrer-Policy','no-referrer')
+            for cookie in cookies:self.send_header('Set-Cookie',cookie)
+            self.send_header('Content-Length','0');self.end_headers()
+        def do_GET(self):
+            path=urlsplit(self.path).path
+            if path=='/auth/options':return self.send(200,{'google':google.enabled,'native_login':native.pending(self.native_token())})
+            if path=='/auth/native/start':
+                try:
+                    auth.rate_limit('native-start')
+                    q=parse_qs(urlsplit(self.path).query)
+                    token=native.start(q.get('challenge',[''])[0],q.get('state',[''])[0])
+                    return self.redirect('/',[self.native_cookie(token)])
+                except (Invalid,ValueError,TypeError) as e:return self.send(400,{'error':str(e)})
+            if path=='/auth/native/finish':
+                try:return self.redirect(native.finish(self.native_token(),self.session()),[self.native_cookie('',0)])
+                except Invalid:return self.redirect('/#native_error=1',[self.native_cookie('',0)])
+            if path=='/auth/google/callback':
+                try:
+                    require(google.enabled,'Google sign-in is not configured')
+                    q=parse_qs(urlsplit(self.path).query);cookies=SimpleCookie();cookies.load(self.headers.get('Cookie',''))
+                    name='sunday-oauth-dev' if dev else '__Host-sunday-oauth'
+                    browser=cookies[name].value if name in cookies else ''
+                    token=google.finish(q.get('state',[''])[0],browser,q.get('code',[''])[0])
+                    return self.redirect('/',[self.cookie(token),self.google_cookie('',0)])
+                except Exception:
+                    return self.redirect('/#google_error=1',[self.google_cookie('',0)])
+            if path=='/health':return self.send(200,{'ok':True})
+            if path=='/api/chat/attachment':
+                if not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
+                from attachments import get,decode
+                try:
+                    photo=get(auth.user_store(self.session()),[parse_qs(urlsplit(self.path).query).get('id',[''])[0]])[0]
+                    return self.send(200,decode(photo),photo['mime'])
+                except Exception:return self.send(404,{'error':'Photo unavailable'})
+            if path=='/api/chat':
+                if not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
+                return self.send(200,Chat(auth.user_store(self.session()),auth.account(self.session())['id']).history())
+            if path=='/api/state':
+                if not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
+                user_store=auth.user_store(self.session())
+                with user_store.connection() as db:
+                    # One read transaction gives the page a consistent snapshot.
+                    db.execute('BEGIN')
+                    result={'today':today(),'recipes':user_store.do_recipes(db,{}),'inventory':user_store.do_inventory(db,{}),
+                        'daily':user_store.do_daily(db,{}),'nutrition':user_store.do_nutrition(db,{}),
+                        'goals':user_store.do_goals(db,{}),'training':user_store.do_training(db,{}),'workouts':user_store.do_workouts(db,{}),'scans':user_store.do_scans(db,{}),
+                        'meal_variations':user_store.do_meal_variations(db,{}),'plan_assessments':user_store.do_plan_assessments(db,{}),'plans':user_store.all(db,'plan'),'runs':user_store.do_runs(db,{}),'events':user_store.do_events(db,{}),
+                        'settings':user_store.get(db,'meta','settings',{}),
+                        'account':auth.account(self.session())}
+                result['today']=datetime.now(ZoneInfo(result['settings'].get('timezone','UTC'))).date().isoformat()
+                return self.send(200,result)
+            if path.startswith(('/api/','/auth/')):return self.send(404,{'error':'Not found'})
+            # Only the explicitly bundled static directory is reachable.
+            files={'/strength-benchmarks.js':'strength-benchmarks.js','/strength-benchmarks-data.js':'strength-benchmarks-data.js','/':'index.html','/index.html':'index.html','/appearance.js':'appearance.js','/voice.js':'voice.js','/dialogs.js':'dialogs.js','/app.js':'app.js','/offline.js':'offline.js','/workout-native.js':'workout-native.js','/workout-state.js':'workout-state.js','/workout-finish.js':'workout-finish.js','/set-tools.js':'set-tools.js','/workout-order.js':'workout-order.js','/templates.js':'templates.js','/program-paths.js':'program-paths.js','/programs.js':'programs.js','/progression.js':'progression.js','/style.css':'style.css',
+                   '/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/icon.svg':'icon.svg',
+                   '/icon-192.png':'icon-192.png','/icon-512.png':'icon-512.png','/apple-touch-icon.png':'apple-touch-icon.png'}
+            if path not in files:return self.send(404,{'error':'Not found'})
+            f=STATIC/files[path]
+            if not f.is_file():return self.send(404,{'error':'Not found'})
+            ctype='application/octet-stream' if f.suffix=='.shortcut' else 'application/manifest+json' if f.suffix=='.webmanifest' else (mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
+            return self.send(200,f.read_bytes(),ctype)
+        def do_POST(self):
+            try:
+                path=urlsplit(self.path).path
+                if path.startswith('/api/share/'):
+                    return self.send(410,{'error':'Shortcut sharing has been retired. Upload attachments directly in Sunday chat.'})
+                admin=bool(admin_token) and hmac.compare_digest(self.headers.get('Authorization',''),'Bearer '+admin_token)
+                bearer=self.headers.get('Authorization','').removeprefix('Bearer ')
+                agent_store=store if admin else auth.agent_store(bearer)
+                if path=='/api/share/incoming':
+                    shared=auth.share_account(bearer)
+                    if not shared:return self.send(401,{'error':'Sharing is disconnected. Set it up again in Sunday → Account.'})
+                    if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.send(415,{'error':'JSON required'})
+                elif path=='/action':
+                    if not agent_store:return self.send(401,{'error':'Unauthorized'})
+                else:
+                    if self.headers.get('Origin')!=origin:return self.send(403,{'error':'Origin not allowed'})
+                    if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.send(415,{'error':'JSON required'})
+                size=int(self.headers.get('Content-Length','0'))
+                require(0<size<=(14_000_000 if path in ('/api/chat/upload','/api/share/incoming') else 200_000),'Invalid request size')
+                self.connection.settimeout(10)
+                body=json.loads(self.rfile.read(size))
+                require(isinstance(body,dict),'Expected a JSON object')
+                if path=='/auth/native/exchange':
+                    auth.rate_limit('native-exchange')
+                    session=native.exchange(body.get('code'),body.get('verifier'))
+                    return self.send(200,{'ok':True},cookie=self.cookie(session))
+                if path=='/api/share/incoming':
+                    auth.rate_limit('share:'+shared[0])
+                    from share import receive
+                    return self.send(202,receive(shared[1],shared[0],chat_jobs,body))
+                if path=='/auth/google/start':
+                    auth.rate_limit('google-start')
+                    url,browser=google.start(self.session(),body.get('setup_token',''),body.get('link') is True)
+                    return self.send(200,{'url':url},cookie=self.google_cookie(browser))
+                if path in ('/auth/login','/auth/setup','/auth/pair','/auth/signup'):
+                    # Global single-user rate limit cannot be bypassed by spoofed proxy headers.
+                    auth.rate_limit('auth')
+                    session=auth.login(body,path.rsplit('/',1)[1])
+                    return self.send(200,{'ok':True},cookie=self.cookie(session))
+                if path!='/action' and not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
+                if path=='/api/share/key':
+                    return self.send(200,auth.share_key(self.session(),body.get('revoke') is True))
+                if path=='/api/chat/upload':
+                    from attachments import upload
+                    return self.send(200,upload(auth.user_store(self.session()),body))
+                if path=='/api/voice/speech':
+                    from voice import reply_audio
+                    return self.send(200,reply_audio(auth.user_store(self.session()),body))
+                if path=='/api/chat/send':
+                    return self.send(202,chat_jobs.enqueue(auth.user_store(self.session()),auth.account(self.session())['id'],body))
+                if path=='/api/chat/accept':
+                    return self.send(200,Chat(auth.user_store(self.session()),auth.account(self.session())['id']).accept(body.get('turn_id')))
+                if path=='/api/agent-key':
+                    return self.send(200,{'key':auth.issue_agent_key(self.session())})
+                if path=='/auth/logout':
+                    auth.logout(self.session());return self.send(200,{'ok':True},cookie=self.cookie('',0))
+                if path in ('/api/action','/action'):
+                    action=body['action']
+                    if path=='/api/action':
+                        require(action not in ('catalogue_import','source','history','export'),'Use the agent interface for archived records')
+                    return self.send(200,{'result':(agent_store if path=='/action' else auth.user_store(self.session())).dispatch(action,body.get('args',{}))})
+                return self.send(404,{'error':'Not found'})
+            except (Invalid,ValueError,TypeError,KeyError) as e:
+                return self.send(400,{'error':str(e)})
+            except Exception:
+                return self.send(500,{'error':'Could not confirm that change. Refresh before trying again.'})
+    server=ThreadingHTTPServer((host,port),Handler)
+    server.auth=auth
+    server.google=google
+    server.native=native
+    return server
+
+
+if __name__=='__main__':
+    os.umask(0o077)
+    p=argparse.ArgumentParser()
+    p.add_argument('--db',default=os.getenv('GROCERY_DB',str(ROOT/'runtime/health.sqlite')))
+    p.add_argument('--host',default='127.0.0.1');p.add_argument('--port',type=int,default=8766)
+    p.add_argument('--origin',default=os.getenv('PUBLIC_ORIGIN','http://localhost:8766'))
+    p.add_argument('--dev',action='store_true');p.add_argument('--issue-link',choices=['setup','pair'])
+    a=p.parse_args();store=Store(a.db)
+    if a.issue_link:
+        token=Auth(store).issue(a.issue_link,86400 if a.issue_link=='setup' else 600)
+        print(a.origin+'/#'+a.issue_link+'='+token)
+    else:
+        make_server(store,a.host,a.port,a.origin,os.getenv('GROCERY_TOKEN',''),a.dev).serve_forever()

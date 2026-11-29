@@ -1,0 +1,4 @@
+// Override these settings in the ignored Signing.local.xcconfig.
+SUNDAY_ORIGIN = http:/$()/localhost:8766
+SUNDAY_HOST = localhost
+#include? "Signing.local.xcconfig"

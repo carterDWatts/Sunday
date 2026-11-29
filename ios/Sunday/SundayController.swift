@@ -1,0 +1,213 @@
+import UIKit
+import WebKit
+import AuthenticationServices
+import SafariServices
+import Network
+
+@MainActor
+final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelegate,
+    WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding {
+    private var webView: WKWebView!
+    private var workoutBridge: SundayWorkoutBridge?
+    private var voiceBridge: SundayVoiceBridge?
+    private var authSession: ASWebAuthenticationSession?
+    private let progress = UIActivityIndicatorView(style: .medium)
+    private let retryStack = UIStackView()
+    private let networkMonitor = NWPathMonitor()
+    private var failedLoad = false
+    private var isDark = UserDefaults.standard.bool(forKey: "winterTheme")
+    private var themeColor: UIColor { isDark ? UIColor(red: 0.04, green: 0.08, blue: 0.11, alpha: 1) : .white }
+    override var preferredStatusBarStyle: UIStatusBarStyle { isDark ? .lightContent : .darkContent }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        config.limitsNavigationsToAppBoundDomains = true
+        config.applicationNameForUserAgent = "SundayiOS/0.1"
+        config.allowsInlineMediaPlayback = true
+        config.userContentController.add(WeakMessageHandler(self), name: "sunday")
+        // Only this app's exact origin can call the native bridge.
+        let script = """
+        if (location.origin === new URL('\(AppConfiguration.origin.absoluteString)').origin) {
+          window.sundayNativeVoice = true;
+          window.sundayNativeRestAlerts = true;
+          const update = () => window.webkit.messageHandlers.sunday.postMessage({action:'theme',dark:document.documentElement.dataset.theme==='evil-winter'});
+          new MutationObserver(update).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+          update();
+        }
+        """
+        config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        webView = SundayWebView(frame: .zero, configuration: config)
+        voiceBridge = SundayVoiceBridge(webView: webView)
+        workoutBridge = SundayWorkoutBridge(webView: webView)
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.isOpaque = false
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        webView.scrollView.keyboardDismissMode = .interactive
+        webView.inputAssistantItem.leadingBarButtonGroups = []
+        webView.inputAssistantItem.trailingBarButtonGroups = []
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(webView)
+        NSLayoutConstraint.activate([
+            webView.topAnchor.constraint(equalTo: view.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+        ])
+        progress.translatesAutoresizingMaskIntoConstraints = false
+        progress.hidesWhenStopped = true
+        view.addSubview(progress)
+        NSLayoutConstraint.activate([progress.centerXAnchor.constraint(equalTo: view.centerXAnchor), progress.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
+        let title = UILabel()
+        title.text = "Couldn’t connect to Sunday"
+        title.font = .preferredFont(forTextStyle: .headline)
+        title.textAlignment = .center
+        title.numberOfLines = 0
+        let detail = UILabel()
+        detail.text = "Check your connection and try again."
+        detail.font = .preferredFont(forTextStyle: .body)
+        detail.textAlignment = .center
+        detail.numberOfLines = 0
+        let retry = UIButton(type: .system)
+        retry.setTitle("Try again", for: .normal)
+        retry.addTarget(self, action: #selector(loadSunday), for: .touchUpInside)
+        retryStack.axis = .vertical
+        retryStack.spacing = 12
+        [title, detail, retry].forEach { retryStack.addArrangedSubview($0) }
+        retryStack.translatesAutoresizingMaskIntoConstraints = false
+        retryStack.isHidden = true
+        view.addSubview(retryStack)
+        NSLayoutConstraint.activate([
+            retryStack.centerXAnchor.constraint(equalTo: view.centerXAnchor), retryStack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            retryStack.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 28),
+            retryStack.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -28)
+        ])
+        applyAppearance()
+        networkMonitor.pathUpdateHandler = { [weak self] path in
+            guard path.status == .satisfied else { return }
+            Task { @MainActor in if self?.failedLoad == true { self?.loadSunday() } }
+        }
+        networkMonitor.start(queue: DispatchQueue(label: "Sunday.connection"))
+        NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
+        loadSunday()
+    }
+
+    deinit { networkMonitor.cancel(); NotificationCenter.default.removeObserver(self) }
+
+    @objc private func loadSunday() {
+        voiceBridge?.stop()
+        failedLoad = false
+        retryStack.isHidden = true
+        webView.isHidden = false
+        progress.startAnimating()
+        var request = URLRequest(url: AppConfiguration.origin)
+        request.timeoutInterval = 30
+        webView.load(request)
+    }
+    @objc private func resume() {
+        if failedLoad { loadSunday(); return }
+        workoutBridge?.deliver()
+        // Resume polling without replacing the document or interrupting a draft.
+        webView?.evaluateJavaScript("if(typeof syncChat==='function' && typeof data!=='undefined' && data){void syncChat();void refreshNavigation();}", completionHandler: nil)
+    }
+    private func applyAppearance() {
+        overrideUserInterfaceStyle = isDark ? .dark : .light
+        view.backgroundColor = themeColor
+        webView.backgroundColor = themeColor
+        webView.scrollView.backgroundColor = themeColor
+        setNeedsStatusBarAppearanceUpdate()
+    }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
+              AppConfiguration.isInternal(url), let body = message.body as? [String: Any] else { return }
+        switch body["action"] as? String {
+        case "voice": voiceBridge?.handle(body)
+        case "workout": workoutBridge?.handle(body)
+        case "signIn": voiceBridge?.stop(); signIn()
+        case "theme":
+            isDark = body["dark"] as? Bool ?? false
+            UserDefaults.standard.set(isDark, forKey: "winterTheme")
+            applyAppearance()
+        default: break
+        }
+    }
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { view.window! }
+    private func signIn() {
+        guard authSession == nil else { return }
+        do {
+            let attempt = try LoginAttempt()
+            let session = ASWebAuthenticationSession(url: attempt.startURL, callbackURLScheme: AppConfiguration.callbackScheme) { [weak self] url, error in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.authSession = nil
+                    if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin { return }
+                    guard let url, let code = attempt.code(from: url) else { self.showLoginError(); return }
+                    await self.completeLogin(code: code, verifier: attempt.verifier)
+                }
+            }
+            session.presentationContextProvider = self
+            session.prefersEphemeralWebBrowserSession = false
+            authSession = session
+            if !session.start() { authSession = nil; showLoginError() }
+        } catch { showLoginError() }
+    }
+    private func completeLogin(code: String, verifier: String) async {
+        progress.startAnimating()
+        do {
+            var request = URLRequest(url: AppConfiguration.origin.appendingPathComponent("auth/native/exchange"))
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(AppConfiguration.origin.absoluteString, forHTTPHeaderField: "Origin")
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["code":code,"verifier":verifier])
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.httpCookieAcceptPolicy = .never
+            let client = URLSession(configuration: configuration)
+            defer { client.invalidateAndCancel() }
+            let (_, response) = try await client.data(for: request)
+            guard let response = response as? HTTPURLResponse, response.statusCode == 200 else { throw URLError(.userAuthenticationRequired) }
+            let headers = response.allHeaderFields.reduce(into: [String:String]()) { result, pair in
+                if let key = pair.key as? String, let value = pair.value as? String { result[key] = value }
+            }
+            let cookies = HTTPCookie.cookies(withResponseHeaderFields: headers, for: AppConfiguration.origin)
+            guard let sessionCookie = cookies.first(where: { $0.name == "__Host-sunday" || $0.name == "sunday-dev" }) else { throw URLError(.userAuthenticationRequired) }
+            await webView.configuration.websiteDataStore.httpCookieStore.setCookie(sessionCookie)
+            loadSunday()
+        } catch { progress.stopAnimating(); showLoginError() }
+    }
+    private func showLoginError() {
+        let alert = UIAlertController(title: "Couldn’t sign in", message: "Please try again.", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        present(alert, animated: true)
+    }
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = navigationAction.request.url else { decisionHandler(.cancel); return }
+        if AppConfiguration.isInternal(url) { decisionHandler(.allow); return }
+        decisionHandler(.cancel)
+        guard navigationAction.navigationType == .linkActivated else { return }
+        if ["https", "http"].contains(url.scheme ?? "") {
+            present(SFSafariViewController(url: url), animated: true)
+        } else if ["mailto", "tel"].contains(url.scheme ?? "") { UIApplication.shared.open(url) }
+    }
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if navigationAction.targetFrame == nil, let url = navigationAction.request.url, AppConfiguration.isInternal(url) { webView.load(navigationAction.request) }
+        return nil
+    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { progress.stopAnimating(); failedLoad = false }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
+    private func failed(_ error: Error) {
+        if (error as NSError).code == NSURLErrorCancelled { return }
+        progress.stopAnimating(); failedLoad = true; retryStack.isHidden = false; webView.isHidden = true
+    }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loadSunday() }
+}
+
+private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var delegate: WKScriptMessageHandler?
+    init(_ delegate: WKScriptMessageHandler) { self.delegate = delegate }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        delegate?.userContentController(userContentController, didReceive: message)
+    }
+}

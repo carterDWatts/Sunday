@@ -1,0 +1,26 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
+const source=fs.readFileSync('web/app.js','utf8');
+const context=vm.createContext({E:s=>String(s??'').replaceAll('<','&lt;'),num:n=>n==null?'—':String(n),field:()=>'',data:{settings:{workout_sessions_goal:4,workout_goal_notes:'Consistency'}}});
+vm.runInContext(source.slice(source.indexOf('const metricUnits='),source.indexOf('function quantityText(')),context);
+for(const name of ['workoutEstimate','workoutExercises','workoutReview','workoutGoalsForm'])vm.runInContext(source.split('\n').find(l=>l.startsWith('function '+name+'(')),context);
+const html=context.workoutReview({activity:'Press',date:'2026-11-15',sets:[{exercise:'Bench',set_number:1,weight:135,weight_unit:'lb',reps:8},{exercise:'Crunch',set_number:1,weight:null,reps:12}]});
+assert.ok(html.includes('135 lb × 8'));assert.ok(html.includes('12 reps'));assert.ok(!html.includes('workout-set-heading'));assert.ok(!html.includes('undefined'));assert.ok(context.workoutGoalsForm().includes('workout-goals'));
+console.log('Workout rendering: passed');
+
+const grouped=context.workoutReview({activity:'Strength',date:'2026-11-15',sets:[{exercise:'Bench',set_number:1,weight:135,weight_unit:'lb',reps:8},{exercise:'Bench',set_number:2,weight:135,weight_unit:'lb',reps:7},{exercise:'Crunch',set_number:1,reps:12}]});
+assert.equal((grouped.match(/<h4>Bench<\/h4>/g)||[]).length,1);
+assert.equal((grouped.match(/class="compact-exercise"/g)||[]).length,2);
+assert.ok(!source.includes('Please review and log this workout.'));
+console.log('Exercise grouping and neutral photo prompt: passed');
+vm.runInContext(source.split('\n').find(l=>l.startsWith('function workoutSummary(')),context);
+const summary=context.workoutSummary({activity:'Strength',date:'2026-11-16',sets:[{exercise:'Bench',set_number:1,reps:8},{exercise:'Bench',set_number:2,reps:7}]});
+assert.ok(summary.startsWith('<details class="workout-attachment">'));
+assert.ok(!summary.includes('class="workout-exercise" open'));
+assert.ok(summary.includes('1 exercises · 2 sets'));
+console.log('Workout attachments closed by default; detail data retained.');
+assert.ok(!html.includes('<details'), 'Workout details must be flat');
+assert.ok(!html.includes('<h3>Press</h3>'), 'Dialog title must not be repeated');
+assert.equal((summary.match(/<details\b/g)||[]).length,1,'Chat workout has only one expansion');
+assert.ok(!source.includes('<details class="scan-details">'));
+assert.ok(!source.includes('<details class="batch-change">'));
+console.log('Single-level workout, scan, and batch layouts: passed');

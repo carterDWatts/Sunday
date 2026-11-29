@@ -1,0 +1,438 @@
+[
+  {
+    "id": "sunday:bench-press-barbell",
+    "name": "Bench Press (Barbell)",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [
+      "Barbell Bench Press"
+    ],
+    "body_parts": [
+      "chest"
+    ],
+    "primary_muscles": [
+      "Pectoralis major"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:iso-lateral-bench-press-machine",
+    "name": "Iso-Lateral Bench Press (Machine)",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [
+      "iso lat bench"
+    ],
+    "body_parts": [
+      "chest"
+    ],
+    "primary_muscles": [
+      "Pectoralis major"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:incline-bench-press-barbell",
+    "name": "Incline Bench Press (Barbell)",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [],
+    "body_parts": [
+      "chest"
+    ],
+    "primary_muscles": [
+      "Pectoralis major"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:bench-press-dumbbell",
+    "name": "Bench Press (Dumbbell)",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [],
+    "body_parts": [
+      "chest"
+    ],
+    "primary_muscles": [
+      "Pectoralis major"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:lat-pulldown-cable",
+    "name": "Lat Pulldown (Cable)",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [],
+    "body_parts": [
+      "back"
+    ],
+    "primary_muscles": [
+      "Latissimus dorsi"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:seated-row-cable",
+    "name": "Seated Row (Cable)",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [],
+    "body_parts": [
+      "back"
+    ],
+    "primary_muscles": [
+      "Latissimus dorsi",
+      "Rhomboids"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:bent-over-row-barbell",
+    "name": "Bent Over Row (Barbell)",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [],
+    "body_parts": [
+      "back"
+    ],
+    "primary_muscles": [
+      "Latissimus dorsi",
+      "Rhomboids"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:pull-up",
+    "name": "Pull Up",
+    "equipment": null,
+    "tracking_type": "reps",
+    "aliases": [],
+    "body_parts": [
+      "back"
+    ],
+    "primary_muscles": [
+      "Latissimus dorsi"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:pull-up-assisted",
+    "name": "Pull Up (Assisted)",
+    "equipment": null,
+    "tracking_type": "assisted_reps",
+    "aliases": [],
+    "body_parts": [
+      "back"
+    ],
+    "primary_muscles": [
+      "Latissimus dorsi"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:shoulder-press-machine",
+    "name": "Shoulder Press (Machine)",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [],
+    "body_parts": [
+      "shoulders"
+    ],
+    "primary_muscles": [
+      "Anterior deltoid"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:lateral-raise-cable",
+    "name": "Lateral Raise (Cable)",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [],
+    "body_parts": [
+      "shoulders"
+    ],
+    "primary_muscles": [
+      "Lateral deltoid"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:rear-delt-fly-dumbbell",
+    "name": "Rear Delt Fly (Dumbbell)",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [
+      "rear delts"
+    ],
+    "body_parts": [
+      "shoulders"
+    ],
+    "primary_muscles": [
+      "Posterior deltoid"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:bicep-curl-cable",
+    "name": "Bicep Curl (Cable)",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [],
+    "body_parts": [
+      "arms"
+    ],
+    "primary_muscles": [
+      "Biceps brachii"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:bicep-curl-dumbbell",
+    "name": "Bicep Curl (Dumbbell)",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [],
+    "body_parts": [
+      "arms"
+    ],
+    "primary_muscles": [
+      "Biceps brachii"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:triceps-extension",
+    "name": "Triceps Extension",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [],
+    "body_parts": [
+      "arms"
+    ],
+    "primary_muscles": [
+      "Triceps brachii"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:triceps-pushdown-cable-straight-bar",
+    "name": "Triceps Pushdown (Cable - Straight Bar)",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [],
+    "body_parts": [
+      "arms"
+    ],
+    "primary_muscles": [
+      "Triceps brachii"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:squat-barbell",
+    "name": "Squat (Barbell)",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [],
+    "body_parts": [
+      "legs"
+    ],
+    "primary_muscles": [
+      "Quadriceps",
+      "Gluteus maximus"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:deadlift-barbell",
+    "name": "Deadlift (Barbell)",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [],
+    "body_parts": [
+      "legs"
+    ],
+    "primary_muscles": [
+      "Hamstrings",
+      "Gluteus maximus",
+      "Erector spinae"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:leg-press",
+    "name": "Leg Press",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [],
+    "body_parts": [
+      "legs"
+    ],
+    "primary_muscles": [
+      "Quadriceps",
+      "Gluteus maximus"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:lying-leg-curl-machine",
+    "name": "Lying Leg Curl (Machine)",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [],
+    "body_parts": [
+      "legs"
+    ],
+    "primary_muscles": [
+      "Hamstrings"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:standing-calf-raise-machine",
+    "name": "Standing Calf Raise (Machine)",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [],
+    "body_parts": [
+      "legs"
+    ],
+    "primary_muscles": [
+      "Gastrocnemius"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:decline-crunch",
+    "name": "Decline Crunch",
+    "equipment": null,
+    "tracking_type": "weight_reps",
+    "aliases": [],
+    "body_parts": [
+      "core"
+    ],
+    "primary_muscles": [
+      "Rectus abdominis"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:plank",
+    "name": "Plank",
+    "equipment": null,
+    "tracking_type": "duration",
+    "aliases": [],
+    "body_parts": [
+      "core"
+    ],
+    "primary_muscles": [
+      "Rectus abdominis",
+      "Transversus abdominis"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:push-up",
+    "name": "Push Up",
+    "equipment": null,
+    "tracking_type": "reps",
+    "aliases": [],
+    "body_parts": [
+      "chest"
+    ],
+    "primary_muscles": [
+      "Pectoralis major"
+    ],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  },
+  {
+    "id": "sunday:running-treadmill",
+    "name": "Running (Treadmill)",
+    "equipment": null,
+    "tracking_type": "distance_duration",
+    "aliases": [],
+    "body_parts": [
+      "full_body"
+    ],
+    "primary_muscles": [],
+    "secondary_muscles": [],
+    "search_terms": [],
+    "description": "",
+    "custom": false
+  }
+]

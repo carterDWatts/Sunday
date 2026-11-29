@@ -1,0 +1,29 @@
+const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict');
+(async()=>{for(const engine of [chromium,webkit]){
+ const b=await engine.launch(),p=await b.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true,serviceWorkers:'block'}),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.addInitScript(()=>window.setInterval=()=>0);await p.emulateMedia({reducedMotion:'reduce'});await p.goto('http://127.0.0.1:18767/__test/start');await p.waitForSelector('#chat-message');
+ await p.evaluate(()=>{data.today='2026-11-18';data.recipes=[{recipe_id:'1',name:'Chicken bowl',calories:500,protein:45,yield:1,ingredients:[],instructions:'Cook.'}];data.plans=[{week:'2026-11-15',meals:[{date:data.today,slot:'dinner',recipe_id:'1',servings:1,status:'planned'}]}];window.serverPlan=structuredClone(data.plans[0]);window.calls=[];window.action=async(name,args)=>{calls.push({name,args});if(name==='plan_slot'){const m=serverPlan.meals[0];if(JSON.stringify(m)!==JSON.stringify(args.expected_slot))throw Error('Stale plan');m.status=args.status;return structuredClone(serverPlan)}if(name==='meal'){serverPlan.meals[0].status='cooked';return {event_id:args.event_id}};if(name==='movements')return [];return {}};window.refresh=async()=>{data.plans=[structuredClone(serverPlan)];render()};view='today';render()});
+ const row=p.locator('.today-meals .swipe-row'),meal=row.locator('.meal-title-button');
+ assert.equal(await p.locator('.today-meals h2').count(),0);assert.equal(await row.locator('.swipe-trailing').getAttribute('inert'),'');
+ await meal.click();assert.ok(await p.locator('#modal').evaluate(e=>e.open));await p.locator('#modal [data-action=close]').click();
+ const drag=async(el,dx,dy=0)=>{const r=await el.boundingBox();await p.mouse.move(r.x+r.width*.65,r.y+r.height*.4);await p.mouse.down();await p.mouse.move(r.x+r.width*.65+dx,r.y+r.height*.4+dy,{steps:8});await p.mouse.up()};
+ // The surface follows the finger past the old 82px stop; cancelling never records.
+ const bounds=await row.boundingBox();await p.mouse.move(bounds.x+90,bounds.y+30);await p.mouse.down();await p.mouse.move(bounds.x+200,bounds.y+30,{steps:8});
+ await p.waitForFunction(()=>new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.today-meals .swipe-surface')).transform).m41>100);
+ assert.equal(await row.locator('.swipe-surface').evaluate(el=>getComputedStyle(el).clipPath),'none');
+ await p.evaluate(()=>finishRowSwipe({pointerId:rowSwipe.pointer,type:'pointercancel'}));await p.mouse.up();assert.equal(await p.evaluate(()=>calls.length),0);
+ await drag(row,0,-45);assert.ok(!(await row.getAttribute('class')).includes('is-open'));assert.equal(await p.evaluate(()=>calls.length),0);
+ await drag(row,-65);assert.ok((await row.getAttribute('class')).includes('is-open'));assert.ok(!(await p.locator('#modal').evaluate(e=>e.open)));await p.screenshot({path:`/tmp/sunday-meal-swipe-${engine.name()}.png`});
+ await row.locator('[data-action=planned-remove]').click();assert.equal(await p.locator('.today-meals').count(),0);assert.equal(await p.evaluate(()=>calls[0].args.status),'skipped');
+ await p.locator('[data-action=undo-plan-remove]').click();assert.equal(await p.locator('.today-meals .swipe-row').count(),1);assert.equal(await p.evaluate(()=>data.plans[0].meals[0].status),'planned');
+ await drag(row,65);assert.equal(await row.getAttribute('data-swipe-direction'),'right');assert.equal(await row.locator('.swipe-trailing').getAttribute('inert'),'');assert.equal(await row.locator('.swipe-leading').getAttribute('inert'),null);await p.keyboard.press('Escape');await drag(row,170);assert.equal(await p.locator('.today-meals').count(),0);assert.equal(await p.evaluate(()=>calls.filter(c=>c.name==='meal').length),1);
+ await p.evaluate(()=>{data.plans[0].meals[0].status=serverPlan.meals[0].status='planned';render()});await drag(row,-170);assert.equal(await p.evaluate(()=>data.plans[0].meals[0].status),'skipped');assert.equal(await p.evaluate(()=>calls.filter(c=>c.name==='meal').length),1);
+ // Animated commit restores the visible meal if saving fails.
+ await p.emulateMedia({reducedMotion:'no-preference'});await p.evaluate(()=>{data.plans[0].meals[0].status=serverPlan.meals[0].status='planned';render();window.saveAction=action;window.action=async()=>{throw Error('Could not save')}});
+ await drag(row,170);await p.waitForFunction(()=>!busy&&!document.querySelector('.today-meals .swipe-row')?.classList.contains('is-committing'));
+ assert.equal(await row.count(),1);assert.equal(await p.evaluate(()=>data.plans[0].meals[0].status),'planned');
+ await p.evaluate(()=>{window.action=saveAction});await drag(row,170);await p.waitForSelector('.today-meals',{state:'detached'});
+ await p.emulateMedia({reducedMotion:'reduce'});
+ await p.evaluate(()=>{view='training';trainingTab='train';render();routineDraft={name:'Push',sets:[{exercise:'Bench',exercise_group:'bench',weight:100,reps:8,weight_unit:'lb'},{exercise:'Bench',exercise_group:'bench',weight:95,reps:7,weight_unit:'lb'}]};openTemplateEditor()});
+ const set=p.locator('.template-exercise .swipe-row').first();await drag(set.locator('.template-rest > span').last(),-95);assert.ok((await set.getAttribute('class')).includes('is-open'));await p.screenshot({path:`/tmp/sunday-set-swipe-${engine.name()}.png`});await set.locator('[data-template=remove-set]').click();assert.equal(await p.locator('.template-set').count(),1);assert.equal(await p.evaluate(()=>routineDraft.sets[0].weight),95);assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem(templateDraftKey())).sets.length),1);
+ assert.deepEqual(errors,[]);await b.close();console.log(engine.name()+': horizontal reveal, vertical scroll, tap details, remove/undo, eaten and set deletion passed');
+}})().catch(e=>{console.error(e);process.exit(1)});

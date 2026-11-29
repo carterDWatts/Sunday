@@ -1,0 +1,41 @@
+const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict');
+(async()=>{for(const engine of [chromium,webkit]){const b=await engine.launch();const p=await b.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true,serviceWorkers:'block'});const errors=[];p.on('pageerror',e=>errors.push(e.message));await p.addInitScript(()=>{window.setInterval=()=>0});await p.goto('http://127.0.0.1:18768/__test/start');await p.locator('#chat-message').waitFor();
+const field=p.locator('#chat-message'),draft='Keep this draft\nwith my edits.';
+// Typing remains available while the assistant is connecting or unavailable.
+await p.evaluate(()=>{chatState.enabled=false;render()});
+assert.equal(await field.isDisabled(),false);
+await p.locator('.chat-compose').tap({position:{x:100,y:3}});
+assert.equal(await field.evaluate(el=>document.activeElement===el),true);
+await field.fill(draft);
+assert.equal(await p.locator('.send-button').isDisabled(),true);
+await field.evaluate(el=>el.form.requestSubmit());assert.equal(await field.inputValue(),draft);assert.equal(await p.evaluate(()=>localStorage.getItem(chatOutboxKey())),null);
+await p.evaluate(()=>{chatState.enabled=true;render()});
+await field.tap();await field.fill(draft);await field.evaluate(el=>{window.originalComposer=el;el.setSelectionRange(4,9)});
+await p.evaluate(()=>{chatState.turns.push({id:'pending',seq:99,user:'Prior message',status:'pending'});render()});
+assert.equal(await field.isDisabled(),false);assert.equal(await p.evaluate(()=>document.activeElement===window.originalComposer&&document.querySelector('#chat-message')===window.originalComposer),true);assert.equal(await field.evaluate(e=>e.selectionStart),4);assert.equal(await field.inputValue(),draft);
+// Reply updates must not collapse or scroll a long draft while its cursor is moved.
+await field.fill(Array.from({length:30},(_,i)=>`Line ${i}: keep this editable`).join('\n'));
+await field.evaluate(el=>{el.setSelectionRange(100,110);el.scrollTop=80;window.editScroll=el.scrollTop;window.editMutations=[];window.editObserver=new MutationObserver(items=>editMutations.push(...items));editObserver.observe(el,{attributes:true,attributeFilter:['style']})});
+await p.evaluate(()=>{for(let i=0;i<3;i++)render()});
+assert.equal(await field.evaluate(el=>el.scrollTop),await p.evaluate(()=>editScroll));
+assert.equal(await field.evaluate(el=>el.selectionStart),100);
+assert.equal(await p.evaluate(()=>editMutations.length),0);
+await p.evaluate(()=>editObserver.disconnect());
+// A selection gesture released over the thread is not a conversation tap.
+await field.dispatchEvent('pointerdown',{pointerId:1,clientX:80,clientY:700,bubbles:true});
+await p.locator('.chat-thread').dispatchEvent('click',{bubbles:true});
+assert.equal(await field.evaluate(el=>document.activeElement===el),true);
+await p.locator('.chat-thread').dispatchEvent('pointerdown',{pointerId:1,clientX:80,clientY:400,bubbles:true});
+await p.locator('.chat-thread').dispatchEvent('pointermove',{pointerId:1,clientX:80,clientY:430,bubbles:true});
+await p.locator('.chat-thread').dispatchEvent('click',{bubbles:true});
+assert.equal(await field.evaluate(el=>document.activeElement===el),true);
+await field.fill(draft);
+await p.locator('.keyboard-dismiss').tap();assert.equal(await field.evaluate(el=>document.activeElement===el),false);assert.equal(await field.inputValue(),draft);
+await p.getByRole('button',{name:'Today',exact:true}).tap();await p.locator('.today-page').waitFor();await p.getByRole('button',{name:'Chat',exact:true}).tap();await field.waitFor();assert.equal(await field.inputValue(),draft);
+await p.reload();await field.waitFor();assert.equal(await field.inputValue(),draft);
+await field.tap();await p.locator('.chat-thread').tap({position:{x:80,y:400}});await p.waitForFunction(()=>document.activeElement?.id!=='chat-message');assert.equal(await field.evaluate(el=>document.activeElement===el),false);
+await p.evaluate(()=>{chatState.turns=[];render();window.originalFetch=fetch;window.fetch=async(path,options)=>path==='/api/chat/send'?await new Promise(resolve=>window.finishSend=()=>resolve({ok:true,json:async()=>({})})):originalFetch(path,options)});
+await field.fill('First message');await p.locator('.send-button').tap();await p.waitForFunction(()=>!!window.finishSend);await field.tap();await field.fill('Next unsent message');await p.evaluate(()=>finishSend());await p.waitForFunction(()=>!busy);assert.equal(await field.inputValue(),'Next unsent message');assert.equal(await p.evaluate(()=>localStorage.getItem('sunday-chat-draft:'+data.account.id)),'Next unsent message');
+await p.evaluate(async()=>{await syncChat()});assert.equal(await field.inputValue(),'Next unsent message');
+await p.evaluate(()=>{data.account.id='another-account';restoreChatDraft();render()});assert.equal(await field.inputValue(),'');
+assert.deepEqual(errors,[]);await b.close();console.log(engine.name()+': focus survives reply render, pending input enabled, dismissal, navigation/reload drafts, async-send draft retention and account isolation passed')}})().catch(e=>{console.error(e);process.exit(1)});

@@ -1,0 +1,5 @@
+Offline workouts: start, edit, finish and reopen your workouts without reception, then sync when connected. Open Sunday online once to cache your account and exercise library.
+
+Tap a set number for warm-up/drop labels and optional effort. Pair exercises from their options menu for supersets. Program details now show planned and completed working sets by muscle group.
+
+The new workout Live Activity lets you check a set and control rest from the Lock Screen. Includes countdown progress, ten-second adjustments and Skip.

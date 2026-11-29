@@ -1,0 +1,108 @@
+import http.client
+import json
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from grocery import Store, ROOT, Invalid
+from web import Auth, make_server
+
+class WebTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.s=Store(str(Path(self.tmp.name)/'test.sqlite'))
+        self.s.dispatch('catalogue_import',{'request_id':'catalogue','catalogue':json.loads((ROOT/'tests/fixtures/catalogue.json').read_text())})
+        self.server=make_server(self.s,'127.0.0.1',0,'https://sunday.test','x'*40)
+        self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start()
+    def tearDown(self):
+        self.server.shutdown();self.server.server_close();self.tmp.cleanup()
+    def call(self,path,body=None,cookie=None,origin='https://sunday.test'):
+        c=http.client.HTTPConnection('127.0.0.1',self.server.server_port)
+        headers={'Origin':origin,'Content-Type':'application/json'}
+        if cookie:headers['Cookie']=cookie
+        c.request('GET' if body is None else 'POST',path,None if body is None else json.dumps(body),headers)
+        r=c.getresponse();result=(r.status,dict(r.getheaders()),r.read());c.close();return result
+    def test_auth_boundary_and_single_use_setup(self):
+        self.assertEqual(self.call('/api/state')[0],401)
+        self.assertEqual(self.call('/api/voice/speech',{'turn_id':'private'})[0],401)
+        token=self.server.auth.issue('setup')
+        body={'token':token,'password':'my-long-test-password'}
+        self.assertEqual(self.call('/auth/setup',body,origin='https://evil.test')[0],403)
+        status,headers,_=self.call('/auth/setup',body)
+        self.assertEqual(status,200);cookie=headers['Set-Cookie']
+        self.assertIn('Secure',cookie);self.assertIn('HttpOnly',cookie)
+        self.assertEqual(self.call('/auth/setup',body)[0],400)
+        self.assertEqual(self.call('/api/state',cookie=cookie)[0],200)
+        self.assertEqual(self.call('/runtime/health.sqlite',cookie=cookie)[0],404)
+        self.assertEqual(self.call('/api/voice/speech',{'turn_id':'missing'},cookie,origin='https://evil.test')[0],403)
+        self.assertEqual(self.call('/api/voice/speech',{'turn_id':'missing'},cookie)[0],400)
+        self.assertEqual(self.call('/api/action',{'action':'export'},cookie)[0],400)
+        self.assertEqual(self.call('/auth/logout',{},cookie)[0],200)
+        self.assertEqual(self.call('/api/state',cookie=cookie)[0],401)
+    def test_pair_link_and_password_login(self):
+        a=self.server.auth
+        token=a.issue('pair');session=a.login({'token':token},'pair');self.assertTrue(a.valid(session))
+        with self.assertRaises(Invalid):a.login({'token':token},'pair')
+        token=a.issue('setup');a.login({'token':token,'password':'test long password'},'setup')
+        self.assertTrue(a.valid(a.login({'password':'test long password'},'login')))
+        with self.assertRaises(Invalid):a.login({'password':'wrong'},'login')
+    def test_plan_approval_and_revision(self):
+        def write(act,**args):return self.s.dispatch(act,{'request_id':str(args)+act,**args})
+        r=write('run_save',run_id='test',meals=[{'recipe_id':'1','servings':2}])
+        r=write('run_approve',run_id='test',expected_revision=r['revision'])
+        self.assertEqual(r['status'],'planning');self.assertTrue(r['plan_approved'])
+        with self.assertRaises(Invalid):write('run_save',run_id='test',expected_revision=1,step=1)
+        r=write('run_save',run_id='test',expected_revision=r['revision'],meals=[{'recipe_id':'7','servings':1}])
+        self.assertNotIn('plan_approved',r)
+    def test_static_assets(self):
+        for path in ['/','/app.js','/style.css','/sw.js','/manifest.webmanifest','/apple-touch-icon.png']:
+            self.assertEqual(self.call(path)[0],200,path)
+
+    def test_accounts_are_isolated_even_when_ids_collide(self):
+        a=self.server.auth
+        owner=a.login({'token':a.issue('pair')},'pair')
+        new=a.login({'username':'second-user','password':'another-long-password'},'signup')
+        cookie='__Host-sunday='+new
+        status,_,raw=self.call('/api/state',cookie=cookie)
+        self.assertEqual(status,200);state=json.loads(raw)
+        for name in ('recipes','inventory','daily','nutrition','workouts','scans','runs','events'):
+            self.assertEqual(state[name],[],name)
+        other=a.user_store(new)
+        other.dispatch('daily_update',{'request_id':'same','date':'2026-11-14','calories':42})
+        self.s.dispatch('daily_update',{'request_id':'same','date':'2026-11-14','calories':950})
+        self.assertEqual(other.dispatch('daily',{'date':'2026-11-14'})['calories'],42)
+        self.assertEqual(self.s.dispatch('daily',{'date':'2026-11-14'})['calories'],950)
+        self.assertEqual(other.dispatch('status',{})['books'],{})
+        key=a.issue_agent_key(new)
+        self.assertEqual(a.agent_store(key).path,other.path)
+        self.assertNotEqual(a.agent_store(key).path,a.user_store(owner).path)
+        a.issue_agent_key(new);self.assertIsNone(a.agent_store(key))
+        self.assertEqual(self.call('/api/action',{'action':'daily','args':{'date':'2026-11-14','user_id':'owner'}},cookie)[0],200)
+        _,_,raw=self.call('/api/action',{'action':'daily','args':{'date':'2026-11-14','user_id':'owner'}},cookie)
+        self.assertEqual(json.loads(raw)['result']['calories'],42)
+
+    def test_new_account_can_create_own_recipe(self):
+        a=self.server.auth
+        token=a.login({'username':'cook','password':'test long password'},'signup')
+        s=a.user_store(token)
+        recipe=s.dispatch('recipe_save',{'request_id':'recipe1','recipe_id':'1','name':'Eggs','calories':140,'protein':12,'ingredients':[{'name':'Egg','quantity':2,'unit':'each','state':'raw'}]})
+        self.assertEqual(recipe['name'],'Eggs')
+        self.assertNotEqual(self.s.dispatch('recipes',{'recipe_id':'1'})['name'],'Eggs')
+        s.dispatch('meal',{'request_id':'meal1','event_id':'1','recipe_id':'1'})
+        self.assertEqual(s.dispatch('daily',{})[-1]['calories'],140)
+        self.assertEqual(len(self.s.dispatch('nutrition',{})),0)
+
+    def test_private_photo_upload_and_retrieval(self):
+        import base64
+        a=self.server.auth
+        owner='__Host-sunday='+a.login({'token':a.issue('pair')},'pair')
+        other='__Host-sunday='+a.login({'username':'photo-user','password':'another-long-password'},'signup')
+        raw=b'\x89PNG\r\n\x1a\nexample'
+        value={'mime':'image/png','data':base64.b64encode(raw).decode()}
+        self.assertEqual(self.call('/api/chat/upload',value)[0],401)
+        self.assertEqual(self.call('/api/chat/upload',value,owner,origin='https://evil.test')[0],403)
+        status,_,body=self.call('/api/chat/upload',value,owner);self.assertEqual(status,200)
+        url='/api/chat/attachment?id='+json.loads(body)['id']
+        self.assertEqual(self.call(url,cookie=owner)[2],raw)
+        self.assertEqual(self.call(url,cookie=other)[0],404)
+        self.assertEqual(self.call(url)[0],401)

@@ -1,0 +1,22 @@
+const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict');
+(async()=>{for(const engine of [chromium,webkit]){
+ const b=await engine.launch(),p=await b.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true,serviceWorkers:'block'});const errors=[];p.on('pageerror',e=>errors.push(e.message));
+ await p.goto('http://127.0.0.1:18766/?library=1');await p.getByRole('button',{name:'Train',exact:true}).click();
+ const tile=id=>p.locator(`[data-routine-tile="${id}"]`);
+ // Touch scrolling must cancel the pending hold and never open a preview.
+ const start=await tile('push').boundingBox();await p.evaluate(({x,y})=>{const target=document.elementFromPoint(x,y);for(const [type,offset] of [['touchstart',0],['touchmove',-50],['touchend',0]]){const e=new Event(type,{bubbles:true,cancelable:true});Object.defineProperty(e,'touches',{value:type==='touchend'?[]:[{identifier:1,target,clientX:x,clientY:y+offset}]});target.dispatchEvent(e)}},{x:start.x+30,y:start.y+50});
+ assert.equal(await p.evaluate(()=>libraryDrag),null);assert.equal(await p.locator('.library-drag-ghost').count(),0);
+ const drag=async(id,target,after=false)=>{await tile(id).scrollIntoViewIfNeeded();const from=await tile(id).boundingBox();let to=await target.boundingBox();await p.mouse.move(from.x+35,from.y+55);await p.mouse.down();await p.waitForSelector('.library-drag-ghost');const main=await p.locator('.main').boundingBox();if(to.y+40>main.y+main.height-65){await p.mouse.move(to.x+20,main.y+main.height-15,{steps:12});await p.waitForFunction(el=>el.getBoundingClientRect().top+40<=document.querySelector('.main').getBoundingClientRect().bottom-65,await target.elementHandle());to=await target.boundingBox()}await p.mouse.move(to.x+(after?to.width-15:15),to.y+40,{steps:12});await p.mouse.up();await p.waitForFunction(()=>!libraryBusy);};
+ await drag('pull',tile('push'));assert.deepEqual(await p.evaluate(()=>workoutLibrary().folders[0].routine_ids),['pull','push']);assert.equal(await p.locator('#modal').evaluate(e=>e.open),false);
+ await drag('pull',tile('push'),true);assert.deepEqual(await p.evaluate(()=>workoutLibrary().folders[0].routine_ids),['push','pull']);
+ await drag('pull',p.locator('[data-folder=travel]'));assert.deepEqual(await p.evaluate(()=>workoutLibrary().folders[2].routine_ids),['pull']);
+ // New physical taps should not be swallowed by the completed drag.
+ await p.waitForTimeout(710);await p.locator('[data-library=options][data-id=push]').tap();await p.locator('#action-sheet').waitFor();
+ assert.equal(await p.locator('#action-sheet-title').evaluate(e=>getComputedStyle(e).outlineStyle),'none');assert.equal(await p.getByRole('button',{name:'Delete template',exact:true}).count(),1);
+ for(const theme of ['sunday','evil-winter']){await p.evaluate(t=>applyTheme(t),theme);await p.screenshot({path:`/tmp/library-actions-${theme}-${engine.name()}.png`});assert.ok(await p.locator('#action-sheet').evaluate(e=>e.scrollWidth<=e.clientWidth));}
+ await p.getByRole('button',{name:'Delete template',exact:true}).click();await p.getByRole('button',{name:'Cancel',exact:true}).click();assert.equal(await tile('push').count(),1);
+ await p.locator('[data-library=options][data-id=push]').tap();await p.getByRole('button',{name:'Delete template',exact:true}).click();await p.getByRole('button',{name:'Delete template',exact:true}).click();await tile('push').waitFor({state:'detached'});assert.equal(await p.evaluate(()=>nativeState.training.routines.some(r=>r.id==='push')),false);
+ await p.locator('[data-library=options][data-id=legs]').tap();await p.keyboard.press(engine.name()==='webkit'?'Alt+Tab':'Tab');assert.notEqual(await p.evaluate(()=>getComputedStyle(document.activeElement).outlineStyle),'none','Keyboard focus stays visible');await p.keyboard.press('Escape');
+ await tile('legs').locator('.workout-template-main').click();await p.getByRole('button',{name:'Start workout',exact:true}).click();await p.locator('.live-workout summary').click();assert.ok(await p.locator('#action-sheet').isVisible());assert.ok(await p.getByRole('button',{name:'Remove exercise',exact:true}).isVisible());await p.getByRole('button',{name:'Cancel',exact:true}).click();assert.ok(await p.locator('.live-workout').isVisible());
+ assert.deepEqual(errors,[]);await b.close();console.log(engine.name()+': holds, before/after reorder, cross-folder move, menu themes, delete/cancel, focus and nested exercise menu passed');
+}})().catch(e=>{console.error(e);process.exit(1)});

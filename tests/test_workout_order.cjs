@@ -1,0 +1,10 @@
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+const ctx=vm.createContext({document:{addEventListener(){}},window:{addEventListener(){}}});vm.runInContext(fs.readFileSync('web/workout-order.js','utf8'),ctx);
+const rows=[{exercise:'Bench',exercise_group:'a',client_set_id:'1',weight:100,reps:8,completed:true,rest_seconds:90,set_type:'warmup'},{exercise:'Bench',exercise_group:'a',client_set_id:'2',weight:110,reps:6,completed:false,superset_id:'pair',rpe:9},{exercise:'Row',exercise_group:'b',client_set_id:'3',weight:80,reps:12,completed:true,superset_id:'pair'},{exercise:'Bench',exercise_group:'c',client_set_id:'4',weight:50,reps:15}];
+const original=JSON.stringify(rows),ids=r=>Array.from(r,x=>x.client_set_id);
+let result=ctx.reorderWorkoutRows(rows,'set',0,1);assert.deepEqual(ids(result),['2','1','3','4']);assert.equal(result[1],rows[0]);assert.equal(result[1].completed,true);assert.equal(JSON.stringify(rows),original);
+result=ctx.reorderWorkoutRows(rows,'exercise','a',2);assert.deepEqual(ids(result),['3','4','1','2']);assert.equal(result[2].rest_seconds,90);assert.equal(result[3].superset_id,'pair');assert.equal(result[3].rpe,9);
+assert.deepEqual(ids(ctx.reorderWorkoutRows(rows,'set',0,3)),ids(rows));assert.deepEqual(ids(ctx.reorderWorkoutRows(rows,'exercise','absent',0)),ids(rows));assert.deepEqual(ids(ctx.reorderWorkoutRows(rows,'set',3,0)),ids(rows));
+for(let from=0;from<2;from++)for(let to=0;to<2;to++){const moved=ctx.reorderWorkoutRows(rows,'set',from,to);assert.equal(moved[to],rows[from]);assert.equal(moved.length,rows.length);assert.equal(new Set(moved).size,rows.length)}
+for(const from of ['a','b','c'])for(let to=0;to<3;to++){const moved=ctx.reorderWorkoutRows(rows,'exercise',from,to);const groups=[...new Set(Array.from(moved,x=>x.exercise_group))];assert.equal(groups[to],from);assert.equal(new Set(moved).size,4)}
+console.log('Set/exercise ordering permutations preserve identity, metadata, completed values and distinct repeated movements.');

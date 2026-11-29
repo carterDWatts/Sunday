@@ -1,0 +1,41 @@
+__pycache__/
+*.sqlite*
+.env
+.venv/
+runtime/
+imports/
+
+# Private data and operational history
+/data/catalogue.json
+/docs/migration-report.json
+/ios/TESTFLIGHT.md
+/tests/test_import.py
+/ios/SundayTests/Fixtures/*.wav
+/web/*.shortcut
+
+# Local configuration, credentials, and signing material
+.env.*
+!.env.example
+*.local.json
+*.local.xcconfig
+*.pem
+*.key
+*.p8
+*.p12
+*.mobileprovision
+/ios/ExportOptions.plist
+
+# Generated projects, dependencies, caches, and build output
+/ios/*.xcodeproj/
+node_modules/
+build/
+dist/
+DerivedData/
+*.xcarchive/
+*.xcresult/
+*.ipa
+*.pyc
+.pytest_cache/
+.DS_Store
+playwright-report/
+test-results/
