@@ -100,6 +100,5 @@ def make_plan(args, old=None):
         value=number(goal.get('target'),'Milestone',0);require(0<value<= (14400 if metric=='continuous_seconds' else 50000),'Invalid milestone')
         title=goal.get('title');require(isinstance(title,str) and 0<len(title.strip())<=100,'Name the milestone')
         clean.append({'metric':metric,'target':value,'title':title.strip()})
-    separate=args.get('separate_legs',old.get('separate_legs',False));require(type(separate) is bool,'Choose leg-day spacing')
     return {'kind':kind,'name':name.strip(),'weekdays':days,'workouts':copy.deepcopy(workouts),
-            'goals':clean,'separate_legs':separate,'baseline_m':args.get('baseline_m',old.get('baseline_m'))}
+            'goals':clean,'baseline_m':args.get('baseline_m',old.get('baseline_m'))}

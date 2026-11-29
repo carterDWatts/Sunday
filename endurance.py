@@ -40,26 +40,6 @@ def next_day(start,weekdays,blocked=()):
     require(False,'No available run day; change your selected days or leg-day spacing')
 
 
-def leg_days(s,db,start,end):
-    """Only explicit muscle classifications; do not infer recovery from load alone."""
-    from movements import listing
-    from programs import expected
-    catalogue={m['name'].casefold():m for m in listing(s,db,{})}
-    def lower(sets):
-        return any(any(part in str(catalogue.get(r.get('exercise','').casefold(),{}).get('body_parts',[])).lower()
-                       for part in ('leg','glute','hip')) for r in sets)
-    days=set()
-    for run in s.do_workouts(db,{}):
-        if start<=run['day']<=end and lower(s.do_workouts(db,{'session_id':run['id']})['sets']):days.add(run['day'])
-    # Weekly/cyclic strength schedules can be projected; flexible sequences cannot.
-    for i in range(min(90,(date.fromisoformat(end)-date.fromisoformat(start)).days+1)):
-        day=plus(start,i);item=expected(s,db,day)
-        if item and item.get('mode') in ('weekly','cycle') and item.get('routine_id'):
-            routine=s.get(db,'routine',item['routine_id'])
-            if routine and lower(routine['sets']):days.add(day)
-    return days
-
-
 def progress(e,rows):
     cursor=e['start_index'];reasons=[];hard=[]
     for row in rows:
@@ -98,12 +78,6 @@ def schedule(e,rows,today,blocked=()):
              'prescription':prescription(e['plan']['workouts'][index]),'projected':index>cursor}
         out.append(row);start=plus(day,2)
     return out,cursor,reasons
-
-
-def blocked_days(s,db,e,today):
-    if not e['plan'].get('separate_legs'):return set()
-    legs=leg_days(s,db,plus(today,-1),plus(today,90))
-    return legs|{plus(day,1) for day in legs}
 
 
 def plan_save(s,db,a):
@@ -150,7 +124,7 @@ def activate(s,db,a):
     index=a.get('start_index',0);require(type(index) is int and 0<=index<len(plan['workouts']),'Choose a starting session')
     e={'id':str(uuid.uuid4()),'plan_id':plan['id'],'plan':copy.deepcopy(plan),'original_plan':copy.deepcopy(plan),
        'start_date':start,'start_index':index,'paused':False,'revision':1,'moves':{},'ignored':[]}
-    e['original_schedule']=schedule(e,[],start,blocked_days(s,db,e,start))[0]
+    e['original_schedule']=schedule(e,[],start)[0]
     s.put(db,'endurance_enrollment',e['id'],e)
     current.update(enrollment_id=e['id'],revision=current['revision']+1);s.put(db,'endurance_state','current',current)
     reconcile(s,db)
@@ -178,7 +152,7 @@ def reconcile(s,db):
         latest=max([r['date'] for r in rows if not r.get('excluded')],default=None)
         earliest=next_day(max(e['start_date'],plus(latest,2) if latest else e['start_date']),e['plan']['weekdays'])
         if not earliest<=run['date']<=plus(earliest,7):continue
-        forecast,_,_=schedule(e,rows,earliest,blocked_days(s,db,e,earliest))
+        forecast,_,_=schedule(e,rows,earliest)
         if not forecast:break
         if run['date']<forecast[0]['date']:continue
         rows.append(add_attempt(s,db,e,run,forecast[0]));break
@@ -209,7 +183,7 @@ def adjust(s,db,a):
     e=enrollment(s,db);require(e,'Choose an active plan');revision(e,a,'Schedule')
     require(a.get('enrollment_id')==e['id'],'Active plan changed; refresh first')
     mode=a.get('mode');today=s.current_day(db);rows=attempts(s,db,e)
-    forecast,cursor,_=schedule(e,rows,today,blocked_days(s,db,e,today))
+    forecast,cursor,_=schedule(e,rows,today)
     if mode in ('pause','resume'):
         e['paused']=mode=='pause';e['pause_reason']='Paused' if e['paused'] else None
     elif mode=='move':
@@ -217,7 +191,6 @@ def adjust(s,db,a):
         day=checked_date(a.get('date'));require(today<=day<=plus(today,365),'Choose today or a future date')
         previous=[r['date'] for r in rows if not r.get('excluded')]+[r['date'] for r in forecast if r['workout_index']<index]
         require(not previous or day>=plus(max(previous),2),'Leave a rest day after the preceding run')
-        require(day not in blocked_days(s,db,e,today),'This date overlaps a leg day or its recovery day')
         e['moves']={k:v for k,v in e.get('moves',{}).items() if int(k)<index};e['moves'][str(index)]=day
     elif mode=='skip':
         require(forecast,'No upcoming run')
@@ -287,13 +260,12 @@ def overview(s,db,a=None):
     result={'plans':s.all(db,'endurance_plan'),'state':state(s,db),'active':None,
             'activities':sorted(runs.values(),key=lambda r:(r['date'],r['id']),reverse=True)[:100],'analytics':analytics(runs,today)}
     if not e:return result
-    rows=attempts(s,db,e);blocked=blocked_days(s,db,e,today);forecast,cursor,reasons=schedule(e,rows,today,blocked)
+    rows=attempts(s,db,e);forecast,cursor,reasons=schedule(e,rows,today)
     active={k:v for k,v in e.items() if k not in ('original_plan','ignored')}
     active.update(schedule=forecast,cursor=cursor,adjustments=reasons[-12:],complete=cursor>=len(e['plan']['workouts']),
                   attempts=[{**r,'activity':runs.get(r.get('activity_id'))} for r in rows if not r.get('excluded')],
-                  milestones=milestones(e,rows,runs,forecast),blocked_dates=sorted(blocked))
+                  milestones=milestones(e,rows,runs,forecast))
     result['active']=active
     latest=s.do_daily(db,{'date':today}) or {}
-    result['recovery']={'energy':latest.get('energy'),'sleep_hours':latest.get('sleep_hours'),
-                        'leg_days':sorted(leg_days(s,db,plus(today,-1),today))}
+    result['recovery']={'energy':latest.get('energy'),'sleep_hours':latest.get('sleep_hours')}
     return result

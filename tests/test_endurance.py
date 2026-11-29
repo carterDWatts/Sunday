@@ -133,11 +133,12 @@ class EnduranceTests(unittest.TestCase):
     def test_future_actuals_and_nonfinite_values_rejected(self):
         for args in ({'date':plus(self.today,1),'distance_m':2000,'moving_seconds':1200},{'distance_m':float('nan'),'moving_seconds':1200}):
             with self.assertRaises((Invalid,ValueError)):self.call('endurance_run_save',**args)
-    def test_leg_day_spacing_uses_actual_classified_exercises(self):
+    def test_lifting_does_not_change_running_schedule(self):
         self.call('workout_save',session_id='legs',expected_revision=0,date=self.today,activity='Legs',sets=[{'exercise':'Squat (Barbell)','weight':100,'weight_unit':'lb','reps':8}])
-        self.start(separate_legs=True)
-        self.assertIn(self.today,self.active()['blocked_dates'])
-        self.assertEqual(self.active()['schedule'][0]['date'],'2026-11-04')
+        self.start()
+        self.assertEqual(self.active()['schedule'][0]['date'],self.today)
+        with patch.object(self.s,'do_training',side_effect=AssertionError('No lifting dependency')),patch.object(self.s,'do_workouts',side_effect=AssertionError('No lifting dependency')):
+            self.assertEqual(self.active()['schedule'][0]['date'],self.today)
     def test_no_nutrition_or_dxa_side_effects(self):
         self.call('health_log',date=self.today,weight_lb=150)
         before=self.s.dispatch('daily');settings=self.s.dispatch('status')['settings']

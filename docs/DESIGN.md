@@ -1,6 +1,6 @@
 # Sunday interface
 
-Keep the established interface: Avenir Next with system sans fallbacks, fine typography, compact controls, and four low-profile icon tabs for chat, Today, training, and stats. No emojis. Sunny and the moon retain their existing artwork and animation.
+Keep the established interface: Avenir Next with system sans fallbacks, fine typography, compact controls, and five low-profile icon tabs for chat, Today, lifting, Cardio, and stats. No emojis. Sunny and the moon retain their existing artwork and animation.
 
 ## Interface copy — explicit user requirement, November 20
 
@@ -87,3 +87,7 @@ Sending a message clears only that submitted draft. Keep the composer and file p
 Editing stops unfinished work before loading that message into the composer. Preserve an existing draft and restore it after sending or cancelling the edit. Edits to a completed message are explicit corrections with the original saved result in context. Stopping never claims to undo an already committed record. Notification permission is requested from sending or the Account notification control, never as a launch popup. Reply notifications contain no health details.
 
 Chat photos open in a compact image overlay over the unchanged conversation, with soft corners and an always-visible circular X. Use the shared dialog backdrop/Escape dismissal and preserve the reading position and unsent draft. Photo taps must never navigate the WebView to the attachment URL.
+
+## Cardio
+
+Running has its own main navigation icon, plans, schedule, history and progression. Keep it out of Train and out of lifting program calculations. Today may show both activities as separate entries. A running plan never changes lifting completion, volume, rest timers or schedule. Reuse shared theme tokens, compact overlays and input behavior.
