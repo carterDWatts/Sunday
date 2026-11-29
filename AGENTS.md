@@ -8,3 +8,7 @@
 - An upload, archive, successful test, and deployed release are distinct states. Report any mismatch or blocked release explicitly. Never call synchronization complete while either release is unverified.
 - Keep credentials, account records, imports, recordings, signing settings and private deployment metadata outside Git. Preserve them during releases and keep a rollback copy before changing production.
 - Preserve the established web UI and character design. Read `docs/DESIGN.md` before interface changes. The inactive native redesign stays excluded.
+
+# Health data access
+
+- Fix missing agent context by retrieving existing records. Keep daily measurements and DXA scans as independent source records; never create implicit scan/day pairings, calibrations or combined measurements. Do not invent relationships to compensate for inaccessible history.

@@ -40,7 +40,7 @@ class HealthContextTests(unittest.TestCase):
             chat.send('context','Use my morning weight from the scan day.')
         messages=model.call_args.args[0]
         context=json.loads(messages[1]['content'].split(': ',1)[1])
-        self.assertIn('Never automatically join',messages[0]['content'])
+        self.assertIn('separate source records',messages[0]['content'])
 
 
 if __name__=='__main__':unittest.main()
