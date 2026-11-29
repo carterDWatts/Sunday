@@ -1,0 +1,1 @@
+Cardio has its own shoe tab, separate from lifting. Build running plans, choose run days, review imported Strava runs and adjust progression. Scheduled runs appear below workouts on Today. Plans keep their original schedule alongside current projections, and offline saves sync when you reconnect.
