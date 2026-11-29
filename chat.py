@@ -150,7 +150,7 @@ class Chat:
             context['body_scans']=self.store.dispatch('scans',{})
             from chat_health_context import health_context, HEALTH_HISTORY_PROMPT
             recent_messages='\n'.join(t.get('user','') for t in sorted(turns,key=lambda t:t['seq'])[-8:])+'\n'+message
-            context.update(health_context(self.store,context['today'],context['body_scans'],recent_messages))
+            context.update(health_context(self.store,context['today'],recent_messages))
             context['yesterday']=(date.fromisoformat(status['today'])-timedelta(days=1)).isoformat()
             context['recent_food']=[x for x in self.store.dispatch('nutrition',{}) if (date.fromisoformat(status['today'])-timedelta(days=7)).isoformat()<=x['day']<=status['today']]
             with self.store.connection() as db:
