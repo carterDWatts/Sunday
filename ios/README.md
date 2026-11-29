@@ -11,7 +11,7 @@ xcodegen generate --spec ios/project.yml
 xcodebuild -project ios/Sunday.xcodeproj -scheme Sunday -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
-The Xcode project is generated and ignored. Re-generate it after editing `project.yml`. The public bundle identifier is `com.carterwatts.sunday`; use identifiers registered to your own team for separately signed copies. Source version: 0.3.1 (8). Every TestFlight upload needs a new build number.
+The Xcode project is generated and ignored. Re-generate it after editing `project.yml`. The public bundle identifier is `com.carterwatts.sunday`; use identifiers registered to your own team for separately signed copies. The source version and build are defined in `project.yml`. Every TestFlight upload needs a new build number.
 
 For tests, select an available iPhone simulator and run the Sunday scheme. UI tests use local disposable fixture servers whose URLs appear in their launch setup. Voice recording/character-audio tests skip when optional local WAV fixtures are absent. No microphone recordings are published.
 

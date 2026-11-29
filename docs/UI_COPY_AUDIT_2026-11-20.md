@@ -17,4 +17,4 @@ Preserved user content, recipe instructions, chart units, accessible labels, act
 
 Verification: Chromium/WebKit progression, reset scheduling, branching, set tools, volume, strength comparison and calendar flows. Both themes and 320/393px layouts reviewed. Native iPhone 17 Pro rep-range keyboard/save/reopen test passed (`/tmp/sunday-copy-native.xcresult`). Twelve chat tests passed. Existing assertions were updated for the revised labels and the nested counting-rules disclosure.
 
-Release: web shell v196. This update uses the existing iPhone app; it does not require another native build. Native rest notifications in 0.3.1 (8) remain a separate pending upload.
+Release: web shell v196. This update uses the existing iPhone app; it does not require another native build. Update, November 29: native rest notifications shipped in verified TestFlight 0.3.1 (8) and remain included in 0.4.0 (9).

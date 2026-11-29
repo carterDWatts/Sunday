@@ -1,6 +1,35 @@
 import XCTest
 
 final class ChatFlowUITests: XCTestCase {
+    @MainActor func testPhotoOverlayDismissal() {
+        continueAfterFailure = false
+        for theme in ["sunday", "evil-winter"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18800/__test/start?theme=\(theme)&test=native-photos-\(theme)"
+            app.launch()
+            let input = app.webViews.textViews.firstMatch
+            XCTAssertTrue(input.waitForExistence(timeout: 20))
+            input.tap(); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5)); input.typeText("Keep my draft")
+            app.buttons["Hide keyboard"].tap()
+            let photo = app.buttons["Open attached photo"].firstMatch
+            XCTAssertTrue(photo.waitForExistence(timeout: 5))
+            photo.tap()
+            let close = app.buttons["Close photo"]
+            XCTAssertTrue(close.waitForExistence(timeout: 5))
+            let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "Photo overlay \(theme)"; shot.lifetime = .keepAlways; add(shot)
+            close.tap()
+            XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(input.value as? String, "Keep my draft")
+            XCTAssertTrue(photo.isHittable)
+            photo.tap(); XCTAssertTrue(close.waitForExistence(timeout: 5))
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+            XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(photo.isHittable)
+            XCTAssertEqual(input.value as? String, "Keep my draft")
+            app.terminate()
+        }
+    }
+
     @MainActor func testQueueStopEditAndBackgroundReply() {
         continueAfterFailure = false
         let app = XCUIApplication()

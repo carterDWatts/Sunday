@@ -10,6 +10,10 @@ Updated November 29, 2026. Keep the current Sunday design and four primary tabs.
 - Reply processing independent of the iPhone app; refresh persisted results on return.
 - Optional APNs reply alerts with account-bound registration and conversation links.
 
+## Offline saving still outstanding
+
+- Add durable offline saving for food logs, body measurements and other edits. Workouts and chat drafts/outgoing retries are covered; general offline writes are not.
+
 ## Development follow-up
 
 - Make older browser regression scripts portable; remove dependencies on local `/tmp` fixtures.

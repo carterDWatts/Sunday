@@ -613,7 +613,7 @@ html:has(.shell),body:has(.shell){overflow:hidden;overscroll-behavior:none}
 /* Images stand alone; only a written caption gets a message bubble. */
 .chat-user-message>.chat-photos{justify-content:flex-end;margin:0 0 8px auto;max-width:min(340px,90%);gap:8px}
 .chat-user-message>.chat-photos>div{max-width:100%;min-width:0}
-.chat-user-message>.chat-photos a{display:block;line-height:0;border-radius:12px;overflow:hidden}
+.chat-user-message>.chat-photos :is(a,.chat-photo-open){display:block;line-height:0;border-radius:12px;overflow:hidden}
 .chat-user-message>.chat-photos img{display:block;width:auto;max-width:100%;height:auto;max-height:300px;object-fit:contain;border:0;border-radius:12px}
 .chat-user-message>.chat-photos:has(>div:nth-child(2))>div{max-width:calc(50% - 4px)}
 .chat-user-message>.chat-photos .pdf-attachment{line-height:1.4}
@@ -959,7 +959,7 @@ sunday-opening-character .sunny{width:72px;height:72px;margin:0}
 /* Unsent attachments keep their remove control on the thumbnail. */
 .compose-attachments .chat-photos{gap:16px;padding:6px 4px 0}
 .compose-attachments .chat-photos>div{position:relative;display:block}
-.compose-attachments .chat-photos a{display:block;line-height:0}
+.compose-attachments .chat-photos :is(a,.chat-photo-open){display:block;line-height:0}
 .compose-attachments .chat-photos img{display:block;border:0;border-radius:10px}
 .compose-attachments .attachment-remove{position:absolute;top:-12px;right:-12px;display:grid;place-items:center;width:44px;height:44px;min-height:44px;padding:0;border:0;background:transparent;border-radius:50%;color:var(--ink);touch-action:manipulation}
 .attachment-remove>span{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--paper);box-shadow:0 1px 5px #0003}
@@ -1134,3 +1134,11 @@ h1 small,h2 small,h3 small,h4 small{font-weight:var(--weight-body)}
 
 .chat-assistant:not(:has(.sunny-footer)):not(:has(.chat-markdown:not(:empty))):not(:has(button)){display:none}
 .chat-message-tools + .chat-assistant{padding-top:8px}
+
+/* Photos stay over the conversation, using the shared dialog backdrop/dismissal. */
+.chat-photo-open{display:block;margin:0;padding:0;border:0;background:none;color:inherit;line-height:0;cursor:pointer;touch-action:manipulation}
+dialog.chat-photo-viewer{position:fixed;inset:0;width:fit-content;height:fit-content;min-width:100px;min-height:100px;max-width:calc(100% - 32px);max-height:78dvh;margin:auto;padding:0;border:0;border-radius:var(--radius-surface);background:var(--paper);color:var(--ink);overflow:hidden;box-shadow:var(--sheet-shadow)}
+.chat-photo-full{display:block;width:auto;height:auto;max-width:min(720px,calc(100vw - 32px));max-height:78dvh;object-fit:contain}
+.chat-photo-close{position:absolute;top:4px;right:4px;display:grid;place-items:center;width:44px;height:44px;min-height:44px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--ink);cursor:pointer;touch-action:manipulation}
+.chat-photo-close>span{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--paper);box-shadow:0 1px 8px #0002}
+.chat-photo-close svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}

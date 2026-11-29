@@ -1,0 +1,1 @@
+Chat photos open over the conversation with a circular close control and tap-outside dismissal. Opening and closing a photo preserves your reading position and draft.

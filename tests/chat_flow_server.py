@@ -1,5 +1,8 @@
 """Synthetic chat fixture shared by browser and real WKWebView UI tests."""
 import argparse
+import base64
+import struct
+import zlib
 import json
 from pathlib import Path
 import sys
@@ -43,6 +46,17 @@ def main():
                 else:token=server.auth.login({'token':server.auth.issue('pair')},'pair')
                 account_store=server.auth.user_store(token)
                 account_store.dispatch('settings',{'request_id':str(time.time()),'theme':q.get('theme',['sunday'])[0]})
+                if fixture and fixture.startswith('native-photos'):
+                    import attachments
+                    width,height=600,900
+                    def chunk(kind,data):
+                        return struct.pack('!I',len(data))+kind+data+struct.pack('!I',zlib.crc32(kind+data)&0xffffffff)
+                    pixels=b''.join(b'\0'+bytes((158,200,211))*width for _ in range(height))
+                    raw=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!2I5B',width,height,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(pixels))+chunk(b'IEND',b'')
+                    photo=attachments.upload(account_store,{'mime':'image/png','data':base64.b64encode(raw).decode()})
+                    with account_store.connection() as db:
+                        account_store.put(db,'chat_turn','photo-fixture',{'id':'photo-fixture','seq':1,'user':'Photo test','assistant':'Photo received.','status':'complete','attachment_ids':[photo['id']]});db.commit()
+
                 return self.redirect('/',[self.cookie(token)])
             if parsed.path=='/__test/release':
                 gates.setdefault(q.get('message',[''])[0],threading.Event()).set()
