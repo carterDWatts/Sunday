@@ -63,8 +63,8 @@ without silently applying them. Cached Cardio screens use the shared offline she
 
 The chat agent uses the same validated plan operations, including custom interval
 plans, scheduling, activation, pauses and manual run logs. Its context includes
-plans and user-confirmed reviews; raw third-party recordings are not added to model
-context. Chat does not fabricate completed runs from planned sessions.
+plans, account-owned run summaries and user-confirmed reviews. Credentials and
+route geometry never enter model context. Chat does not fabricate completed runs from planned sessions.
 
 ## Verification
 

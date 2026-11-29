@@ -1,6 +1,6 @@
 # Personal Strava imports
 
-Sunday imports runs directly from Strava on the server. Recording can happen on a phone or any device that uploads to Strava. Apple Health, a Watch, and a separate AI coding tool are not required. This connection imports history; it does not yet create running plans or change progression.
+Sunday imports runs directly from Strava on the server. Recording can happen on a phone or any device that uploads to Strava. Apple Health, a Watch, and a separate AI coding tool are not required. Cardio adds independent running plans, scheduling and reviewed progression; see [Cardio](CARDIO.md).
 
 ## Setup
 
@@ -28,7 +28,7 @@ The configured database and connection path come from the service environment. T
 - A 15-minute reconciliation recovers missed events. Network failures and rate limits retry automatically; refresh-token rotation persists securely. The app can be closed throughout.
 - Account → Strava shows connection status, imported runs and Sync now. Distances retain source precision and display in the account's chosen units. Phone requests never receive credentials.
 - Deleted or newly inaccessible activities are removed after authoritative verification. Revoked access clears Strava imports and requires reauthorization. Unrefreshed cached records are hidden after seven days.
-- Only run summaries are stored: ID, name, dates, distance, times, elevation and available heart-rate summaries. No route geometry is imported. Strava records are separate from lifting and are not added to the agent's context by this connector.
+- Only run summaries are stored: ID, name, dates, distance, times, elevation and available heart-rate summaries. No route geometry is imported. Strava records remain separate from lifting. Cardio supplies account-owned run summaries to the agent, without credentials or routes; an imported activity never implies prescribed intervals were completed.
 
 ## Checks
 

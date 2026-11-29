@@ -20,7 +20,7 @@ class ChatEnduranceTests(unittest.TestCase):
             {'action':'endurance_activate','args':{'plan_id':'$running'}}])
         self.assertTrue(result['saved']);self.assertEqual(result['result']['saved_count'],2)
         self.assertEqual(self.s.dispatch('endurance')['active']['plan']['name'],'Foundation')
-        self.assertNotIn('activities',self.context['endurance'])
+        self.assertEqual(self.context['endurance']['activities'],[])
     def test_agent_edits_upcoming_custom_prescriptions_without_rewriting_baseline(self):
         p=self.s.dispatch('endurance_start',{'request_id':'start','expected_state_revision':0,'plan':{'expected_revision':0}})
         before=self.s.dispatch('endurance')['active']['original_schedule']
@@ -29,6 +29,23 @@ class ChatEnduranceTests(unittest.TestCase):
         self.assertTrue(result['saved']);a=self.s.dispatch('endurance')['active']
         self.assertEqual(a['plan']['workouts'][0]['steps'][1]['seconds'],45)
         self.assertEqual(a['original_schedule'],before)
+    def test_chat_can_access_imported_run_and_pending_review_without_private_credentials(self):
+        import time
+        from datetime import date
+        today=date.today().isoformat();weekday=date.today().weekday()
+        self.s.dispatch('endurance_start',{'request_id':'start','expected_state_revision':0,'plan':{'expected_revision':0,'weekdays':sorted([weekday,(weekday+2)%7,(weekday+4)%7])}})
+        from endurance import reconcile
+        with self.s.connection() as db:
+            self.s.put(db,'endurance_activity','strava:7',{'id':'strava:7','source':'strava','name':'Run','date':today,'distance_m':2500,'moving_seconds':1800,'fetched_at':time.time(),'access_token':'must-never-enter-context','map':'private route'})
+            reconcile(self.s,db);db.commit()
+        row=self.s.dispatch('endurance')['active']['attempts'][0]
+        result=self.send([{'action':'endurance_feedback','args':{'id':row['id'],'completion':'completed','difficulty':3}}])
+        self.assertTrue(result['saved'])
+        self.assertEqual(self.context['endurance']['activities'][0]['distance_m'],2500)
+        self.assertIsNone(self.context['endurance']['active']['attempts'][0]['completion'])
+        self.assertNotIn('access_token',json.dumps(self.context['endurance']))
+        self.assertNotIn('private route',json.dumps(self.context['endurance']))
+        self.assertEqual(self.s.dispatch('endurance')['active']['cursor'],1)
     def test_invalid_plan_rolls_back_group_and_never_logs_actuals(self):
         with self.assertRaises(Invalid):self.send([{'action':'endurance_plan_save','args':{'name':'One'}},{'action':'endurance_plan_save','args':{'weekdays':[0,1]}}])
         self.assertEqual(self.s.dispatch('endurance')['plans'],[])
