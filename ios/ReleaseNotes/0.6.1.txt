@@ -1,0 +1,1 @@
+Run targets are simpler: distance or time and the intended effort appear first on Today, Cardio and the schedule. Run/walk sessions show repeats and walking breaks. Full intervals, warm-up and cooldown are available under Details. App updates preserve the current tab.
