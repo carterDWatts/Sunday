@@ -20,6 +20,10 @@ def main():
                 if parsed.path=='/__test/start':
                     token=server.auth.login({'username':'test'+uuid4().hex[:12],'password':'disposable test password'},'signup');store=server.auth.user_store(token)
                     store.dispatch('settings',{'request_id':'settings','theme':q.get('theme',['sunday'])[0],'unit_system':'metric'})
+                    if 'lifting' in q:
+                        routine=store.dispatch('routine_save',{'request_id':'routine','id':'upper','name':'Upper body','sets':[{'exercise':'Seated Row','weight':40,'weight_unit':'kg','reps':8}]})
+                        program=store.dispatch('program_save',{'request_id':'program','name':'Strength','mode':'flexible','steps':[{'routine_id':routine['id']}]})
+                        store.dispatch('program_activate',{'request_id':'activate-lifting','program_id':program['id'],'program_revision':program['revision'],'expected_revision':0})
                     if 'active' in q:
                         day=date.today().weekday()
                         store.dispatch('endurance_start',{'request_id':'start','expected_state_revision':0,'plan':{'expected_revision':0,'weekdays':sorted([day,(day+2)%7,(day+4)%7])}})

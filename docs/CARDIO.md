@@ -1,9 +1,9 @@
 # Cardio
 
 Cardio is independent of lifting: a separate icon tab, plan library, active plan,
-calendar, run history, reviews and progression. Today shows a separate running
-entry. It never changes lifting programs, completion, volume, rest timers or
-nutrition targets. Running is the first supported activity.
+calendar, run history, reviews and progression. Its shoe icon is shared with the
+Today entry, shown below lifting on days with a scheduled or recorded run. It never
+changes lifting programs, completion, volume, rest timers or nutrition targets. Running is the first supported activity.
 
 ## Phone flow
 

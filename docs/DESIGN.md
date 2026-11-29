@@ -90,4 +90,4 @@ Chat photos open in a compact image overlay over the unchanged conversation, wit
 
 ## Cardio
 
-Running has its own main navigation icon, plans, schedule, history and progression. Keep it out of Train and out of lifting program calculations. Today may show both activities as separate entries. A running plan never changes lifting completion, volume, rest timers or schedule. Reuse shared theme tokens, compact overlays and input behavior.
+Running has its own main navigation icon, plans, schedule, history and progression. Keep it out of Train and out of lifting program calculations. Today shows a run below the lifting entry on days with a scheduled or recorded run. Both use the same light row layout; Cardio uses a shoe outline. Rest days do not add a running row. A running plan never changes lifting completion, volume, rest timers or schedule. Reuse shared theme tokens, compact overlays and input behavior.
