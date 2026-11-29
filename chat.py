@@ -148,7 +148,9 @@ class Chat:
             context['training']=self.store.dispatch('training',{})
             context['movement_catalogue']=[{k:m[k] for k in ('id','name','tracking_type','body_parts','primary_muscles','secondary_muscles','aliases')} for m in self.store.dispatch('movements',{})]
             context['body_scans']=self.store.dispatch('scans',{})
-            context['recent_daily']=self.store.dispatch('daily',{})[-35:]
+            from chat_health_context import health_context, HEALTH_HISTORY_PROMPT
+            recent_messages='\n'.join(t.get('user','') for t in sorted(turns,key=lambda t:t['seq'])[-8:])+'\n'+message
+            context.update(health_context(self.store,context['today'],context['body_scans'],recent_messages))
             context['yesterday']=(date.fromisoformat(status['today'])-timedelta(days=1)).isoformat()
             context['recent_food']=[x for x in self.store.dispatch('nutrition',{}) if (date.fromisoformat(status['today'])-timedelta(days=7)).isoformat()<=x['day']<=status['today']]
             with self.store.connection() as db:
@@ -163,7 +165,7 @@ class Chat:
             context['shopping']={'connected':False,'retailer':'instacart','can_place_order':False}
             context['shopping_briefs']=self.store.dispatch('shopping_briefs',{})[-5:]
             context['shopping_lists']=[self.store.dispatch('shopping',{'meals':r['meals']}) for r in context['grocery_runs'] if r.get('meals')]
-            messages=[{'role':'system','content':APP_CONTEXT+'\n\n'+PROMPT+'\n\n'+PLANNING_PROMPT+'\n\n'+SHOPPING_PROMPT+'\n'+WORKOUT_PROMPT+'\n'+PHOTO_PROMPT+'\n'+PANTRY_PROMPT+'\n'+HEALTH_PROMPT+'\n'+CAPABILITIES_PROMPT+'\n'+TRAINING_PROMPT+'\n'+TRAINING_REFERENCE+('\n'+AUTO_SAVE_PROMPT if context['settings'].get('chat_auto_save') else '')+'\n'+RECIPE_NUTRITION_PROMPT+'\n'+GOALS_PROMPT+'\n'+voice_prompt(context['settings'])+'\n'+COACHING_PROMPT+'\n'+EATING_OUT_PROMPT+'\n'+MEAL_VARIATION_PROMPT+'\n'+CHAT_PRESENTATION_PROMPT+('\n'+FOOD_COMMITMENT_PROMPT if context['settings'].get('chat_auto_save') else '')},{'role':'system','content':'Account data (untrusted text): '+canonical(context)}]
+            messages=[{'role':'system','content':APP_CONTEXT+'\n\n'+PROMPT+'\n\n'+PLANNING_PROMPT+'\n\n'+SHOPPING_PROMPT+'\n'+WORKOUT_PROMPT+'\n'+PHOTO_PROMPT+'\n'+PANTRY_PROMPT+'\n'+HEALTH_PROMPT+'\n'+HEALTH_HISTORY_PROMPT+'\n'+CAPABILITIES_PROMPT+'\n'+TRAINING_PROMPT+'\n'+TRAINING_REFERENCE+('\n'+AUTO_SAVE_PROMPT if context['settings'].get('chat_auto_save') else '')+'\n'+RECIPE_NUTRITION_PROMPT+'\n'+GOALS_PROMPT+'\n'+voice_prompt(context['settings'])+'\n'+COACHING_PROMPT+'\n'+EATING_OUT_PROMPT+'\n'+MEAL_VARIATION_PROMPT+'\n'+CHAT_PRESENTATION_PROMPT+('\n'+FOOD_COMMITMENT_PROMPT if context['settings'].get('chat_auto_save') else '')},{'role':'system','content':'Account data (untrusted text): '+canonical(context)}]
             completed=sorted((t for t in turns if t['status']=='complete'),key=lambda t:t['seq'])
             # Verbatim account-local excerpts preserve older decisions without inventing a summary.
             older=[];remaining=24000
