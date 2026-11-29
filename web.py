@@ -172,6 +172,8 @@ def make_server(store,host,port,origin,admin_token,dev=False):
     chat_jobs=ChatJobs(store,notifier=push)
     google=GoogleLogin(auth,origin,os.getenv('GOOGLE_CLIENT_ID',''),os.getenv('GOOGLE_CLIENT_SECRET',''))
     native=NativeLogin(auth)
+    from strava_sync import StravaSync
+    strava=StravaSync(store,os.getenv('SUNDAY_STRAVA_CONFIG_FILE'))
     cookie_name='sunday-dev' if dev else '__Host-sunday'
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args): pass
@@ -218,6 +220,9 @@ def make_server(store,host,port,origin,admin_token,dev=False):
             self.send_header('Content-Length','0');self.end_headers()
         def do_GET(self):
             path=urlsplit(self.path).path
+            if path==strava.webhook_path():
+                try:return self.send(200,strava.challenge(parse_qs(urlsplit(self.path).query)))
+                except Invalid:return self.send(403,{'error':'Invalid Strava verification'})
             if path=='/auth/options':return self.send(200,{'google':google.enabled,'native_login':native.pending(self.native_token())})
             if path=='/auth/native/start':
                 try:
@@ -250,6 +255,9 @@ def make_server(store,host,port,origin,admin_token,dev=False):
             if path=='/api/chat':
                 if not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
                 return self.send(200,Chat(auth.user_store(self.session()),auth.account(self.session())['id']).history())
+            if path=='/api/strava':
+                if not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
+                return self.send(200,strava.view(auth.account(self.session())['id']))
             if path=='/api/state':
                 if not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
                 user_store=auth.user_store(self.session())
@@ -263,6 +271,7 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                         'settings':user_store.get(db,'meta','settings',{}),
                         'account':auth.account(self.session())}
                 result['today']=datetime.now(ZoneInfo(result['settings'].get('timezone','UTC'))).date().isoformat()
+                result['strava']=strava.view(result['account']['id'])
                 return self.send(200,result)
             if path.startswith(('/api/','/auth/')):return self.send(404,{'error':'Not found'})
             # Only the explicitly bundled static directory is reachable.
@@ -277,6 +286,12 @@ def make_server(store,host,port,origin,admin_token,dev=False):
         def do_POST(self):
             try:
                 path=urlsplit(self.path).path
+                if path==strava.webhook_path():
+                    require(self.headers.get('Content-Type','').split(';')[0]=='application/json','JSON required')
+                    size=int(self.headers.get('Content-Length','0'))
+                    require(0<size<=4096,'Invalid Strava event size')
+                    self.connection.settimeout(2)
+                    return self.send(200,strava.webhook(json.loads(self.rfile.read(size))))
                 if path.startswith('/api/share/'):
                     return self.send(410,{'error':'Shortcut sharing has been retired. Upload attachments directly in Sunday chat.'})
                 admin=bool(admin_token) and hmac.compare_digest(self.headers.get('Authorization',''),'Bearer '+admin_token)
@@ -314,6 +329,10 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                     session=auth.login(body,path.rsplit('/',1)[1])
                     return self.send(200,{'ok':True},cookie=self.cookie(session))
                 if path!='/action' and not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
+                if path=='/api/strava/sync':
+                    account=auth.account(self.session())['id']
+                    require(body.get('account_id')==account,'Account changed. Reopen Sunday before syncing.')
+                    return self.send(202,strava.schedule(account))
                 if path=='/api/share/key':
                     return self.send(200,auth.share_key(self.session(),body.get('revoke') is True))
                 if path=='/api/chat/upload':
@@ -352,6 +371,12 @@ def make_server(store,host,port,origin,admin_token,dev=False):
     server.auth=auth
     server.google=google
     server.native=native
+    server.strava=strava
+    original_close=server.server_close
+    def close():
+        strava.close();original_close()
+    server.server_close=close
+    strava.start()
     return server
 
 
