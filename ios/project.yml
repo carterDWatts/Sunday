@@ -33,6 +33,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSSupportsLiveActivities: true
         SundayOrigin: $(SUNDAY_ORIGIN)
+        SundaySourceRevision: $(SUNDAY_SOURCE_REVISION)
         WKAppBoundDomains: [$(SUNDAY_HOST), localhost, 127.0.0.1]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -56,6 +57,7 @@ targets:
       path: SundayWorkoutWidget/Info.plist
       properties:
         CFBundleDisplayName: Sunday Workout
+        SundaySourceRevision: $(SUNDAY_SOURCE_REVISION)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

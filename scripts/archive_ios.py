@@ -1,0 +1,49 @@
+"""Archive a clean published main with its exact revision embedded in the app."""
+import json
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from release import export_source, verified_revision, verify_source
+
+
+def main():
+    revision = verified_revision(ROOT)
+    private_config = ROOT/'ios/Signing.local.xcconfig'
+    if not private_config.is_file():
+        raise SystemExit('Configure ios/Signing.local.xcconfig before archiving')
+    stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
+    destination = ROOT/'runtime/ios-releases'/(stamp+'-'+revision[:12])
+    manifest = export_source(ROOT, revision, destination/'source')
+    source = destination/'source'
+    shutil.copy2(private_config, source/'ios/Signing.local.xcconfig')
+    subprocess.run(['xcodegen', 'generate', '--spec', str(source/'ios/project.yml')], check=True)
+    verify_source(source, manifest)
+    archive = destination/'Sunday.xcarchive'
+    subprocess.run(['xcodebuild', '-project', str(source/'ios/Sunday.xcodeproj'), '-scheme', 'Sunday',
+                    '-destination', 'generic/platform=iOS', '-archivePath', str(archive),
+                    'SUNDAY_SOURCE_REVISION='+revision, 'archive'], check=True)
+    verify_source(source, manifest)
+    app = archive/'Products/Applications/Sunday.app'
+    info = plistlib.loads((app/'Info.plist').read_bytes())
+    widget = plistlib.loads((app/'PlugIns/SundayWorkoutWidget.appex/Info.plist').read_bytes())
+    for properties in (info, widget):
+        if properties.get('SundaySourceRevision') != revision:
+            raise RuntimeError('Archive revision is missing or incorrect')
+        if any(properties[k] != info[k] for k in ('CFBundleVersion', 'CFBundleShortVersionString')):
+            raise RuntimeError('App and widget versions differ')
+    subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
+    record = {'revision': revision, 'version': info['CFBundleShortVersionString'],
+              'build': info['CFBundleVersion'], 'archive': str(archive), 'uploaded': False}
+    (destination/'release.json').write_text(json.dumps(record, indent=2)+'\n')
+    print(json.dumps(record))
+
+
+if __name__ == '__main__':
+    main()

@@ -44,6 +44,10 @@ The initial public snapshot captures web shell v199 and iOS source 0.3.1 (8). Th
 
 ## Deployment and changes
 
-`deploy.py` requires an explicit `SUNDAY_DEPLOY_ROOT` and `PUBLIC_ORIGIN`, preserves the existing runtime environment and mounts source read-only. Configure and validate a fresh server before using the deployment scripts. `backup.py` makes consistent local SQLite backups; offsite storage and restore checks are separate operational tasks.
+Releases require a clean `main` matching `origin/main`. `deploy.py` exports committed files to an immutable source directory, backs up account databases, retains the prior container, and checks every source file and served web asset. A failed startup or verification restores the previous container. `/health` reports the running commit as `revision`.
+
+Configure `SUNDAY_DEPLOY_ROOT` to the server checkout and keep its `runtime` directory (or symlink) outside Git. `PUBLIC_ORIGIN` comes from the existing runtime environment or an explicit override. `SUNDAY_MOVEMENT_CATALOGUE` can select an existing private catalogue, mounted read-only as data. `SUNDAY_IMAGE` can select an already verified Docker image; otherwise the committed Dockerfile is built. Release manifests and rollback records stay in `runtime/releases/`.
+
+Use `python3 scripts/archive_ios.py` for release archives. It embeds the same commit as `SundaySourceRevision` in both the app and widget. Uploading and confirming Apple processing remain separate steps; an archive is not a distributed release. `backup.py` also makes consistent local SQLite backups; offsite storage and restore checks are separate operational tasks.
 
 Commit reviewed changes and relevant tests before deployment. Record the deployed commit with each release, bump the iOS build number for every upload, and keep database backups separate from source history. Never commit runtime files or private fixtures. Inspect staged changes and run a secret scan before pushing public source.

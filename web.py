@@ -162,6 +162,9 @@ class Auth:
 
 
 def make_server(store,host,port,origin,admin_token,dev=False):
+    revision=os.getenv('SUNDAY_SOURCE_REVISION')
+    if revision and not re.fullmatch(r'[0-9a-f]{40}',revision):
+        raise ValueError('Invalid release revision')
     auth=Auth(store)
     from chat_jobs import ChatJobs
     chat_jobs=ChatJobs(store)
@@ -234,7 +237,7 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                     return self.redirect('/',[self.cookie(token),self.google_cookie('',0)])
                 except Exception:
                     return self.redirect('/#google_error=1',[self.google_cookie('',0)])
-            if path=='/health':return self.send(200,{'ok':True})
+            if path=='/health':return self.send(200,{'ok':True,'revision':revision})
             if path=='/api/chat/attachment':
                 if not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
                 from attachments import get,decode

@@ -19,4 +19,6 @@ For tests, select an available iPhone simulator and run the Sunday scheme. UI te
 
 Set `SUNDAY_ORIGIN` and `SUNDAY_HOST` before archiving, and keep export options and signing credentials local. `Configuration.xcconfig` includes the ignored override file. The app validates login callbacks against the exact configured origin.
 
+For distribution, run `python3 scripts/archive_ios.py` from a clean `main` matching `origin/main`. It exports committed source, builds and verifies the signed archive, and embeds `SundaySourceRevision` in the app and widget. Private signing configuration is copied separately. The archive and release record are written under `runtime/ios-releases/`. Upload that verified archive, confirm processing in App Store Connect, and record the build and commit together. Do not label a build deployed merely because archiving or tests succeeded.
+
 Rest completion plays a bundled chime in the foreground and schedules a local notification outside the app when permission is granted. Timer changes, skip, undo and workout completion/discard update or cancel the notification. Minimizing the workout keeps its timer active.

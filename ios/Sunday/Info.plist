@@ -45,6 +45,8 @@
 	<true/>
 	<key>SundayOrigin</key>
 	<string>$(SUNDAY_ORIGIN)</string>
+	<key>SundaySourceRevision</key>
+	<string>$(SUNDAY_SOURCE_REVISION)</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>
