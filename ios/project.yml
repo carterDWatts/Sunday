@@ -12,8 +12,8 @@ settings:
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "0.6.1"
-    CURRENT_PROJECT_VERSION: "14"
+    MARKETING_VERSION: "0.6.2"
+    CURRENT_PROJECT_VERSION: "15"
 targets:
   Sunday:
     type: application

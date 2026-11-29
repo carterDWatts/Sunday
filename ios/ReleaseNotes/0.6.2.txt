@@ -1,0 +1,1 @@
+Cardio pace ranges now adapt from recent run-only recordings and effort feedback. Distance and pace follow your existing imperial or metric setting. Run history shows observed pace, and upcoming targets update after feedback is saved.
