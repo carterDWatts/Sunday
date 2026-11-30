@@ -8,7 +8,26 @@ from endurance_plans import make_plan, prescription
 from endurance_pace import learn_paces, apply_paces
 from endurance_goals import starting_suggestion, reached, distance_workouts
 
-WRITE_ACTIONS={'endurance_start','endurance_plan_save','endurance_plan_delete','endurance_activate','endurance_adjust','endurance_feedback','endurance_run_save','endurance_run_review'}
+WRITE_ACTIONS={'endurance_beginner','endurance_start','endurance_plan_save','endurance_plan_delete','endurance_activate','endurance_adjust','endurance_feedback','endurance_run_save','endurance_run_review'}
+
+BEGINNER_ID='sunday-beginner-5k'
+
+
+def beginner_available(s,db):
+    # An explicitly stopped/deleted program must never reappear on refresh.
+    return state(s,db)['revision']==0 and not db.execute(
+        "SELECT 1 FROM documents WHERE kind IN ('endurance_plan','endurance_enrollment') LIMIT 1").fetchone()
+
+
+def beginner(s,db,a):
+    """Atomic first-use default. A concurrent chat setup always takes precedence."""
+    if not beginner_available(s,db):return {'created':False}
+    units=s.get(db,'meta','settings',{}).get('unit_system','imperial')
+    plan=start(s,db,{'expected_state_revision':0,'plan':{
+        'id':BEGINNER_ID,'expected_revision':0,'kind':'goal','name':'Beginner 5K',
+        'goal_type':'5k','starting_point':{'mode':'new'},'weekdays':[0,2,4],
+        'distance_units':'metric' if units=='metric' else 'imperial'}})
+    return {'created':True,'plan_id':plan['id']}
 
 
 def plus(day, days):return (date.fromisoformat(day)+timedelta(days=days)).isoformat()
@@ -314,6 +333,7 @@ def overview(s,db,a=None):
     profiles=paces(s,db,today)
     reviews={r['id']:r for r in s.all(db,'endurance_run_review') if r['id'] in runs}
     result={'plans':s.all(db,'endurance_plan'),'state':state(s,db),'active':None,
+            'beginner_available':beginner_available(s,db),
             'activities':sorted(runs.values(),key=lambda r:(r['date'],r['id']),reverse=True)[:100],'analytics':analytics(runs,today),
             'pace_profiles':profiles,'run_reviews':reviews,
             'starting_suggestion':starting_suggestion(runs,reviews,s.all(db,'endurance_attempt'),today)}

@@ -10,6 +10,39 @@ class ChatEnduranceTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.s=Store(Path(self.temp.name)/'health.sqlite');self.c=Chat(self.s,'test')
         self.s.dispatch('settings',{'request_id':'settings','chat_auto_save':True})
     def tearDown(self):self.temp.cleanup()
+    @patch.object(Store,'current_day',lambda *args:'2026-11-02')
+    def test_agent_personalizes_default_and_keeps_prior_runs_and_snapshots(self):
+        from chat_endurance import context, PROMPT
+        self.s.dispatch('endurance_beginner',{'request_id':'beginner'})
+        original=self.s.dispatch('endurance')['active']
+        self.s.dispatch('endurance_run_save',{'request_id':'record','date':original['schedule'][0]['date'],
+            'distance_m':2000,'moving_seconds':1800})
+        attempt=self.s.dispatch('endurance')['active']['attempts'][0]
+        self.s.dispatch('endurance_feedback',{'request_id':'review','id':attempt['id'],
+            'expected_revision':attempt['revision'],'completion':'completed'})
+        history=self.s.dispatch('endurance')['activities']
+        self.assertTrue(context(self.s)['setup']['using_beginner_default'])
+        self.assertIn('RUNNING SETUP HAPPENS IN THIS CONVERSATION',PROMPT)
+        result=self.send([{'action':'endurance_start','args':{'plan':{'kind':'goal','goal_type':'10k',
+            'distance_units':'imperial','starting_point':{'mode':'distance','distance_m':3218.688},'weekdays':[1,3,5]}}}])
+        self.assertTrue(result['saved'])
+        view=self.s.dispatch('endurance')
+        self.assertEqual(view['active']['plan']['name'],'10K')
+        self.assertEqual(view['active']['plan']['weekdays'],[1,3,5])
+        self.assertEqual(len(view['plans']),2)
+        self.assertEqual(view['activities'],history)
+        self.assertFalse(context(self.s)['setup']['using_beginner_default'])
+        with self.s.connection() as db:
+            previous=self.s.get(db,'endurance_enrollment',original['id'])
+        self.assertEqual(previous['original_schedule'],original['original_schedule'])
+        # Further schedule edits stay on the new enrollment, preserving its baseline.
+        active=view['active']
+        self.send([{'action':'endurance_plan_save','args':{'id':active['plan_id'],'weekdays':[0,2,4]}}])
+        changed=self.s.dispatch('endurance')['active']
+        self.assertEqual(changed['id'],active['id'])
+        self.assertEqual(changed['original_schedule'],active['original_schedule'])
+        self.assertEqual(changed['plan']['weekdays'],[0,2,4])
+
     def test_agent_receives_learned_pace_and_can_correct_run_feedback(self):
         from chat_endurance import context
         run=self.s.dispatch('endurance_run_save',{'request_id':'pace-run','distance_m':3218.688,'moving_seconds':1200,'continuous':True,'intensity':'easy'})

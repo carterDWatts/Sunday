@@ -13,6 +13,19 @@ class EnduranceWebTests(unittest.TestCase):
         before=self.call('/api/endurance',token=self.other)[1]
         self.assertEqual(self.call('/api/endurance/preview',payload,self.other)[0],200)
         self.assertEqual(self.call('/api/endurance',token=self.other)[1],before)
+    def test_beginner_initialization_is_explicit_account_bound_and_idempotent(self):
+        self.assertTrue(self.call('/api/endurance',token=self.owner)[1]['beginner_available'])
+        self.assertIsNone(self.call('/api/state',token=self.owner)[1]['endurance']['active'])
+        payload={'account_id':'owner','action':'endurance_beginner','args':{'request_id':'beginner'}}
+        self.assertEqual(self.call('/api/endurance/action',payload)[0],401)
+        self.assertEqual(self.call('/api/endurance/action',payload,self.owner,origin='https://wrong.test')[0],403)
+        self.assertEqual(self.call('/api/endurance/action',payload,self.other)[0],400)
+        first=self.call('/api/endurance/action',payload,self.owner)
+        self.assertEqual(first,self.call('/api/endurance/action',payload,self.owner))
+        self.assertTrue(first[1]['result']['created'])
+        self.assertEqual(len(self.call('/api/endurance',token=self.owner)[1]['plans']),1)
+        self.assertEqual(self.call('/api/endurance',token=self.other)[1]['plans'],[])
+
     def test_auth_origin_and_account_binding(self):
         self.assertEqual(self.call('/api/endurance')[0],401)
         payload={'account_id':'owner','action':'endurance_plan_save','args':{'request_id':'one','expected_revision':0}}
