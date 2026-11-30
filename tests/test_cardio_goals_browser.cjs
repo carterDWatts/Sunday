@@ -1,52 +1,47 @@
 const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict');
+const {saveProgram}=require('./cardio_browser_helpers.cjs');
 const base=process.env.SUNDAY_TEST_ORIGIN||'http://127.0.0.1:18803';
 (async()=>{for(const engine of [chromium,webkit])for(const theme of ['sunday','evil-winter']){
- const browser=await engine.launch(),context=await browser.newContext({viewport:{width:393,height:852},isMobile:true,hasTouch:true,serviceWorkers:'block'}),page=await context.newPage(),errors=[];
- page.setDefaultTimeout(12000);page.on('pageerror',e=>errors.push(e.message));
- const next=()=>page.getByRole('button',{name:'Next',exact:true}).tap();
- const tap=a=>page.locator(`[data-endurance="${a}"]:visible`).first().tap();
+ const browser=await engine.launch(),context=await browser.newContext({viewport:{width:393,height:852},isMobile:true,hasTouch:true,serviceWorkers:'block'}),page=await context.newPage(),errors=[],sends=[];
+ page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/api/chat/send'))sends.push(r.url())});
+ const cardio=()=>page.getByRole('button',{name:'Cardio',exact:true}).tap();
  try{
   for(const units of ['imperial','metric']){
-   const unit=units==='imperial'?'mi':'km';
-   await page.goto(base+`/__test/start?pace=1&units=${units}&theme=${theme}`);await page.getByRole('button',{name:'Cardio',exact:true}).tap();await tap('new');
-   assert.deepEqual(await page.getByLabel('Goal distance').locator('option').allTextContents(),['1 mile','2 miles','5K','10K','Half marathon','Marathon','Custom distance']);
-   await page.getByLabel('Goal distance').selectOption('10k');await next();
-   assert.equal(await page.getByLabel('Starting point').inputValue(),'','History does not silently choose ability');
-   await page.getByRole('button',{name:/Use recent continuous run/}).tap();
-   const input=page.getByLabel(`Distance (${unit})`,{exact:true});
-   assert.equal(await input.inputValue(),'');assert.ok(Number(await input.getAttribute('placeholder'))>0);
-   assert.equal(await input.evaluate(el=>getComputedStyle(el).fontWeight),'400');
-   assert.notEqual(await input.evaluate(el=>getComputedStyle(el,'::placeholder').color),await input.evaluate(el=>getComputedStyle(el).color));
-   await next();await page.locator('.endurance-goal-preview').waitFor();
-   assert.match(await page.locator('.endurance-goal-preview').innerText(),units==='imperial'?/Run 1.3 mi/:/Run 1.9 km/);
-   const box=await page.locator('#modal').boundingBox();assert.ok(box.width<=361&&box.height<600&&box.x>=12);
-   await page.screenshot({path:`/tmp/sunday-goal-setup-${engine.name()}-${theme}-${units}.png`});
-   await page.getByRole('button',{name:'Back',exact:true}).tap();await page.getByLabel(`Distance (${unit})`,{exact:true}).fill(units==='imperial'?'1':'2');await next();
-   assert.match(await page.locator('.endurance-goal-preview').innerText(),units==='imperial'?/Run 0.6 mi/:/Run 1.3 km/);
-   for(let i=0;i<7;i++)await page.locator(`[name=weekdays][value="${i}"]`).setChecked(i===0||i===1);
-   await page.getByRole('button',{name:'Start goal',exact:true}).tap();await page.getByText('Leave a rest day between runs',{exact:true}).waitFor();
-   assert.equal(await page.evaluate(()=>data.endurance.active),null);
-   await page.locator('[name=weekdays][value="1"]').uncheck();await page.locator('[name=weekdays][value="2"]').check();
-   await page.getByRole('button',{name:'Start goal',exact:true}).tap();await page.locator('.endurance-next').waitFor();
-   assert.equal(await page.evaluate(()=>data.endurance.active.plan.kind),'goal');assert.equal(await page.evaluate(()=>data.endurance.active.plan.training_stage),'distance');
-   assert.doesNotMatch(await page.locator('.endurance-next').innerText(),/Run \d+ of/);
-   assert.match(await page.locator('.endurance-next').innerText(),new RegExp(`min/${unit}`));
-   assert.equal(await page.locator('.endurance-route').count(),1);
-   await page.screenshot({path:`/tmp/sunday-goal-home-${engine.name()}-${theme}-${units}.png`});
-   // Dismissing a changed goal keeps the current training and underlying position.
-   const activeId=await page.evaluate(()=>data.endurance.active.id);await tap('menu');await tap('new');await next();
-   await page.touchscreen.tap(2,200);assert.equal(await page.locator('#modal').evaluate(el=>el.open),false);
-   assert.equal(await page.evaluate(()=>data.endurance.active.id),activeId);
+   await page.goto(base+`/__test/start?pace=1&units=${units}&theme=${theme}`);await cardio();await page.locator('.endurance-next').waitFor();
+   let a=await page.evaluate(()=>data.endurance.active);
+   assert.equal(a.plan.name,'Beginner 5K');assert.equal(a.plan.starting_point.mode,'new');assert.equal(a.plan.distance_units,units);assert.deepEqual(a.plan.weekdays,[0,2,4]);
+   assert.match(await page.locator('.endurance-next').innerText(),/Run 1 min × 8/);
+   assert.equal(await page.locator('[data-endurance-form=goal],[data-endurance=new]').count(),0);
+   assert.equal(await page.getByRole('button',{name:'Set goal',exact:true}).count(),0);
+   const oldId=a.id;
+   await page.getByRole('button',{name:'Adjust in chat',exact:true}).tap();
+   const input=page.getByLabel('Message Sunday',{exact:true});assert.equal(await input.inputValue(),'Help me adjust my running program.');assert.equal(await input.evaluate(el=>document.activeElement===el),true);
+   await input.fill('I can run two miles comfortably and want to work toward a 10K.');await cardio();await page.getByRole('button',{name:'Adjust in chat',exact:true}).tap();
+   assert.equal(await input.inputValue(),'I can run two miles comfortably and want to work toward a 10K.');assert.deepEqual(sends,[],'Opening chat never sends on the user’s behalf');
+   // A saved agent plan is immediately reflected without reopening an onboarding flow.
+   await saveProgram(page,{kind:'goal',goal_type:'10k',distance_units:units,starting_point:{mode:'distance',distance_m:3218.688},weekdays:[1,3,5]});
+   await cardio();a=await page.evaluate(()=>data.endurance.active);
+   assert.equal(a.plan.name,'10K');assert.notEqual(a.id,oldId);assert.equal(await page.evaluate(()=>data.endurance.plans.length),2);
+   assert.match(await page.locator('.endurance-next').innerText(),units==='imperial'?/min\/mi/:/min\/km/);
+   assert.equal(await page.evaluate(()=>data.endurance.activities.length),1);
+   await page.reload();await cardio();assert.equal(await page.evaluate(()=>data.endurance.active.id),a.id);assert.equal(await page.evaluate(()=>data.endurance.plans.length),2);
+   await page.screenshot({path:`/tmp/sunday-chat-program-${engine.name()}-${theme}-${units}.png`});
+   // Existing edits and attachments survive the handoff too.
+   await page.evaluate(()=>{chatDraft='Correct my earlier message';chatEditing={id:'test-edit',draft:'unsent draft',photos:[]};chatPhotos=['test-photo'];persistChatDraft()});
+   await page.getByRole('button',{name:'Adjust in chat',exact:true}).tap();
+   assert.equal(await input.inputValue(),'Correct my earlier message');assert.deepEqual(await page.evaluate(()=>chatPhotos),['test-photo']);assert.equal(await page.evaluate(()=>chatEditing.id),'test-edit');
   }
-  // Custom distance, new-runner entry and durable offline goal creation.
-  await page.goto(base+`/__test/start?units=imperial&theme=${theme}`);await page.getByRole('button',{name:'Cardio',exact:true}).tap();await tap('new');
-  await page.getByLabel('Goal distance').selectOption('distance');await page.getByLabel('Distance (mi)',{exact:true}).fill('3.5');await next();
-  await page.getByLabel('Starting point').selectOption('new');await next();assert.match(await page.locator('.endurance-goal-preview').innerText(),/Run 1 min × 8/);
-  await context.setOffline(true);await page.getByRole('button',{name:'Start goal',exact:true}).tap();await page.getByRole('button',{name:'1 pending save',exact:true}).waitFor();
-  const queued=await page.evaluate(()=>JSON.parse(localStorage.getItem('sunday-endurance-outbox:'+data.account.id)));
-  assert.equal(queued[0].body.args.plan.target_distance_m,3.5*1609.344);
-  await context.setOffline(false);await page.waitForFunction(()=>data.endurance.active?.plan.name==='3.5 mi');await page.reload();await page.getByRole('button',{name:'Cardio',exact:true}).tap();await page.locator('.endurance-next').waitFor();
-  assert.equal(await page.evaluate(()=>data.endurance.plans.length),1);assert.deepEqual(errors,[]);
-  console.log(engine.name(),theme,': personalized goal, confirmation, units, placeholders, preview, validation, dismissal, offline creation passed');
- }catch(e){await page.screenshot({path:'/tmp/sunday-goal-failure.png'});console.error(await page.locator('#modal').innerText());throw e}finally{await browser.close()}
+  // The silent initializer survives interrupted requests and replays exactly once.
+  await page.route('**/api/endurance/action',route=>route.abort('internetdisconnected'));
+  await page.goto(base+`/__test/start?units=imperial&theme=${theme}`);await cardio();await page.getByRole('button',{name:'1 pending save',exact:true}).waitFor();
+  const pending=await page.evaluate(()=>JSON.parse(localStorage.getItem('sunday-endurance-outbox:'+data.account.id)));
+  assert.equal(pending.length,1);assert.equal(pending[0].body.action,'endurance_beginner');
+  await page.evaluate(async()=>{await sundayEndurance.sync();await sundayEndurance.sync()});
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('sunday-endurance-outbox:'+data.account.id)).length),1);
+  await page.unroute('**/api/endurance/action');await page.evaluate(()=>sundayEndurance.sync());await page.locator('.endurance-next').waitFor();assert.equal(await page.evaluate(()=>data.endurance.plans.length),1);
+  // Deleting is intentional: no automatic resurrection on reload.
+  await page.getByRole('button',{name:'Running plan actions',exact:true}).tap();await page.getByRole('button',{name:'Delete program',exact:true}).tap();await page.getByRole('button',{name:'Delete program',exact:true}).tap();
+  await page.getByRole('button',{name:'Plan in chat',exact:true}).waitFor();await page.reload();await cardio();await page.getByRole('button',{name:'Plan in chat',exact:true}).waitFor();assert.equal(await page.evaluate(()=>data.endurance.plans.length),0);
+  assert.deepEqual(errors,[]);console.log(engine.name(),theme,': automatic beginner, units, chat handoff, draft preservation, tailored program, retry and deletion passed');
+ }catch(e){await page.screenshot({path:'/tmp/sunday-chat-program-failure.png'});throw e}finally{await browser.close()}
 }})().catch(e=>{console.error(e);process.exit(1)});

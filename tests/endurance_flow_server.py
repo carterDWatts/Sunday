@@ -33,6 +33,13 @@ def main():
                         routine=store.dispatch('routine_save',{'request_id':'routine','id':'upper','name':'Upper body','sets':[{'exercise':'Seated Row','weight':40,'weight_unit':'kg','reps':8}]})
                         program=store.dispatch('program_save',{'request_id':'program','name':'Strength','mode':'flexible','steps':[{'routine_id':routine['id']}]})
                         store.dispatch('program_activate',{'request_id':'activate-lifting','program_id':program['id'],'program_revision':program['revision'],'expected_revision':0})
+                    if 'goal' in q:
+                        day=today.weekday();point={'mode':q.get('starting',['new'])[0]}
+                        if point['mode']=='distance':point['distance_m']=float(q.get('distance_m',['1609.344'])[0])
+                        store.dispatch('endurance_start',{'request_id':'goal','expected_state_revision':0,'plan':{
+                            'expected_revision':0,'kind':'goal','goal_type':q['goal'][0],
+                            'distance_units':q.get('units',['metric'])[0],'starting_point':point,
+                            'weekdays':sorted([day,(day+2)%7,(day+4)%7])}})
                     if 'active' in q:
                         day=today.weekday()
                         store.dispatch('endurance_start',{'request_id':'start','expected_state_revision':0,'plan':{'expected_revision':0,'weekdays':sorted([day,(day+2)%7,(day+4)%7])}})

@@ -109,6 +109,15 @@ function navigate(id){
  void refreshNavigation();void syncChat();
 }
 
+function openChatDraft(message){
+ captureChatDraft();
+ const empty=!chatDraft.trim()&&!chatPhotos.length&&!chatEditing;
+ if(empty){chatDraft=message;persistChatDraft()}
+ navigate('chat');
+ const input=$('#chat-message');
+ if(input){input.focus({preventScroll:true});if(empty)input.setSelectionRange(input.value.length,input.value.length);sizeComposer()}
+}
+
 function modal(title,body){$('#modal').classList.remove('navigation-drawer','template-sheet');setDialogContent($('#modal'),`<div class="modal-head"><h2 id="modal-title" tabindex="-1" autofocus>${E(title)}</h2><button type="button" class="modal-close" data-action="close" aria-label="Close">×</button></div>${body}`);showDialog($('#modal'))}
 // One action-sheet surface for contextual menus, independent of the editor underneath.
 const menuPaths={link:'m10 13 4-4 M8 16l-2 2a4 4 0 0 1-5-5l5-5a4 4 0 0 1 5 0 M16 8l2-2a4 4 0 0 1 5 5l-5 5a4 4 0 0 1-5 0',plus:'M12 5v14 M5 12h14',play:'m9 5 11 7-11 7Z',edit:'m16 3 5 5-12 12-6 1 1-6Z M14 5l5 5',folder:'M3 6h7l2 3h9v11H3Z M3 6V4h7l2 2h9v3',trash:'M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7',up:'m6 14 6-6 6 6',down:'m6 10 6 6 6-6',check:'m5 12 4 4L19 6'};

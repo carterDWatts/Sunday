@@ -7,17 +7,17 @@ changes lifting programs, completion, volume, rest timers or nutrition targets. 
 
 ## Phone flow
 
-1. Choose a goal: 1 mile, 2 miles, 5K, 10K, half marathon, marathon or a custom
-   distance in the account's units.
-2. Confirm a starting point: new to running, run/walk, comfortable continuous time
-   or distance. Recent runs from the last 28 days supply evidence; only explicitly
-   run-only, completed, non-painful and non-difficult recordings offer a distance
-   shortcut, and the user must choose it. Unknown or mixed recordings never
-   establish continuous ability. Choose two or three nonconsecutive run days and a
-   start date. The first-run preview uses the same generator as saved training.
-   Custom interval editing remains under Custom sessions. Old plans are preserved
-   under Previous goals; changing goals creates a new enrollment, not a rewritten
-   history.
+1. Cardio starts with Beginner 5K: short run/walk intervals on Monday, Wednesday
+   and Friday. There is no setup form. This is a fallback, not an assessment of the
+   user's ability; recorded history never silently moves the starting level.
+2. Adjust in chat opens an unsent draft in the agent conversation. Describe the
+   goal, comfortable running ability or available days there; the agent uses those
+   details to tailor the program. It supports 1 mile, 2 miles, 5K, 10K, half marathon,
+   marathon and custom distance in account units, two or three nonconsecutive days,
+   and custom sessions. Existing drafts, attachments and edits survive the handoff.
+   Changed goals or starting ability create a new enrollment while preserving past
+   runs and original schedules. Run-day and upcoming-session edits keep the current
+   enrollment. Previous programs remain accessible from the program menu.
 3. Read today's running target and effort in Cardio or Today. Full intervals,
    warm-up and cooldown are under Details. Targets use the account unit setting, including min/mi or min/km. Pace ranges
    adapt from recent run entries; without qualifying history, the effort label remains. Record in Strava on the
@@ -86,14 +86,22 @@ Deleting a plan keeps run history and past enrollment snapshots. Offline saves s
 in a per-account local outbox, replay with the original request ID, and show conflicts
 without silently applying them. Cached Cardio screens use the shared offline shell.
 
-The chat agent uses the same validated plan operations, including custom interval
+The default initializer is an authenticated, account-bound POST, never a read side
+effect. It runs only at state revision zero with no saved plans or enrollments;
+concurrent requests create one default. Saved, paused, deactivated or deleted
+programs never trigger it. The per-account outbox retries interrupted initialization
+with the same request ID. Offline first setup shows pending sync until confirmed.
+
+The chat agent knows whether the beginner default is active and handles setup in
+conversation. It uses supplied ability/history and asks only for missing details
+that materially affect the plan. It uses the same validated plan operations, including custom interval
 plans, scheduling, activation, pauses and manual run logs. Its context includes
 goals, starting-point evidence, account-owned run summaries and user-confirmed reviews. Credentials and
 route geometry never enter model context. Chat does not fabricate completed runs from planned sessions.
 
 ## Verification
 
-`tests/test_endurance_goals.py`, `tests/test_endurance.py`, `tests/test_endurance_web.py`, the Strava background
+`tests/test_endurance_beginner.py`, `tests/test_endurance_goals.py`, `tests/test_endurance.py`, `tests/test_endurance_web.py`, the Strava background
 matching test, and `tests/test_chat_endurance.py` cover schedules, original snapshots,
 complete-plan progression, regressions, missing feedback, imports, account isolation,
 atomic edits and retries. `tests/test_endurance_browser.cjs` and
@@ -118,12 +126,17 @@ Profile values remain in seconds/metre so switching units never retrains the mod
 Original schedules and recorded-attempt targets retain their snapshots. Explicit
 feedback edits recalculate upcoming suggestions and do not rewrite past targets.
 
-`tests/test_cardio_goals_browser.cjs` covers personal starting points, explicit recent-run confirmation, both unit settings, preview/save consistency, placeholders, invalid days, dismissal and offline creation in Chromium/WebKit and both themes. The iOS goal flow uses the actual app WebView.
+`tests/test_cardio_goals_browser.cjs` covers automatic beginner initialization,
+both unit settings, chat handoff, draft/attachment/edit preservation, agent-created
+programs, interrupted setup retries and intentional deletion in Chromium/WebKit and
+both themes. `tests/test_chat_endurance.py` verifies that validated agent proposals
+can tailor the default without losing prior runs or snapshots. The iOS flow checks
+the real WebView, keyboard and unsent draft restoration.
 
 ## Program overview
 
-Cardio presents the active program as a connected route: starting ability, current training stage and next run, next milestone, and final goal. The weekly calendar and recent recordings sit below it. Run days are directly editable from the program header; each milestone opens the existing detail overlay. Existing enrollments and schedules are unchanged by this presentation.
+Cardio presents the active program as a connected route: starting ability, current training stage and next run, next milestone, and final goal. The weekly calendar and recent recordings sit below it. Run days in the program header open chat for schedule changes; each milestone opens the existing detail overlay. Existing enrollments and schedules are unchanged by this presentation.
 
-Measured growth comes only from completed, continuous, pain-free recorded attempts in the active enrollment. The best value, change from a comparable starting baseline, and thin goal progress bar never use future prescriptions or pending reviews. The stage label comes from the next prescription; paused programs retain their stage and Resume action, and the foundation-to-distance transition retains Set current distance.
+Measured growth comes only from completed, continuous, pain-free recorded attempts in the active enrollment. The best value, change from a comparable starting baseline, and thin goal progress bar never use future prescriptions or pending reviews. The stage label comes from the next prescription; paused programs retain their stage and Resume action, and the foundation-to-distance transition offers Update in chat.
 
-`tests/test_cardio_program_browser.cjs` checks the route, goal shortcuts, preview/log access, measured growth, pending/pain/interval exclusions, paused/completed states, overlay dismissal, and responsive widths 320/375/414/768 in Chromium and WebKit, both themes. `EnduranceFlowUITests` verify the program route in the iOS WebView.
+`tests/test_cardio_program_browser.cjs` checks the route, preview/log access, measured growth, pending/pain/interval exclusions, paused/completed states, overlay dismissal, and responsive widths 320/375/414/768 in Chromium and WebKit, both themes. `EnduranceFlowUITests` verify the program route in the iOS WebView.

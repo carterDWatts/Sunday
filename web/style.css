@@ -1159,10 +1159,6 @@ dialog.chat-photo-viewer{position:fixed;inset:0;width:fit-content;height:fit-con
 
 svg.interval-track{width:100%;display:block}.interval-track rect{fill:var(--line)}.interval-track rect.run{fill:var(--sun)}.endurance-chart svg{display:block;flex:none}.endurance-chart rect{fill:var(--sun)}.endurance-proposal-session{margin:16px 0;font-size:14px}
 
-/* Running goals share the compact overlay and account units. */
-.endurance-goal-entry{width:100%;padding:12px 0;background:none;border:0;text-align:left;font:inherit;font-weight:400;line-height:1.9;color:var(--ink)}.endurance-goal-entry small{color:var(--muted)}
-.endurance-setup-steps{display:flex;gap:16px;font-size:12px;color:var(--muted);margin:0 0 22px}.endurance-setup-steps [aria-current]{color:var(--ink);border-bottom:2px solid var(--sun);padding-bottom:5px}
-.endurance-start-evidence{margin:0 0 20px}.endurance-start-evidence small,.endurance-goal-preview>small{color:var(--muted);font-size:12px}.endurance-start-evidence>.endurance-row{padding:5px 0;min-height:44px}.endurance-goal-preview{padding-top:12px;margin-top:8px;border-top:1px solid var(--line)}.endurance-goal-preview>div{margin-top:5px;font-weight:400}
 /* Hallmark · pre-emit critique: P5 H4 E4 S5 R4 V4
    macrostructure: Map / Diagram · design-system: docs/DESIGN.md
    Program route shares Sunday typography and colors; no decorative progress. */
@@ -1219,10 +1215,10 @@ svg.interval-track{width:100%;display:block}.interval-track rect{fill:var(--line
 .endurance-history .endurance-inline button{font-size:12px;color:var(--muted)}
 .endurance-program-empty{padding:8px 0 24px;border-bottom:1px solid var(--quiet-rule,var(--line))}
 .endurance-program-empty h2{font-size:22px;letter-spacing:-.3px;margin:12px 0 24px}
-.endurance-distance-choices{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}
-.endurance-distance-choice{border:1px solid var(--line);border-radius:var(--radius-action);min-height:44px;padding:8px 16px;background:none;font-size:14px}
-.endurance-distance-choice:active{background:var(--pale)}
-.endurance-build{display:inline-flex;align-items:center;gap:32px;min-height:44px;border-radius:var(--radius-action);font-size:14px;padding:10px 20px}
+.endurance-chat-link{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 0;background:none;border:0;color:var(--ink);font-size:13px}
+.endurance-chat-link svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.endurance-program>.endurance-chat-link{margin:16px 0 0 32px}
+.endurance-program-empty h2{margin-bottom:8px}
 .endurance-program .review-run{background:var(--field-bg);border:0;border-radius:var(--radius-control);padding:10px 12px;margin:8px 0 20px;font-size:14px}
 @media(max-width:360px){.endurance-route>li{gap:12px}.endurance-route .endurance-next{padding:12px}.endurance-stage{font-size:13px}.endurance-history .endurance-row small{font-size:11px}}
 

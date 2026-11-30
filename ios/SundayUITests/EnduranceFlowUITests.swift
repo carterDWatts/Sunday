@@ -1,7 +1,7 @@
 import XCTest
 
 final class EnduranceFlowUITests: XCTestCase {
-    @MainActor func testGoalFromRecentRun() {
+    @MainActor func testBeginnerProgramAndChatSetup() {
         continueAfterFailure = false
         for theme in ["sunday", "evil-winter"] {
             let app = XCUIApplication()
@@ -9,30 +9,29 @@ final class EnduranceFlowUITests: XCTestCase {
             app.launch()
             XCTAssertTrue(app.buttons["Cardio"].waitForExistence(timeout: 25))
             app.buttons["Cardio"].tap()
-            XCTAssertTrue(app.buttons["Set goal"].waitForExistence(timeout: 25))
-            app.buttons["Set goal"].tap()
-            app.buttons["Next"].tap()
-            let recent = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Use recent continuous run")).firstMatch
-            XCTAssertTrue(recent.waitForExistence(timeout: 10)); recent.tap()
-            let distance = app.textFields["Distance (mi)"]
-            XCTAssertTrue(distance.waitForExistence(timeout: 5))
-            app.buttons["Next"].tap()
-            XCTAssertTrue(app.staticTexts["Run 1.3 mi"].waitForExistence(timeout: 10))
-            let setup = XCTAttachment(screenshot: app.screenshot())
-            setup.name = "Goal setup \(theme)"; setup.lifetime = .keepAlways; add(setup)
-            app.buttons["Start goal"].tap()
             let next = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Next run")).firstMatch
-            XCTAssertTrue(next.waitForExistence(timeout: 15))
-            XCTAssertTrue(next.label.contains("Run 1.3 mi"))
-            XCTAssertTrue(app.staticTexts["Building distance"].exists)
-            XCTAssertTrue(app.staticTexts["2 mi continuous"].exists)
+            XCTAssertTrue(next.waitForExistence(timeout: 25))
+            XCTAssertTrue(next.label.contains("Run 1 min × 8"))
+            XCTAssertFalse(app.buttons["Set goal"].exists)
             let program = XCTAttachment(screenshot: app.screenshot())
-            program.name = "Program route \(theme)"; program.lifetime = .keepAlways; add(program)
-            XCTAssertTrue(next.label.contains("9:45–10:15 min/mi"))
-            next.tap()
-            XCTAssertTrue(app.staticTexts["9:45–10:15 min/mi"].waitForExistence(timeout: 5))
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.4)).tap()
-            XCTAssertTrue(app.buttons["Close"].waitForNonExistence(timeout: 5))
+            program.name = "Beginner program \(theme)"; program.lifetime = .keepAlways; add(program)
+            let adjust = app.buttons["Adjust in chat"]
+            if !adjust.isHittable { app.swipeUp() }
+            XCTAssertTrue(adjust.waitForExistence(timeout: 10)); adjust.tap()
+            let message = app.textViews["Message Sunday"]
+            XCTAssertTrue(message.waitForExistence(timeout: 10))
+            XCTAssertEqual(message.value as? String, "Help me adjust my running program.")
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+            message.typeText(" I run two miles.")
+            let handoff = XCTAttachment(screenshot: app.screenshot())
+            handoff.name = "Cardio chat \(theme)"; handoff.lifetime = .keepAlways; add(handoff)
+            // Backgrounding retains the unsent message; the handoff never sends it.
+            XCUIDevice.shared.press(.home); app.activate()
+            XCTAssertTrue(app.buttons["Cardio"].waitForExistence(timeout: 10))
+            app.buttons["Cardio"].tap()
+            if !adjust.isHittable { app.swipeUp() }
+            adjust.tap()
+            XCTAssertEqual(message.value as? String, "Help me adjust my running program. I run two miles.")
             app.terminate()
         }
     }
