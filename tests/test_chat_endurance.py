@@ -50,7 +50,8 @@ class ChatEnduranceTests(unittest.TestCase):
     def test_chat_can_access_imported_run_and_pending_review_without_private_credentials(self):
         import time
         from datetime import date
-        today=date.today().isoformat();weekday=date.today().weekday()
+        with self.s.connection() as db:today=self.s.current_day(db)
+        weekday=date.fromisoformat(today).weekday()
         self.s.dispatch('endurance_start',{'request_id':'start','expected_state_revision':0,'plan':{'expected_revision':0,'weekdays':sorted([weekday,(weekday+2)%7,(weekday+4)%7])}})
         from endurance import reconcile
         with self.s.connection() as db:
