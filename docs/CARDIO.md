@@ -77,6 +77,29 @@ qualify the actual recording's continuous duration/distance. A GPS summary alone
 cannot establish a continuous-running milestone. Projection dates depend on future
 completion. No VO2 max, HR zones or missing physiology is inferred.
 
+## Repeat a requested starting run
+
+A requested starting dose is distinct from demonstrated comfortable ability. Goal
+starting_point mode `practice` with distance_m generates three easy sessions at the
+requested distance per phase, for goals up to 10K. Imperial increases are 0.1 mile below 2.5 miles,
+then 0.25 mile; metric uses the same increments in kilometres. The last target is
+exact. These are application defaults, not a clinically validated training plan.
+
+Three consecutive completed, pain-free, explicitly continuous runs rated Kinda easy
+or Very easy are required before moving to the next distance. Missing feedback
+holds the last session at that distance; a hard or shortened run resets the count.
+A completed practice run must cover at least 98% of its prescribed distance (GPS
+measurement tolerance). No elapsed days, scheduled sessions, faster pace targets or
+starting claim count as achieved progress. Earlier review corrections recompute
+readiness. Existing programs retain their original prescriptions and behavior.
+
+`endurance_start` and `endurance_activate` accept `paused:true` to select a new
+program without scheduling runs or matching imports. Otherwise an existing pause
+carries into the replacement unless explicitly overridden. A library save does
+not select a program; weekdays do not make a one-session custom plan recur.
+The agent receives selection status, near-term prescriptions, readiness conditions
+and `cardio-reference.md`, which separates NHS/Mayo guidance from Sunday's rules.
+
 ## Storage and sync
 
 Plans, enrollment snapshots, attempts and activities have independent document
@@ -135,8 +158,10 @@ the real WebView, keyboard and unsent draft restoration.
 
 ## Program overview
 
-Cardio presents the active program as a connected route: starting ability, current training stage and next run, next milestone, and final goal. The weekly calendar and recent recordings sit below it. Run days in the program header open chat for schedule changes; each milestone opens the existing detail overlay. Existing enrollments and schedules are unchanged by this presentation.
+Cardio connects the starting run or ability to the current stage and next few actual prescriptions. A long-term goal sits separately below, rather than appearing to be the next session. The weekly calendar and recent recordings sit below it. Run days in the program header open chat for schedule changes; each milestone opens the existing detail overlay. Existing enrollments and schedules are unchanged by this presentation.
 
 Measured growth comes only from completed, continuous, pain-free recorded attempts in the active enrollment. The best value, change from a comparable starting baseline, and thin goal progress bar never use future prescriptions or pending reviews. The stage label comes from the next prescription; paused programs retain their stage and Resume action, and the foundation-to-distance transition offers Update in chat.
 
 `tests/test_cardio_program_browser.cjs` checks the route, preview/log access, measured growth, pending/pain/interval exclusions, paused/completed states, overlay dismissal, and responsive widths 320/375/414/768 in Chromium and WebKit, both themes. `EnduranceFlowUITests` verify the program route in the iOS WebView.
+
+`tests/test_cardio_practice.py` covers repeated-distance readiness, missing and corrected feedback, difficult/shortened runs, pauses and account-local selection. `tests/test_cardio_practice_browser.cjs` exercises three recorded mile runs through the real UI, their reviews, the 1.1-mile unlock, paused previews and overlays in both themes/engines. The iOS suite also verifies the paused one-mile plan.

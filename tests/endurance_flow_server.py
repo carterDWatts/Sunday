@@ -35,8 +35,9 @@ def main():
                         store.dispatch('program_activate',{'request_id':'activate-lifting','program_id':program['id'],'program_revision':program['revision'],'expected_revision':0})
                     if 'goal' in q:
                         day=today.weekday();point={'mode':q.get('starting',['new'])[0]}
-                        if point['mode']=='distance':point['distance_m']=float(q.get('distance_m',['1609.344'])[0])
-                        store.dispatch('endurance_start',{'request_id':'goal','expected_state_revision':0,'plan':{
+                        if point['mode'] in ('distance','practice'):point['distance_m']=float(q.get('distance_m',['1609.344'])[0])
+                        store.dispatch('endurance_start',{'request_id':'goal','expected_state_revision':0,'paused':q.get('paused',['0'])[0]=='1',
+                            'start_date':(today-timedelta(days=int(q.get('backdate',['0'])[0]))).isoformat(),'plan':{
                             'expected_revision':0,'kind':'goal','goal_type':q['goal'][0],
                             'distance_units':q.get('units',['metric'])[0],'starting_point':point,
                             'weekdays':sorted([day,(day+2)%7,(day+4)%7])}})

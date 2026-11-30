@@ -54,6 +54,7 @@ window.sundayEndurance=(()=>{
  // Program overview is a route: starting ability → current training → milestones.
  function startLabel(a){
   const p=a.plan,point=p.starting_point;
+  if(point?.mode==='practice')return distance(point.distance_m)+' easy jog';
   if(point?.mode==='distance')return distance(point.distance_m)+' continuous';
   if(point?.mode==='time')return duration(point.seconds)+' continuous';
   if(point?.mode==='run_walk')return duration(point.seconds)+' run intervals';
@@ -63,6 +64,7 @@ window.sundayEndurance=(()=>{
  }
  function stageLabel(a){
   if(a.goal_reached||a.complete&&!a.needs_distance)return 'Complete';
+  if(a.progression)return 'Repeat '+distance(a.progression.distance_m);
   const p=a.schedule[0]?.prescription||a.plan.workouts[Math.min(a.cursor,a.plan.workouts.length-1)];
   if(a.needs_distance)return 'Continuous running';
   if(!p)return a.plan.training_stage==='distance'?'Building distance':'Run / walk';
@@ -71,7 +73,7 @@ window.sundayEndurance=(()=>{
  }
  function nextRun(a){
   const r=a.schedule[0];
-  if(a.paused)return `<div class="endurance-status"><span>${E(a.pause_reason||'Paused')}</span>${button('Resume','resume','','btn small')}</div>`;
+  if(a.paused){const p=a.plan.workouts[a.cursor];return `${p?button(`<span class="endurance-next-label">When resumed</span><span class="endurance-target">${E(runTarget(p).title)}</span>${targetInfo(p)}`,'session',a.cursor,'endurance-paused-preview'):''}<div class="endurance-status">${a.pause_reason&&a.pause_reason!=='Paused'?`<span>${E(a.pause_reason)}</span>`:'<span></span>'}${button('Resume','resume','','btn small')}</div>`}
   if(a.needs_distance)return `<div class="endurance-status">${button('Update in chat','chat','baseline','btn small')}</div>`;
   if(a.complete)return `<div class="endurance-status"><span>${a.goal_reached?'Goal reached':'Program complete'}</span>${button('Next goal','chat','next','btn small')}</div>`;
   if(!r)return '';
@@ -86,10 +88,24 @@ window.sundayEndurance=(()=>{
   const value=v=>timed?duration(v):distance(v),goal=a.plan.goals.at(-1);
   return button(`<span>Best continuous<span class="endurance-best-value">${E(value(best))}</span></span><span>${baseline&&best>baseline?`+${E(value(best-baseline))}<small>from start</small>`:'Since start'}<span class="endurance-chevron" aria-hidden="true">›</span></span><progress value="${Math.min(best,goal.target)}" max="${goal.target}" aria-label="Best continuous ${timed?'time':'distance'} toward ${E(goal.title)}"></progress>`,'goals','','endurance-growth');
  }
+ function progressionStatus(a){
+  const p=a.progression;if(!p||a.goal_reached)return '';
+  const count=Math.min(p.comfortable_runs,p.required_runs);
+  return button(`<span class="endurance-repeats"><span>${count} of ${p.required_runs} comfortable runs</span><span class="endurance-repeat-dots" aria-hidden="true">${Array.from({length:p.required_runs},(_,i)=>`<i class="${i<count?'done':''}"></i>`).join('')}</span></span>${p.next_distance_m?`<small>Next increase · ${E(distance(p.next_distance_m))}</small>`:''}<span class="endurance-chevron" aria-hidden="true">›</span>`,'progression','','endurance-progression-rule');
+ }
+ function followingRuns(a){
+  if(a.complete||a.needs_distance)return '';
+  const rows=a.plan.workouts.map((p,i)=>({p,i})).filter(r=>r.i>a.cursor&&(!a.progression||r.p.phase===a.progression.phase)).slice(0,2);
+  if(!rows.length)return '';
+  return `<div class="endurance-following"><small>Following runs${a.progression?'':' · projected'}</small>${rows.map(r=>button(`<span>${E(runTarget(r.p).title)}</span><small>${E(runTarget(r.p).pace)}</small>`,'session',r.i,'endurance-following-run')).join('')}</div>`;
+ }
  function programPath(a){
-  const baseline=a.plan.starting_point?.distance_m||0,goals=a.milestones.filter(m=>m.metric!=='continuous_distance_m'||m.target>baseline||m.target===a.plan.target_distance_m);
-  const future=goals.filter(m=>!m.achieved_date),last=goals.at(-1),stops=future.length>1?[future[0],future.at(-1)]:future.length?future:last?[last]:[];
-  return `<ol class="endurance-route" aria-label="Program progression"><li class="endurance-route-start"><span class="endurance-route-dot" aria-hidden="true"></span><div><small>${a.plan.starting_point?'Starting point':'First session'} · ${E(shortDate(a.start_date))}</small><div>${E(startLabel(a))}</div></div></li><li class="endurance-route-current ${a.complete&&!a.needs_distance?'is-done':''}" ${!a.complete?'aria-current="step"':''}><span class="endurance-route-dot" aria-hidden="true"></span><div><div class="endurance-stage"><span>${E(stageLabel(a))}</span><small>${a.paused?'Paused':a.complete&&!a.needs_distance?'Done':'Current stage'}</small></div>${nextRun(a)}${growth(a)}</div></li>${stops.map((m,i)=>`<li class="endurance-route-goal ${m.achieved_date?'is-done':''}"><span class="endurance-route-dot" aria-hidden="true">${m.achieved_date?'✓':''}</span>${button(`<span><small>${m===last?'Goal':'Next milestone'}</small><span>${E(m.title)}</span></span><span class="endurance-chevron" aria-hidden="true">›</span>`,'goals','','endurance-route-link',`aria-label="${E(m.title)} ${m.achieved_date?'reached':'milestone'}"`)}</li>`).join('')}</ol>`;
+  const last=a.milestones.at(-1);
+  return `<ol class="endurance-route" aria-label="Current training"><li class="endurance-route-start"><span class="endurance-route-dot" aria-hidden="true"></span><div><small>${a.plan.starting_point?.mode==='practice'?'Starting run':a.plan.starting_point?'Starting point':'First session'} · ${E(shortDate(a.start_date))}</small><div>${E(startLabel(a))}</div></div></li><li class="endurance-route-current ${a.complete&&!a.needs_distance?'is-done':''}" ${!a.complete?'aria-current="step"':''}><span class="endurance-route-dot" aria-hidden="true"></span><div><div class="endurance-stage"><span>${E(stageLabel(a))}</span><small>${a.paused?'Paused':a.complete&&!a.needs_distance?'Done':'Current stage'}</small></div>${nextRun(a)}${followingRuns(a)}${progressionStatus(a)}${growth(a)}</div></li></ol>${last?button(`<span><small>Long-term goal</small><span>${E(last.title)}</span></span><span class="endurance-chevron" aria-hidden="true">›</span>`,'goals','','endurance-route-link endurance-long-goal'):''}`;
+ }
+ function progressionDetails(){
+  const p=active()?.progression;if(!p)return;
+  open('Repeat '+distance(p.distance_m),`<dl class="endurance-rule-details"><div><dt>Ready to build</dt><dd>${p.required_runs} consecutive comfortable runs</dd></div><div><dt>Run</dt><dd>Completed, no walking</dd></div><div><dt>Effort</dt><dd>Kinda easy or Very easy</dd></div><div><dt>Progress</dt><dd>${Math.min(p.comfortable_runs,p.required_runs)} of ${p.required_runs}</dd></div>${p.next_distance_m?`<div><dt>Next distance</dt><dd>${distance(p.next_distance_m)}</dd></div>`:''}<div><dt>Pace</dt><dd>Easy</dd></div></dl>`);
  }
  function emptyProgram(){
   const starter=source().beginner_available;
@@ -106,7 +122,11 @@ window.sundayEndurance=(()=>{
  }
  function history(){open('Runs',source().activities.map(r=>button(`<span>${E(r.name)}<small>${E(shortDate(r.date))}</small></span><span>${distance(r.distance_m)}<small>${time(r.moving_seconds)}</small></span>`,'run',r.id,'endurance-row')).join(''))}
  function open(title,html){modal(title,`<div class="endurance-overlay">${html}</div>`)}
- function session(index){const a=active(),r=a?.schedule.find(r=>r.workout_index===Number(index));if(!r)return;open(runTarget(r.prescription).title,`${targetInfo(r.prescription)}<div class="endurance-detail-meta">${E(dateLabel(r.date))} · Run ${r.workout_index+1}</div>${breakdown(r.prescription)}<div class="endurance-inline">${button('Move','move',index)}${r.workout_index===a.cursor?button('Skip this date','skip'):''}${button('Link a run','link')}</div><div class="endurance-footer">${button('Log run','log','','btn small')}</div>`)}
+ function session(index){
+  const a=active(),i=Number(index),r=a?.schedule.find(r=>r.workout_index===i),p=r?.prescription||a?.plan.workouts[i];
+  if(!p||!Number.isInteger(i)||i<a.cursor)return;
+  open(runTarget(p).title,`${targetInfo(p)}<div class="endurance-detail-meta">${a.paused?'Paused':r?E(dateLabel(r.date)):''} · Run ${i+1}</div>${breakdown(p)}${a.paused?'':`<div class="endurance-inline">${button('Move','move',i)}${i===a.cursor?button('Skip this date','skip'):''}${button('Link a run','link')}</div><div class="endurance-footer">${button('Log run','log','','btn small')}</div>`}`);
+ }
  function showDay(day){const a=active(),r=a?.schedule.find(r=>r.date===day),attempt=a?.attempts.find(r=>r.date===day&&!r.skipped),runs=source().activities.filter(r=>r.date===day);if(attempt)return review(attempt.id);if(r)return session(r.workout_index);open(dateLabel(day),runs.length?runs.map(r=>button(`${E(r.name)} · ${distance(r.distance_m)}`,'run',r.id,'endurance-row')).join(''):`<div class="endurance-empty">${a&&day>=a.start_date?'Running rest day':'No recorded runs'}</div>`)}
  function menu(){const a=active();actionMenu(a.plan.name,`${button(menuIcon('edit')+'<span>Adjust in chat</span>','chat')}${button(menuIcon('edit')+'<span>Schedule</span>','schedule')}${button(menuIcon('check')+`<span>${a.paused?'Resume':'Pause'}</span>`,a.paused?'resume':'pause')}${button(menuIcon('folder')+'<span>Previous programs</span>','plans')}${button(menuIcon('trash')+'<span>Delete program</span>','delete',a.plan_id,'is-destructive')}`)}
  function plans(){open('Running programs',source().plans.map(p=>button(`<span>${E(p.name)}<small>${p.weekdays.map(d=>days[d]).join(' · ')}</small></span><span>${p.id===active()?.plan_id?'Active':'›'}</span>`,'plan',p.id,'endurance-row')).join('')+`<div class="endurance-footer">${button('Plan in chat','chat','','btn small')}</div>`)}
@@ -139,7 +159,7 @@ window.sundayEndurance=(()=>{
   case 'chat':chatSetup(id);break;case 'chat-plan':chatSetup('',id);break;
   case 'history':history();break;case 'menu':menu();break;case 'plans':plans();break;case 'plan':planDetail(id);break;
   case 'session':session(id);break;case 'day':showDay(id);break;case 'week':week+=Number(id);repaint();break;
-  case 'schedule':scheduleView();break;case 'schedule-mode':mode=id;scheduleView();break;case 'goals':goals();break;
+  case 'schedule':scheduleView();break;case 'schedule-mode':mode=id;scheduleView();break;case 'goals':goals();break;case 'progression':progressionDetails();break;
   case 'log':log();break;case 'run':runDetail(id);break;case 'review':review(id);break;case 'link':link();break;
   case 'stats':stats();break;case 'stat-week':{const w=source().analytics.weeks[Number(id)];open(shortDate(w.date)+' – '+shortDate(shiftDay(w.date,6)),`<div class="endurance-run-metrics"><span>${w.runs} runs</span><span>${distance(w.distance_m)}</span><span>${time(w.seconds)}</span></div>`);break}
   case 'move':open('Move run',`<form data-endurance-form="move" data-eid="${id}">${field('Date','date','date',active().schedule.find(r=>r.workout_index===Number(id)).date,'min="'+data.today+'" required')}<div class="endurance-footer"><button class="btn">Move</button></div></form>`);break;

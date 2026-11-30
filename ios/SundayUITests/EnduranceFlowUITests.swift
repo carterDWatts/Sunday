@@ -35,6 +35,25 @@ final class EnduranceFlowUITests: XCTestCase {
             app.terminate()
         }
     }
+    @MainActor func testPausedOneMilePractice() {
+        continueAfterFailure = false
+        for theme in ["sunday", "evil-winter"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18803/__test/fresh?goal=5k&starting=practice&distance_m=1609.344&units=imperial&paused=1&theme=\(theme)"
+            app.launch()
+            XCTAssertTrue(app.buttons["Cardio"].waitForExistence(timeout: 25)); app.buttons["Cardio"].tap()
+            XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 15))
+            XCTAssertTrue(app.staticTexts["Repeat 1 mi"].exists)
+            let rule=app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "0 of 3 comfortable runs")).firstMatch
+            XCTAssertTrue(rule.waitForExistence(timeout: 10)); rule.tap()
+            XCTAssertTrue(app.staticTexts["3 consecutive comfortable runs"].waitForExistence(timeout: 5))
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.4)).tap()
+            XCTAssertTrue(app.buttons["Close"].waitForNonExistence(timeout: 5))
+            let shot=XCTAttachment(screenshot: app.screenshot()); shot.name="One-mile practice \(theme)";shot.lifetime = .keepAlways;add(shot)
+            XCTAssertTrue(app.buttons["Resume"].exists)
+            app.terminate()
+        }
+    }
     @MainActor func testPlanPreviewReviewAndReturnToToday() {
         continueAfterFailure = false
         for theme in ["sunday", "evil-winter"] {
