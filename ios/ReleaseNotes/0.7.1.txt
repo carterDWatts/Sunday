@@ -1,0 +1,1 @@
+Cardio now shows your program as a connected path from starting ability to your goal. Your current training stage and next run lead the page, with recorded growth, milestones, and the weekly schedule below. Run days are directly editable, and run previews include a logging action. Existing programs and recorded runs are preserved.
