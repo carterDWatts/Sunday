@@ -92,6 +92,7 @@ class ChatJobsTest(unittest.TestCase):
         model.assert_not_called()
 
     def test_restart_recovers_running_and_queued_without_replaying_complete(self):
+        self.wait()  # Stop the empty startup worker before seeding a simulated crash.
         with self.store.connection() as db:
             for n,status in enumerate(['complete','running','queued']):
                 rid=str(n)
