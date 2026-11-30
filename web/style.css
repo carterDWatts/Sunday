@@ -1163,6 +1163,68 @@ svg.interval-track{width:100%;display:block}.interval-track rect{fill:var(--line
 .endurance-goal-entry{width:100%;padding:12px 0;background:none;border:0;text-align:left;font:inherit;font-weight:400;line-height:1.9;color:var(--ink)}.endurance-goal-entry small{color:var(--muted)}
 .endurance-setup-steps{display:flex;gap:16px;font-size:12px;color:var(--muted);margin:0 0 22px}.endurance-setup-steps [aria-current]{color:var(--ink);border-bottom:2px solid var(--sun);padding-bottom:5px}
 .endurance-start-evidence{margin:0 0 20px}.endurance-start-evidence small,.endurance-goal-preview>small{color:var(--muted);font-size:12px}.endurance-start-evidence>.endurance-row{padding:5px 0;min-height:44px}.endurance-goal-preview{padding-top:12px;margin-top:8px;border-top:1px solid var(--line)}.endurance-goal-preview>div{margin-top:5px;font-weight:400}
-.endurance-route{display:flex;align-items:flex-start;overflow-x:auto;max-width:100%;width:100%;padding:16px 0 8px;margin:0;border:0;background:none;color:var(--muted);font:inherit;text-align:center}.route-stop{position:relative;flex:1 0 78px;font-size:11px;font-weight:400;line-height:1.4;padding:0 6px}.route-stop:before{content:'';position:absolute;left:-50%;right:50%;top:5px;height:1px;background:var(--line)}.route-stop:first-child:before{display:none}.route-stop i{position:relative;display:block;width:10px;height:10px;border:1px solid var(--line);border-radius:50%;background:var(--paper);margin:0 auto 8px}.route-stop.is-current i{border-color:var(--sun);background:var(--sun);box-shadow:0 0 0 3px var(--pale)}.route-stop.is-done i{border-color:var(--ink);background:var(--ink)}.route-stop.is-current,.route-stop.is-done{color:var(--ink)}
+/* Hallmark · pre-emit critique: P5 H4 E4 S5 R4 V4
+   macrostructure: Map / Diagram · design-system: docs/DESIGN.md
+   Program route shares Sunday typography and colors; no decorative progress. */
+.endurance-program{padding-bottom:20px}
+.endurance-program-head{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:20px}
+.endurance-program-head small{display:block;color:var(--muted);font-size:12px;margin-bottom:4px}
+.endurance-program-head h2{font-size:26px;font-weight:var(--weight-heading);letter-spacing:-.5px;line-height:1.25;margin:0;overflow-wrap:anywhere}
+.endurance-program-head>div{min-width:0}
+.endurance-program-head>button{flex:none;min-width:44px;min-height:44px}
+.endurance-program-days{display:inline-flex;align-items:center;gap:16px;min-height:44px;border:0;background:none;color:var(--muted)!important;font-size:13px;padding:4px 0}
+.endurance-route{list-style:none;margin:12px 0 0;padding:0;text-align:left}
+.endurance-route>li{position:relative;display:grid;grid-template-columns:16px minmax(0,1fr);gap:16px;padding:0 0 24px}
+.endurance-route>li:before{content:'';position:absolute;left:7px;top:12px;bottom:-8px;border-left:1px solid var(--line)}
+.endurance-route>li:last-child{padding-bottom:0}
+.endurance-route>li:last-child:before{display:none}
+.endurance-route-dot{position:relative;margin-top:7px;width:16px;height:16px;display:grid;place-items:center;border:1px solid var(--line);border-radius:50%;background:var(--paper);font-size:10px;line-height:1}
+.endurance-route-start .endurance-route-dot{width:8px;height:8px;margin:8px 4px}
+.endurance-route-current>.endurance-route-dot{background:var(--sun);border-color:var(--sun);box-shadow:0 0 0 4px var(--pale);width:10px;height:10px;margin:5px 3px}
+.endurance-route-current.is-done>.endurance-route-dot,.endurance-route-goal.is-done>.endurance-route-dot{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.endurance-route-start small{font-size:12px;color:var(--muted);display:block;margin-bottom:4px}
+.endurance-route-start>div>div{font-size:14px}
+.endurance-stage{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:14px;margin-bottom:12px}
+.endurance-stage>small{font-size:11px;color:var(--muted);white-space:nowrap}
+.endurance-route .endurance-next{padding:16px;border-radius:var(--radius-surface);margin:0;border:1px solid transparent;background:var(--pale)}
+.endurance-next-label{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:12px;margin-bottom:8px;color:var(--muted)}
+.endurance-route .endurance-target{font-size:21px;letter-spacing:-.3px;line-height:1.35;font-weight:400}
+.endurance-next-open{display:flex;align-items:center;justify-content:space-between;font-size:12px;margin-top:16px}
+.endurance-next-open>span{font-size:18px;line-height:16px}
+.endurance-next:active{opacity:.8}
+.endurance-next:focus-visible,.endurance-route-link:focus-visible,.endurance-growth:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.endurance-route-link{display:flex;justify-content:space-between;align-items:center;width:100%;border:0;background:none;text-align:left;padding:0;min-height:44px;font-size:15px;gap:12px}
+.endurance-route-link>span:first-child{display:flex;flex-direction:column;gap:3px}
+.endurance-route-link small{color:var(--muted);font-size:11px}
+.endurance-chevron{color:var(--muted);font-size:20px;line-height:1;padding-left:12px}
+.endurance-growth{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;border:0;background:none;text-align:left;padding:16px 0 0;min-height:44px;font-size:12px;color:var(--muted)!important}
+.endurance-best-value{display:block;margin-top:4px;color:var(--ink);font-size:18px;letter-spacing:-.3px}
+.endurance-growth>span:nth-child(2){text-align:right;font-size:12px}
+.endurance-growth small{font-size:11px;display:block;margin-top:4px}
+.endurance-growth .endurance-chevron{display:none}
+.endurance-growth progress{grid-column:1/-1;width:100%;height:3px;accent-color:var(--sun);border:0;border-radius:3px;background:var(--line)}
+.endurance-growth progress::-webkit-progress-bar{background:var(--line);border-radius:3px}
+.endurance-growth progress::-webkit-progress-value{background:var(--sun);border-radius:3px}
+.endurance-growth progress::-moz-progress-bar{background:var(--sun);border-radius:3px}
+.endurance-calendar{border-top:1px solid var(--quiet-rule,var(--line));padding-top:4px}
+.endurance-calendar .endurance-heading{margin-bottom:0}
+.endurance-calendar .endurance-week-head{margin-top:0}
+.endurance-calendar .endurance-heading h2,.endurance-history .endurance-heading h2{font-size:17px}
+.endurance-calendar .endurance-heading button,.endurance-history .endurance-heading button{font-size:13px;min-height:44px}
+.endurance-history{margin-top:28px}
+.endurance-history .endurance-row{font-size:14px}
+.endurance-history .endurance-row>span{min-width:0;overflow-wrap:anywhere}
+.endurance-history .endurance-row>span:last-child{flex-shrink:0}
+.endurance-history .endurance-inline{gap:4px 16px}
+.endurance-history .endurance-inline button{font-size:12px;color:var(--muted)}
+.endurance-program-empty{padding:8px 0 24px;border-bottom:1px solid var(--quiet-rule,var(--line))}
+.endurance-program-empty h2{font-size:22px;letter-spacing:-.3px;margin:12px 0 24px}
+.endurance-distance-choices{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}
+.endurance-distance-choice{border:1px solid var(--line);border-radius:var(--radius-action);min-height:44px;padding:8px 16px;background:none;font-size:14px}
+.endurance-distance-choice:active{background:var(--pale)}
+.endurance-build{display:inline-flex;align-items:center;gap:32px;min-height:44px;border-radius:var(--radius-action);font-size:14px;padding:10px 20px}
+.endurance-program .review-run{background:var(--field-bg);border:0;border-radius:var(--radius-control);padding:10px 12px;margin:8px 0 20px;font-size:14px}
+@media(max-width:360px){.endurance-route>li{gap:12px}.endurance-route .endurance-next{padding:12px}.endurance-stage{font-size:13px}.endurance-history .endurance-row small{font-size:11px}}
+
 
 .endurance-overlay .field>input[type=date]{appearance:none;-webkit-appearance:none;max-width:100%;min-width:0;min-height:44px}.endurance-overlay .field>input[type=date]::-webkit-date-and-time-value{text-align:left;min-height:24px}

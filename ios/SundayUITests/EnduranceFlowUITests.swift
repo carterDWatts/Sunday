@@ -24,6 +24,10 @@ final class EnduranceFlowUITests: XCTestCase {
             let next = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Next run")).firstMatch
             XCTAssertTrue(next.waitForExistence(timeout: 15))
             XCTAssertTrue(next.label.contains("Run 1.3 mi"))
+            XCTAssertTrue(app.staticTexts["Building distance"].exists)
+            XCTAssertTrue(app.staticTexts["2 mi continuous"].exists)
+            let program = XCTAttachment(screenshot: app.screenshot())
+            program.name = "Program route \(theme)"; program.lifetime = .keepAlways; add(program)
             XCTAssertTrue(next.label.contains("9:45–10:15 min/mi"))
             next.tap()
             XCTAssertTrue(app.staticTexts["9:45–10:15 min/mi"].waitForExistence(timeout: 5))
@@ -52,7 +56,7 @@ final class EnduranceFlowUITests: XCTestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.4)).tap()
             XCTAssertTrue(app.buttons["Close"].waitForNonExistence(timeout: 5))
             app.buttons["Cardio"].tap()
-            let next = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Run 1 of 27")).firstMatch
+            let next = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Next run")).firstMatch
             XCTAssertTrue(next.waitForExistence(timeout: 10)); next.tap()
             XCTAssertTrue(app.staticTexts["9:45–10:15 min/mi"].waitForExistence(timeout: 5))
             app.buttons["Details"].tap()
@@ -71,7 +75,7 @@ final class EnduranceFlowUITests: XCTestCase {
             app.staticTexts["Kinda easy"].tap()
             app.staticTexts["No walking in the recorded activity"].tap()
             app.buttons["Save"].tap()
-            let following = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Run 2 of 27")).firstMatch
+            let following = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Next run")).firstMatch
             XCTAssertTrue(following.waitForExistence(timeout: 10))
             XCTAssertTrue(following.label.contains("10:40–11:20 min/mi"))
             let shot = XCTAttachment(screenshot: app.screenshot())

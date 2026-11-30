@@ -119,3 +119,11 @@ Original schedules and recorded-attempt targets retain their snapshots. Explicit
 feedback edits recalculate upcoming suggestions and do not rewrite past targets.
 
 `tests/test_cardio_goals_browser.cjs` covers personal starting points, explicit recent-run confirmation, both unit settings, preview/save consistency, placeholders, invalid days, dismissal and offline creation in Chromium/WebKit and both themes. The iOS goal flow uses the actual app WebView.
+
+## Program overview
+
+Cardio presents the active program as a connected route: starting ability, current training stage and next run, next milestone, and final goal. The weekly calendar and recent recordings sit below it. Run days are directly editable from the program header; each milestone opens the existing detail overlay. Existing enrollments and schedules are unchanged by this presentation.
+
+Measured growth comes only from completed, continuous, pain-free recorded attempts in the active enrollment. The best value, change from a comparable starting baseline, and thin goal progress bar never use future prescriptions or pending reviews. The stage label comes from the next prescription; paused programs retain their stage and Resume action, and the foundation-to-distance transition retains Set current distance.
+
+`tests/test_cardio_program_browser.cjs` checks the route, goal shortcuts, preview/log access, measured growth, pending/pain/interval exclusions, paused/completed states, overlay dismissal, and responsive widths 320/375/414/768 in Chromium and WebKit, both themes. `EnduranceFlowUITests` verify the program route in the iOS WebView.
