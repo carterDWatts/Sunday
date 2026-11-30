@@ -66,9 +66,28 @@ def next_day(start,weekdays,blocked=()):
     require(False,'No available run day; change your selected days or leg-day spacing')
 
 
+def practice_stage(e, rows, cursor):
+    policy=e['plan'].get('progression_policy')
+    if not policy or policy.get('kind')!='repeat_then_build':return None
+    workouts=e['plan']['workouts'];index=min(cursor,len(workouts)-1);phase=workouts[index]['phase']
+    distance=prescription(workouts[index])['continuous_distance_m']
+    eligible=[r for r in rows if not r.get('excluded') and not r.get('skipped')
+              and r['prescription'].get('phase')==phase and r.get('completion')=='completed'
+              and r.get('continuous') and not r.get('pain') and r.get('difficulty') in (3,4)]
+    # Count consecutive comfortable exposures at this level. A hard/shortened run resets the count.
+    count=0
+    for r in rows:
+        if r.get('excluded') or r.get('skipped') or r['prescription'].get('phase')!=phase:continue
+        if r in eligible:count+=1
+        elif r.get('completion') is not None:count=0
+    following=next((prescription(w)['continuous_distance_m'] for w in workouts[index+1:] if w['phase']>phase),None)
+    return {'phase':phase,'distance_m':distance,'comfortable_runs':count,
+            'required_runs':policy['comfortable_runs'],'next_distance_m':following}
+
+
 def progress(e,rows):
     cursor=e['start_index'];reasons=[];hard=[]
-    for row in rows:
+    for position,row in enumerate(rows):
         if row.get('excluded') or row.get('skipped'):continue
         if row['workout_index']!=cursor:continue
         rating=row.get('difficulty');completed=row.get('completion')=='completed'
@@ -83,6 +102,11 @@ def progress(e,rows):
                 cursor=max(e['start_index'],cursor-1);hard=[]
                 reasons.append({'date':row['date'],'reason':'Step back after repeated difficulty'})
             else:reasons.append({'date':row['date'],'reason':'Repeat after a difficult run'})
+            continue
+        stage=practice_stage(e,rows[:position+1],cursor)
+        next_index=cursor+1
+        if stage and next_index<len(e['plan']['workouts']) and e['plan']['workouts'][next_index]['phase']>stage['phase'] and stage['comfortable_runs']<stage['required_runs']:
+            reasons.append({'date':row['date'],'reason':f"{stage['comfortable_runs']} of {stage['required_runs']} comfortable runs"})
             continue
         cursor+=1;hard=[]
     return min(cursor,len(e['plan']['workouts'])),reasons
@@ -128,7 +152,8 @@ def start(s,db,a):
     require(isinstance(a.get('plan'),dict),'Choose a plan')
     plan=plan_save(s,db,a['plan'])
     activate(s,db,{'plan_id':plan['id'],'plan_revision':plan['revision'],'expected_revision':a['expected_state_revision'],
-                    'start_date':a.get('start_date',s.current_day(db)),'start_index':a.get('start_index',0)})
+                    'start_date':a.get('start_date',s.current_day(db)),'start_index':a.get('start_index',0),
+        **({'paused':a['paused']} if 'paused' in a else {})})
     return plan
 
 
@@ -151,9 +176,12 @@ def activate(s,db,a):
     today=s.current_day(db);start=checked_date(a.get('start_date',today))
     require(plus(today,-365)<=start<=plus(today,365),'Choose a start date within one year')
     index=a.get('start_index',0);require(type(index) is int and 0<=index<len(plan['workouts']),'Choose a starting session')
+    previous=enrollment(s,db);paused=a.get('paused',bool(previous and previous.get('paused')))
+    require(type(paused) is bool,'Paused must be true or false')
     e={'id':str(uuid.uuid4()),'plan_id':plan['id'],'plan':copy.deepcopy(plan),'original_plan':copy.deepcopy(plan),
        'start_date':start,'start_index':index,'paused':False,'revision':1,'moves':{},'ignored':[]}
     e['original_schedule']=apply_paces(schedule(e,[],start)[0],paces(s,db,today))
+    e['paused']=paused;e['pause_reason']=(previous or {}).get('pause_reason') or 'Paused' if paused else None
     s.put(db,'endurance_enrollment',e['id'],e)
     current.update(enrollment_id=e['id'],revision=current['revision']+1);s.put(db,'endurance_state','current',current)
     reconcile(s,db)
@@ -198,13 +226,14 @@ def feedback(s,db,a):
     pain=a.get('pain',row.get('pain',False));continuous=a.get('continuous',row.get('continuous',False))
     require(type(pain) is bool and type(continuous) is bool,'Invalid run review')
     run=activities(s,db,s.current_day(db)).get(row['activity_id'])
-    if completion=='completed' and run and row.get('completion')!='completed':
+    e=s.get(db,'endurance_enrollment',row['enrollment_id'])
+    practice=bool(e['plan'].get('progression_policy'))
+    if completion=='completed' and run and (practice or row.get('completion')!='completed'):
         target=row['prescription']
-        require(run['moving_seconds']>=target['run_seconds']*.8 and run['distance_m']>=(target.get('distance_m') or 0)*.9,
+        require(run['moving_seconds']>=target['run_seconds']*.8 and run['distance_m']>=(target.get('distance_m') or 0)*(.98 if practice else .9),
                 'Recorded run is shorter than this session. Choose Shortened or link the correct run.')
     row.update(completion=completion,difficulty=difficulty,pain=pain,continuous=continuous,revision=row['revision']+1,updated_at=time.time())
     s.put(db,'endurance_attempt',row['id'],row)
-    e=s.get(db,'endurance_enrollment',row['enrollment_id'])
     if pain:e['paused']=True;e['pause_reason']='Pain reported'
     rows=attempts(s,db,e)
     if (state(s,db)['enrollment_id']==e['id'] and e['plan'].get('kind')=='goal' and e['plan'].get('training_stage')=='run_walk'
@@ -344,6 +373,7 @@ def overview(s,db,a=None):
     active.update(schedule=forecast,cursor=cursor,adjustments=reasons[-12:],complete=cursor>=len(e['plan']['workouts']),
                   attempts=[{**r,'activity':runs.get(r.get('activity_id'))} for r in rows if not r.get('excluded')],
                   milestones=milestones(e,rows,runs,forecast))
+    active['progression']=practice_stage(e,rows,cursor)
     active['goal_reached']=reached(e,rows,runs)
     active['needs_distance']=bool(e['plan'].get('kind')=='goal' and e['plan'].get('training_stage')=='run_walk'
                                   and active['complete'] and not active['goal_reached'])

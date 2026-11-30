@@ -34,6 +34,25 @@ def distance_workouts(baseline, target, units):
         require(len(rows)<420, 'Choose a nearer running goal first')
 
 
+def practice_workouts(start, target, units):
+    """Repeat short easy runs before building; these steps are product defaults."""
+    from endurance_plans import timed
+    unit = MILE if units == 'imperial' else 1000
+    require(unit*.1 <= start <= target <= 10000, 'Repeat-and-build supports a starting run at or below a goal up to 10K')
+    rows=[]; distance=start; phase=0
+    while True:
+        phase+=1
+        for _ in range(3):
+            row=timed([60], 'Easy run')
+            row['steps'][1]={'kind':'run','distance_m':round(distance,6)}
+            row['phase']=phase; rows.append(row)
+        if distance>=target:return rows
+        # No automatic pace increase. A full phase is repeated until ready.
+        step=unit*(.25 if distance>=unit*2.5 else .1)
+        distance=min(target,round(distance+step,6))
+        require(len(rows)<450, 'Choose a nearer running goal first')
+
+
 def build_goal(args):
     from endurance_plans import foundation
     goal_type = args.get('goal_type','5k')
@@ -45,11 +64,12 @@ def build_goal(args):
         name = f'{target/(MILE if units=="imperial" else 1000):g} {"mi" if units=="imperial" else "km"}'
     else: name,target = DISTANCES[goal_type]
     point = args.get('starting_point'); require(isinstance(point,dict), 'Choose your starting point')
-    mode = point.get('mode'); require(mode in ('new','run_walk','time','distance'), 'Choose your starting point')
+    mode = point.get('mode'); require(mode in ('new','run_walk','time','distance','practice'), 'Choose your starting point')
     clean = {'mode':mode}
-    if mode == 'distance':
+    if mode in ('distance','practice'):
         baseline = number(point.get('distance_m'), 'Comfortable continuous distance', 0)
-        rows = distance_workouts(baseline,target,units);clean['distance_m']=baseline;stage='distance'
+        rows = (practice_workouts if mode=='practice' else distance_workouts)(baseline,target,units)
+        clean['distance_m']=baseline;stage='distance'
     else:
         seconds = 0 if mode=='new' else number(point.get('seconds'),'Comfortable running time',0)
         require(mode=='new' or 0<seconds<=14400, 'Enter your comfortable running time')
@@ -62,7 +82,8 @@ def build_goal(args):
            for n,m in DISTANCES.values() if m<=target]
     if not goals or abs(goals[-1]['target']-target)>.01:
         goals.append({'metric':'continuous_distance_m','target':target,'title':name})
-    return {'goal_type':goal_type,'target_distance_m':target,'distance_units':units,
+    return {**({'progression_policy':{'kind':'repeat_then_build','comfortable_runs':3}} if mode=='practice' else {}),
+            'goal_type':goal_type,'target_distance_m':target,'distance_units':units,
             'starting_point':clean,'training_stage':stage,'name':name,'workouts':rows,'goals':goals}
 
 

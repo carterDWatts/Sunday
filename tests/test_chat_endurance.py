@@ -43,6 +43,26 @@ class ChatEnduranceTests(unittest.TestCase):
         self.assertEqual(changed['original_schedule'],active['original_schedule'])
         self.assertEqual(changed['plan']['weekdays'],[0,2,4])
 
+    def test_agent_selects_requested_start_paused_and_receives_planning_knowledge(self):
+        from chat_endurance import context, PROMPT
+        self.s.dispatch('endurance_beginner',{'request_id':'default'})
+        original=context(self.s)['active']
+        result=self.send([{'action':'endurance_start','args':{'paused':True,'plan':{
+            'kind':'goal','name':'One-mile foundation','goal_type':'5k','weekdays':[0,2,4],
+            'starting_point':{'mode':'practice','distance_m':1609.344}}}}])
+        self.assertTrue(result['saved'])
+        view=context(self.s);a=view['active']
+        self.assertTrue(a['paused']);self.assertNotEqual(a['id'],original['id'])
+        self.assertEqual(a['schedule'],[])
+        self.assertEqual([w['steps'][1]['distance_m'] for w in a['plan']['workouts'][:3]],[1609.344]*3)
+        self.assertEqual(view['planning_summary']['status'],'paused')
+        self.assertEqual(view['planning_summary']['selected_plan_id'],a['plan_id'])
+        self.assertEqual(view['planning_summary']['saved_only'][0]['id'],original['plan_id'])
+        self.assertEqual(view['planning_summary']['progression']['required_runs'],3)
+        self.assertIn('endurance_plan_save only saves a library program',PROMPT)
+        self.assertIn('NHS Couch to 5K',PROMPT)
+        self.assertIn('not proof that they can already run it',PROMPT)
+
     def test_agent_receives_learned_pace_and_can_correct_run_feedback(self):
         from chat_endurance import context
         run=self.s.dispatch('endurance_run_save',{'request_id':'pace-run','distance_m':3218.688,'moving_seconds':1200,'continuous':True,'intensity':'easy'})

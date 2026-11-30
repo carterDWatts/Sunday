@@ -82,10 +82,13 @@ def make_plan(args, old=None):
             for key in ('goal_type','target_distance_m','starting_point','distance_units'):
                 require(key not in args or args[key]==old[key],'Use Change goal to update your goal or starting point')
             extra={k:old[k] for k in ('goal_type','target_distance_m','starting_point','distance_units','training_stage')}
+            if 'progression_policy' in old:extra['progression_policy']=copy.deepcopy(old['progression_policy'])
             if 'distance_stage_baseline_m' in old:extra['distance_stage_baseline_m']=old['distance_stage_baseline_m']
         else:
             generated=build_goal(args)
             extra={k:generated[k] for k in ('goal_type','target_distance_m','starting_point','distance_units','training_stage')}
+    if kind=='goal' and not old and 'progression_policy' in generated:extra['progression_policy']=generated['progression_policy']
+    if 'workouts' in args and extra.get('progression_policy'):require(False,'Create a custom program to change repeat-and-build sessions')
     if 'workouts' in args:workouts=clean_workouts(args['workouts'],450 if kind=='goal' else 180)
     elif old:workouts=old['workouts']
     elif kind=='goal':workouts=generated['workouts']
