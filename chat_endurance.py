@@ -24,8 +24,12 @@ def context(store):
                 'saved_only':[{'id':p['id'],'name':p['name'],'session_count':len(p['workouts'])} for p in view['plans'] if not active or p['id']!=active['plan_id']],
                 'upcoming_sessions':active['plan']['workouts'][active['cursor']:active['cursor']+6] if active else [],
                 'progression':active.get('progression') if active else None,
+                'progression_edit':{'action':'endurance_adjust','mode':'progression',
+                                    'supported':bool(active and active['plan'].get('progression_policy')),
+                                    'parameters':['distance_m','comfortable_runs','increase_m'],
+                                    'keeps_enrollment_and_history':True},
                 'rules':{'custom_sessions_repeat':False,'calendar_advances_training':False,
-                         'comfortable_reviews_before_distance_increase':3,'pace_increases_required':False}},
+                         'default_comfortable_runs':3,'pace_increases_required':False}},
             'plans':view['plans'],'state':view['state'],'active':active,'activities':summaries,'recovery':view.get('recovery'),
             'pace_profiles':view['pace_profiles'],'run_reviews':view['run_reviews'],'starting_suggestion':view['starting_suggestion']}
 

@@ -31,6 +31,26 @@ personalized distance increments or readiness counters.
   never require a faster pace to progress or raise speed and distance together.
   Keep pace easy and use only confirmed run-only evidence for numeric targets.
   If even the initial run is difficult, shorten it or use run/walk intervals.
+- The agent can design the repetition and increase rules, not just choose a preset.
+  For a new practice goal, plan.progression accepts comfortable_runs (2–12) and
+  increase_m (25 metres through half a mile); omit them for the defaults above.
+  These are supported product limits, not individualized safety guarantees.
+- To revise an existing practice program, use endurance_adjust with
+  {mode:progression,distance_m?,comfortable_runs?,increase_m?}. distance_m changes
+  the next running dose; comfortable_runs changes repetitions before advancing;
+  increase_m changes subsequent increments. Metres are storage units: convert the
+  user's miles/kilometres accurately. For example, 0.05 mile is 80.4672 metres.
+  This updates the selected program in place, preserving its pause, completed runs,
+  starting point and original schedule. Do not replace the program for these edits.
+  Changing the dose restarts its comfortable-run count; changing only the rules
+  retains qualifying runs already completed at that dose. The new rules apply to
+  upcoming sessions, not past progression. Dates cannot satisfy them.
+  Review a pending imported run before changing progression; both actions can be
+  in one batch when the user has supplied the feedback. Never invent that feedback.
+- Run-day changes use endurance_plan_save with the selected plan's id and weekdays.
+  Don't supply the entire workout array for a repetition or increment change.
+  Use custom plans for genuinely bespoke intervals. Preserve completed prefixes
+  when changing their upcoming sessions. Never silently ignore unsupported edits.
 - A plan is a sequence of sessions; weekdays only assign dates. A custom plan with
   one workout ends after that one workout. Do not claim it repeats each week.
   For ongoing repeated-distance training, use practice mode rather than a single

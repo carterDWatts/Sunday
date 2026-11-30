@@ -26,6 +26,22 @@ const base='http://127.0.0.1:18803';
   }
   assert.equal(await p.evaluate(()=>data.endurance.active.attempts.length),3);assert.equal(await p.evaluate(()=>data.endurance.active.progression.comfortable_runs),0);
   await p.getByRole('button',{name:'Today',exact:true}).tap();await p.getByRole('button',{name:'Cardio',exact:true}).tap();assert.match(await p.locator('.endurance-next').innerText(),/Run 1.1 mi/);
+  // The same validated action used by chat updates the existing screen and rules.
+  const id=await p.evaluate(()=>data.endurance.active.id);
+  await p.evaluate(async()=>{
+   const a=data.endurance.active;
+   await request('/api/endurance/action',{account_id:data.account.id,action:'endurance_adjust',args:{
+    request_id:crypto.randomUUID(),enrollment_id:a.id,expected_revision:a.revision,
+    mode:'progression',comfortable_runs:6,increase_m:80.4672}});
+   data.endurance=await request('/api/endurance');render();
+  });
+  assert.equal(await p.evaluate(()=>data.endurance.active.id),id);
+  assert.equal(await p.evaluate(()=>data.endurance.active.attempts.length),3);
+  assert.match(await p.locator('.endurance-progression-rule').innerText(),/0 of 6 comfortable runs.*1.15 mi/s);
+  assert.equal(await p.locator('.endurance-repeat-dots i').count(),6);
+  await tap('progression');assert.match(await p.locator('#modal').innerText(),/6 consecutive comfortable runs/);await p.touchscreen.tap(2,180);
+  await p.reload();await p.getByRole('button',{name:'Cardio',exact:true}).tap();
+  assert.match(await p.locator('.endurance-progression-rule').innerText(),/0 of 6 comfortable runs.*1.15 mi/s);
   assert.deepEqual(errors,[]);console.log(engine.name(),theme,'paused preview, repeated miles, review gate, small increase and persistence passed');
  }catch(e){await p.screenshot({path:'/tmp/cardio-practice-failure.png'});throw e}finally{await browser.close()}
 }})().catch(e=>{console.error(e);process.exit(1)});

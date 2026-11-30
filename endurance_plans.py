@@ -73,6 +73,8 @@ def prescription(row):
 
 def make_plan(args, old=None):
     old=old or {};kind=args.get('kind',old.get('kind','foundation'))
+    require('progression' not in args or kind=='goal','Repetition settings require a practice goal')
+    require(not old or 'progression' not in args,'Use endurance_adjust mode:progression to update upcoming progression')
     require(kind in ('foundation','5k','10k','custom','goal'),'Choose a running plan')
     if old:require(kind==old['kind'],'Create a new plan to change its goal')
     extra={}

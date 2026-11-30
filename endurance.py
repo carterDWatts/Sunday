@@ -6,7 +6,7 @@ import uuid
 from grocery import require, checked_date, number
 from endurance_plans import make_plan, prescription
 from endurance_pace import learn_paces, apply_paces
-from endurance_goals import starting_suggestion, reached, distance_workouts
+from endurance_goals import starting_suggestion, reached, distance_workouts, practice_workouts, practice_settings
 
 WRITE_ACTIONS={'endurance_beginner','endurance_start','endurance_plan_save','endurance_plan_delete','endurance_activate','endurance_adjust','endurance_feedback','endurance_run_save','endurance_run_review'}
 
@@ -81,8 +81,11 @@ def practice_stage(e, rows, cursor):
         if r in eligible:count+=1
         elif r.get('completion') is not None:count=0
     following=next((prescription(w)['continuous_distance_m'] for w in workouts[index+1:] if w['phase']>phase),None)
+    required=policy['comfortable_runs']
+    for rule in policy.get('rules',[]):
+        if rule['from_index']<=index:required=rule['comfortable_runs']
     return {'phase':phase,'distance_m':distance,'comfortable_runs':count,
-            'required_runs':policy['comfortable_runs'],'next_distance_m':following}
+            'required_runs':required,'next_distance_m':following}
 
 
 def progress(e,rows):
@@ -90,6 +93,8 @@ def progress(e,rows):
     for position,row in enumerate(rows):
         if row.get('excluded') or row.get('skipped'):continue
         if row['workout_index']!=cursor:continue
+        if (e['plan'].get('progression_policy') and cursor<len(e['plan']['workouts'])
+                and row['prescription'].get('phase')!=e['plan']['workouts'][cursor]['phase']):continue
         rating=row.get('difficulty');completed=row.get('completion')=='completed'
         if row.get('pain'):
             reasons.append({'date':row['date'],'reason':'Pain reported'});continue
@@ -105,7 +110,8 @@ def progress(e,rows):
             continue
         stage=practice_stage(e,rows[:position+1],cursor)
         next_index=cursor+1
-        if stage and next_index<len(e['plan']['workouts']) and e['plan']['workouts'][next_index]['phase']>stage['phase'] and stage['comfortable_runs']<stage['required_runs']:
+        edit_boundary=any(rule['from_index']==next_index for rule in e['plan'].get('progression_policy',{}).get('rules',[]))
+        if stage and not edit_boundary and next_index<len(e['plan']['workouts']) and e['plan']['workouts'][next_index]['phase']>stage['phase'] and stage['comfortable_runs']<stage['required_runs']:
             reasons.append({'date':row['date'],'reason':f"{stage['comfortable_runs']} of {stage['required_runs']} comfortable runs"})
             continue
         cursor+=1;hard=[]
@@ -256,6 +262,35 @@ def extend_distance(s,db,e,baseline):
     if s.get(db,'endurance_plan',e['plan_id']):s.put(db,'endurance_plan',e['plan_id'],plan)
 
 
+def revise_progression(s,db,e,rows,cursor,a):
+    plan=copy.deepcopy(e['plan']);old=plan.get('progression_policy')
+    require(old and old.get('kind')=='repeat_then_build','Progression changes require a repeat-and-build program')
+    require(cursor<len(plan['workouts']),'This program is complete')
+    require(not any(not r.get('excluded') and not r.get('skipped') and r.get('completion') is None for r in rows),
+            'Review the pending run before changing progression')
+    require(any(k in a for k in ('distance_m','comfortable_runs','increase_m')),'Choose a progression change')
+    stage=practice_stage(e,rows,cursor)
+    policy=practice_settings({k:a.get(k,old.get(k)) for k in ('comfortable_runs','increase_m')})
+    distance=number(a.get('distance_m',stage['distance_m']),'Next running distance',0)
+    same=abs(distance-stage['distance_m'])<.001
+    upcoming=practice_workouts(distance,plan['target_distance_m'],plan['distance_units'],policy)
+    # New prescriptions get unique phases so old attempts cannot satisfy a changed dose.
+    next_phase=max([w['phase'] for w in plan['workouts']]+[r['prescription'].get('phase',0) for r in rows])+1
+    first_phase=stage['phase'] if same else next_phase
+    if not same:next_phase+=1
+    credited=stage['comfortable_runs'] if same else 0
+    skip=min(credited,policy['comfortable_runs']-1)
+    upcoming=upcoming[skip:]
+    for w in upcoming:w['phase']=first_phase if w['phase']==1 else next_phase+w['phase']-2
+    rules=[r for r in old.get('rules',[{'from_index':0,'comfortable_runs':old['comfortable_runs']}]) if r['from_index']<cursor]
+    rules.append({'from_index':cursor,'comfortable_runs':policy['comfortable_runs']})
+    policy['rules']=rules
+    plan.update(workouts=plan['workouts'][:cursor]+upcoming,progression_policy=policy,revision=plan['revision']+1)
+    e['plan']=plan
+    e['moves']={k:v for k,v in e.get('moves',{}).items() if int(k)<cursor}
+    s.put(db,'endurance_plan',plan['id'],plan)
+
+
 def adjust(s,db,a):
     e=enrollment(s,db);require(e,'Choose an active plan');revision(e,a,'Schedule')
     require(a.get('enrollment_id')==e['id'],'Active plan changed; refresh first')
@@ -264,6 +299,9 @@ def adjust(s,db,a):
     forecast,cursor,_=schedule(e,rows,today,runs=runs)
     if mode in ('pause','resume'):
         e['paused']=mode=='pause';e['pause_reason']='Paused' if e['paused'] else None
+    elif mode=='progression':
+        require(not reached(e,rows,runs),'This running goal is already reached')
+        revise_progression(s,db,e,rows,cursor,a)
     elif mode=='baseline':
         require(e['plan'].get('kind')=='goal' and e['plan'].get('training_stage')=='run_walk'
                 and cursor>=len(e['plan']['workouts']) and not reached(e,rows,runs),'A current distance is not needed')

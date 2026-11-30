@@ -100,6 +100,20 @@ not select a program; weekdays do not make a one-session custom plan recur.
 The agent receives selection status, near-term prescriptions, readiness conditions
 and `cardio-reference.md`, which separates NHS/Mayo guidance from Sunday's rules.
 
+The agent can choose a practice goal's `progression:{comfortable_runs,increase_m}`
+when creating it. The defaults remain three runs and the unit-based steps above.
+Supported customization is 2–12 comfortable runs and increments from 25 metres to
+half a mile. These limits describe application support, not medical clearance.
+
+`endurance_adjust {mode:progression,distance_m?,comfortable_runs?,increase_m?}`
+rebuilds the upcoming portion of a selected practice program. It retains the same
+enrollment, completed prescriptions, original schedule, recorded runs and pause.
+Rule-only changes retain qualifying exposures at the current dose. A changed dose
+gets a fresh phase and cannot reuse old attempts as evidence. Rule boundaries keep
+past advancement from being recalculated under newly requested repetition counts;
+correcting a past review can still reduce progress. Pending runs must be reviewed
+first. No program data is migrated or personalized by deployment.
+
 ## Storage and sync
 
 Plans, enrollment snapshots, attempts and activities have independent document
@@ -165,3 +179,15 @@ Measured growth comes only from completed, continuous, pain-free recorded attemp
 `tests/test_cardio_program_browser.cjs` checks the route, preview/log access, measured growth, pending/pain/interval exclusions, paused/completed states, overlay dismissal, and responsive widths 320/375/414/768 in Chromium and WebKit, both themes. `EnduranceFlowUITests` verify the program route in the iOS WebView.
 
 `tests/test_cardio_practice.py` covers repeated-distance readiness, missing and corrected feedback, difficult/shortened runs, pauses and account-local selection. `tests/test_cardio_practice_browser.cjs` exercises three recorded mile runs through the real UI, their reviews, the 1.1-mile unlock, paused previews and overlays in both themes/engines. The iOS suite also verifies the paused one-mile plan.
+
+`tests/test_cardio_agent_progression.py` checks in-place edits, credited runs,
+history, pause and review preservation, invalid/stale proposals, atomic saves and
+idempotent chat retries. `tests/evaluate_cardio_agent.py` is an opt-in real-model
+evaluation: it creates disposable synthetic stores and runs multi-turn creation,
+schedule/progression edits, metric targets, history preservation and custom
+intervals through `Chat.send`. Its remote helper calls only `Chat.model` with the
+synthetic context; account configuration selects model credentials, never a live
+database. It accepts no database path and applies every result locally.
+
+Run with `python3 tests/evaluate_cardio_agent.py --ssh-host HOST --container CONTAINER
+--connection-account ACCOUNT --output runtime/cardio-agent-evaluation.json`.

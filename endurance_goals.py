@@ -34,21 +34,35 @@ def distance_workouts(baseline, target, units):
         require(len(rows)<420, 'Choose a nearer running goal first')
 
 
-def practice_workouts(start, target, units):
+def practice_settings(value=None):
+    value={} if value is None else value
+    require(isinstance(value,dict) and not set(value)-{'comfortable_runs','increase_m'}, 'Choose repetition count and distance increase')
+    count=value.get('comfortable_runs',3)
+    require(type(count) is int and 2<=count<=12, 'Choose 2–12 comfortable runs before increasing distance')
+    step=value.get('increase_m')
+    if step is not None:
+        step=number(step,'Distance increase',0)
+        require(25<=step<=MILE*.5, 'Choose a distance increase between 25 metres and half a mile')
+    return {'kind':'repeat_then_build','comfortable_runs':count,**({'increase_m':step} if step is not None else {})}
+
+
+def practice_workouts(start, target, units, policy=None):
     """Repeat short easy runs before building; these steps are product defaults."""
     from endurance_plans import timed
     unit = MILE if units == 'imperial' else 1000
     require(unit*.1 <= start <= target <= 10000, 'Repeat-and-build supports a starting run at or below a goal up to 10K')
+    policy=policy or practice_settings()
     rows=[]; distance=start; phase=0
     while True:
         phase+=1
-        for _ in range(3):
+        for _ in range(policy['comfortable_runs']):
             row=timed([60], 'Easy run')
             row['steps'][1]={'kind':'run','distance_m':round(distance,6)}
             row['phase']=phase; rows.append(row)
+        require(len(rows)<=450, 'Choose a nearer running goal or fewer repetitions')
         if distance>=target:return rows
         # No automatic pace increase. A full phase is repeated until ready.
-        step=unit*(.25 if distance>=unit*2.5 else .1)
+        step=policy.get('increase_m',unit*(.25 if distance>=unit*2.5 else .1))
         distance=min(target,round(distance+step,6))
         require(len(rows)<450, 'Choose a nearer running goal first')
 
@@ -65,10 +79,12 @@ def build_goal(args):
     else: name,target = DISTANCES[goal_type]
     point = args.get('starting_point'); require(isinstance(point,dict), 'Choose your starting point')
     mode = point.get('mode'); require(mode in ('new','run_walk','time','distance','practice'), 'Choose your starting point')
+    require('progression' not in args or mode=='practice','Repetition settings require a practice starting point')
+    policy=practice_settings(args.get('progression')) if mode=='practice' else None
     clean = {'mode':mode}
     if mode in ('distance','practice'):
         baseline = number(point.get('distance_m'), 'Comfortable continuous distance', 0)
-        rows = (practice_workouts if mode=='practice' else distance_workouts)(baseline,target,units)
+        rows = practice_workouts(baseline,target,units,policy) if mode=='practice' else distance_workouts(baseline,target,units)
         clean['distance_m']=baseline;stage='distance'
     else:
         seconds = 0 if mode=='new' else number(point.get('seconds'),'Comfortable running time',0)
@@ -82,7 +98,7 @@ def build_goal(args):
            for n,m in DISTANCES.values() if m<=target]
     if not goals or abs(goals[-1]['target']-target)>.01:
         goals.append({'metric':'continuous_distance_m','target':target,'title':name})
-    return {**({'progression_policy':{'kind':'repeat_then_build','comfortable_runs':3}} if mode=='practice' else {}),
+    return {**({'progression_policy':policy} if policy else {}),
             'goal_type':goal_type,'target_distance_m':target,'distance_units':units,
             'starting_point':clean,'training_stage':stage,'name':name,'workouts':rows,'goals':goals}
 
