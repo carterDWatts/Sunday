@@ -1,0 +1,1 @@
+The agent can build and revise running progression in chat, including repetitions, distance increases and the next running distance. Changes retain completed runs and pauses. Verified with isolated real-agent conversations, browser and iPhone regression tests.
