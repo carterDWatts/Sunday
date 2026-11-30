@@ -12,3 +12,9 @@
 # Health data access
 
 - Fix missing agent context by retrieving existing records. Keep daily measurements and DXA scans as independent source records; never create implicit scan/day pairings, calibrations or combined measurements. Do not invent relationships to compensate for inaccessible history.
+
+# In-app agent ownership
+
+- Fix the agent's context, actions and verification when an in-app conversation fails. Turn failed conversations into tests with synthetic records in disposable stores.
+- Do not repair or personalize the user's live programs, records or chat as part of a code fix. The in-app agent owns those changes through the user's conversation. Direct intervention requires an explicit request.
+- Live-model evaluations may use the configured model connection, but must send only synthetic context and apply responses only to disposable test stores. Never point an evaluation at a live account database.
