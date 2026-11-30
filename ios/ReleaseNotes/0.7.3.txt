@@ -1,0 +1,1 @@
+Cardio shows the next few training sessions separately from long-term milestones. Repeated-distance programs build comfort at the starting distance before small increases. The agent has running guidance and can select a replacement program while keeping it paused. Paused programs show their upcoming training without scheduling runs.
