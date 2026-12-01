@@ -1233,6 +1233,7 @@ svg.interval-track{width:100%;display:block}.interval-track rect{fill:var(--line
 .endurance-following-run small{font-size:11px;color:var(--muted);text-align:right}
 .endurance-progression-rule{display:grid;grid-template-columns:1fr auto;width:100%;gap:6px 12px;text-align:left;border:0;background:none;padding:16px 0 4px;font-size:12px;min-height:44px;font-weight:400}
 .endurance-progression-rule>small{font-size:11px;color:var(--muted)}
+.endurance-coach-status{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:44px;border:0;background:none;padding:8px 0;color:var(--muted);font-size:12px;font-weight:400;text-align:left}
 .endurance-progression-rule>.endurance-chevron{grid-column:2;grid-row:1/3;align-self:center}
 .endurance-repeats{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .endurance-repeat-dots{display:flex;gap:4px}.endurance-repeat-dots i{height:6px;width:6px;border-radius:50%;background:var(--line)}.endurance-repeat-dots i.done{background:var(--sun)}

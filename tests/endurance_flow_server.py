@@ -44,6 +44,22 @@ def main():
                     if 'active' in q:
                         day=today.weekday()
                         store.dispatch('endurance_start',{'request_id':'start','expected_state_revision':0,'plan':{'expected_revision':0,'weekdays':sorted([day,(day+2)%7,(day+4)%7])}})
+                    if 'coach' in q:
+                        from cardio_coach import CardioCoach
+                        active=store.dispatch('endurance')['active']
+                        run=store.dispatch('endurance_run_save',{'request_id':'coach-run','date':active['original_schedule'][0]['date'],
+                            'distance_m':1609.344,'moving_seconds':1000})
+                        attempt=store.dispatch('endurance')['active']['attempts'][-1]
+                        store.dispatch('endurance_feedback',{'request_id':'coach-feedback','id':attempt['id'],'expected_revision':attempt['revision'],
+                            'completion':'completed','continuous':True,'difficulty':1})
+                        worker=CardioCoach(store,model=lambda messages:{'message':'I shortened your next runs to 0.75 mile after the difficult mile.',
+                            'evidence_ids':[run['id']],'changes':[{'action':'endurance_adjust','args':{'mode':'progression','distance_m':1207.008}}]})
+                        worker.drain_one(store,server.auth.account(token)['id'],now=time.time()+30)
+                        if 'target_seconds' in q:
+                            active=store.dispatch('endurance')['active']
+                            store.dispatch('endurance_adjust',{'request_id':'target-time','mode':'pace',
+                                'enrollment_id':active['id'],'expected_revision':active['revision'],
+                                'target_seconds':float(q['target_seconds'][0]),'distance_m':1609.344})
                     return self.redirect('/',[self.cookie(token)])
                 return super().do_GET()
         server.RequestHandlerClass=Handler

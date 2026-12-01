@@ -1,6 +1,34 @@
 import XCTest
 
 final class EnduranceFlowUITests: XCTestCase {
+    @MainActor func testAutomaticCoachingUpdate() {
+        continueAfterFailure = false
+        for theme in ["sunday", "evil-winter"] {
+            let app=XCUIApplication()
+            app.launchEnvironment["SUNDAY_TEST_URL"]="http://127.0.0.1:18803/__test/fresh?goal=5k&starting=practice&distance_m=1609.344&units=imperial&backdate=7&coach=1&target_seconds=1200&theme=\(theme)"
+            app.launch()
+            XCTAssertTrue(app.buttons["Cardio"].waitForExistence(timeout:25));app.buttons["Cardio"].tap()
+            let update=app.buttons.matching(NSPredicate(format:"label CONTAINS %@","Plan updated")).firstMatch
+            XCTAssertTrue(update.waitForExistence(timeout:15))
+            let next=app.buttons.matching(NSPredicate(format:"label CONTAINS %@","Next run")).firstMatch
+            if !next.isHittable {app.swipeDown()}
+            next.tap()
+            XCTAssertTrue(app.staticTexts["20:00 min/mi"].waitForExistence(timeout:5))
+            app.buttons["Details"].tap()
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@","Target time 15:00")).firstMatch.waitForExistence(timeout:5))
+            app.coordinate(withNormalizedOffset:CGVector(dx:0.005,dy:0.4)).tap()
+            if !update.isHittable {app.swipeUp()}
+            update.tap()
+            XCTAssertTrue(app.staticTexts["I shortened your next runs to 0.75 mile after the difficult mile."].waitForExistence(timeout:5))
+            let shot=XCTAttachment(screenshot:app.screenshot());shot.name="Automatic coaching \(theme)";shot.lifetime = .keepAlways;add(shot)
+            app.coordinate(withNormalizedOffset:CGVector(dx:0.005,dy:0.4)).tap()
+            XCTAssertTrue(app.buttons["Close"].waitForNonExistence(timeout:5))
+            app.buttons["Chat"].tap()
+            XCTAssertTrue(app.staticTexts["I shortened your next runs to 0.75 mile after the difficult mile."].waitForExistence(timeout:10))
+            XCTAssertFalse(app.buttons["Edit message"].exists)
+            app.terminate()
+        }
+    }
     @MainActor func testBeginnerProgramAndChatSetup() {
         continueAfterFailure = false
         for theme in ["sunday", "evil-winter"] {

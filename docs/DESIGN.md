@@ -90,6 +90,12 @@ Chat photos open in a compact image overlay over the unchanged conversation, wit
 
 ## Cardio
 
+Automatic running reviews use a quiet status row opening the shared compact overlay.
+The explanation is an actual saved decision, not generic coaching copy. Applied
+changes also appear as assistant-only chat updates: no invented user message or Edit
+message control. Keep the composer, reading position, character and draft intact.
+The program menu can pause automatic adjustments separately from pausing the program.
+
 Running has its own main navigation icon, plans, schedule, history and progression. Keep it out of Train and out of lifting program calculations. Today shows a run below the lifting entry on days with a scheduled or recorded run. Both use the same light row layout; Cardio uses a shoe outline. Rest days do not add a running row. A running plan never changes lifting completion, volume, rest timers or schedule. Reuse shared theme tokens, compact overlays and input behavior.
 
 Cardio prescriptions lead with the actual running target and effort, such as “Run 2 mi” with “9:45–10:15 min/mi,” shared by Today, the Cardio home, schedule and preview. Repeated run/walk sessions show the run target, repeat count and walking break. Full intervals, warm-up and cooldown stay under Details. Never present total time including walks as continuous running, collapse mixed intervals into a continuous target, or invent a numeric pace from an aggregate run/walk recording.
