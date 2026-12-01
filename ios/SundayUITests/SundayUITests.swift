@@ -491,7 +491,7 @@ final class SundayUITests: XCTestCase {
             let today = app.buttons["Today"]
             XCTAssertTrue(today.waitForExistence(timeout: 20))
             today.tap()
-            let targets = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Temporary targets")).firstMatch
+            let targets = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Weekly targets")).firstMatch
             XCTAssertTrue(targets.waitForExistence(timeout: 5))
             XCTAssertTrue(targets.label.contains("1,725"))
             targets.tap()
@@ -500,6 +500,15 @@ final class SundayUITests: XCTestCase {
             attachment.name = "Temporary targets "+theme
             attachment.lifetime = .keepAlways
             add(attachment)
+            let next = app.buttons["Next week"]
+            let previous = app.buttons["Previous week"]
+            XCTAssertTrue(next.isHittable)
+            next.tap()
+            next.tap()
+            XCTAssertTrue(app.buttons["Set dates in chat"].exists)
+            previous.tap()
+            previous.tap()
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "1,100 cal shared")).firstMatch.exists)
             app.buttons["Adjust in chat"].tap()
             XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 5))
             app.terminate()
