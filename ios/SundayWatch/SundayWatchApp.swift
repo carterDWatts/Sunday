@@ -36,7 +36,7 @@ struct WatchHome: View {
                             if let run = today.run { item("Cardio", run, "shoe") }
                         } else { Text("Open Sunday on your iPhone to sync Today.").foregroundStyle(.secondary) }
                         connectionStatus
-                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 7).padding(.bottom, 14)
                 }.navigationTitle("Today")
             }.tag(0)
             NavigationStack {
@@ -45,7 +45,7 @@ struct WatchHome: View {
                         if let lift = connection.dashboard.workout {
                             Text(lift.title).font(.headline)
                             Text("\(lift.completed) of \(lift.total) sets").font(.caption).foregroundStyle(.secondary)
-                            ProgressView(value: Double(lift.completed), total: Double(max(1, lift.total))).tint(accent)
+                            bar(Double(lift.completed) / Double(max(1, lift.total)))
                             if let end = lift.restEnd {
                                 TimelineView(.periodic(from: .now, by: 1)) { tick in
                                     if end > tick.date.timeIntervalSince1970 {
@@ -67,7 +67,7 @@ struct WatchHome: View {
                             Text("Start a workout on your iPhone.").foregroundStyle(.secondary)
                         }
                         connectionStatus
-                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 7).padding(.bottom, 14)
                 }.navigationTitle("Lifting")
             }.tag(1)
         }
@@ -106,6 +106,13 @@ struct WatchHome: View {
             Text(value)
         }
     }
+    private func bar(_ fraction: Double) -> some View {
+        GeometryReader { area in
+            Capsule().fill(accent.opacity(0.2)).overlay(alignment: .leading) {
+                Capsule().fill(accent).frame(width: area.size.width * fraction)
+            }
+        }.frame(height: 3).accessibilityHidden(true)
+    }
     private func rest(_ lift: WatchLift, remaining: Double) -> some View {
         let seconds = Int(ceil(remaining))
         return VStack(alignment: .leading, spacing: 5) {
@@ -114,7 +121,7 @@ struct WatchHome: View {
                 Spacer()
                 Text(verbatim: String(format: "%d:%02d", seconds / 60, seconds % 60)).monospacedDigit()
             }
-            ProgressView(value: min(1, remaining / max(1, lift.restDuration ?? remaining))).tint(accent)
+            bar(min(1, remaining / max(1, lift.restDuration ?? remaining)))
             HStack(spacing: 3) {
                 Button("−10") { connection.perform(.less) }.accessibilityLabel("Subtract ten seconds")
                 Button("+10") { connection.perform(.more) }.accessibilityLabel("Add ten seconds")

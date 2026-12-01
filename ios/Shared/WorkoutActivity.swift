@@ -75,24 +75,27 @@ extension Notification.Name {
         if let activity=Activity<WorkoutActivityAttributes>.activities.first(where:{$0.attributes.workoutID==w.id}) { await activity.update(content) }
         else if ActivityAuthorizationInfo().areActivitiesEnabled { _ = try? Activity.request(attributes:WorkoutActivityAttributes(workoutID:w.id),content:content,pushType:nil) }
     }
-    static func perform(workoutID:String,action:String,token:String?) async {
-        guard var w=snapshot,w.id==workoutID else { return }
+    static func record(workoutID:String,action:String,token:String?) -> Bool {
+        guard var w=snapshot,w.id==workoutID else { return false }
         if action=="complete" {
-            guard let token,let index=w.sets.firstIndex(where:{$0.token==token}),!w.sets[index].completed,w.sets[index].valid else { return }
+            guard let token,let index=w.sets.firstIndex(where:{$0.token==token}),!w.sets[index].completed,w.sets[index].valid else { return false }
             w.sets[index].completed=true
             w.restDuration=w.sets[index].rest
             w.restEnd=w.sets[index].rest>0 ? Date().timeIntervalSince1970+w.sets[index].rest : nil
             w.restSet=token
         } else if action=="skip" { w.restEnd=nil;w.restDuration=nil;w.restSet=nil }
         else if action=="more" || action=="less" {
-            guard let end=w.restEnd,end>Date().timeIntervalSince1970 else { return }
+            guard let end=w.restEnd,end>Date().timeIntervalSince1970 else { return false }
             let delta:Double=action=="more" ? 10 : -10
             w.restEnd=max(Date().timeIntervalSince1970,end+delta);w.restDuration=max(1,(w.restDuration ?? 120)+delta)
-        } else { return }
+        } else { return false }
         snapshot=w
         var queue=actions;queue.append(.init(id:UUID().uuidString,account:w.account,workoutID:w.id,action:action,setToken:token,restEnd:w.restEnd,restDuration:w.restDuration,restSet:w.restSet));actions=queue
-        await updateActivity()
         NotificationCenter.default.post(name:Notification.Name("SundayWorkoutAction"),object:nil)
+        return true
+    }
+    static func perform(workoutID:String,action:String,token:String?) async {
+        if record(workoutID:workoutID,action:action,token:token) { await updateActivity() }
     }
 }
 struct WorkoutControlIntent: LiveActivityIntent {

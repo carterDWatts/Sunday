@@ -7,6 +7,7 @@ final class SundayWatchPhone: NSObject, WCSessionDelegate {
     private let key = "sunday.watch.dashboard"
     private var dashboard: WatchDashboard
     private let session: WCSession?
+    var refreshToday: (() -> Void)?
 
     override init() {
         dashboard = UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(WatchDashboard.self, from: $0) } ?? WatchDashboard()
@@ -55,9 +56,14 @@ final class SundayWatchPhone: NSObject, WCSessionDelegate {
     }
 
     func handle(_ command: WatchCommand) async -> WatchReply {
-        guard command.action != .refresh else { return WatchReply(dashboard: dashboard) }
-        guard let account = dashboard.today?.account, command.account == account,
-              let workout = WorkoutActivityStore.snapshot, workout.account == account, command.workoutID == workout.id else {
+        if command.action == .refresh {
+            refreshToday?()
+            return WatchReply(dashboard: dashboard)
+        }
+        guard let account = dashboard.today?.account, command.account == account else {
+            return WatchReply(dashboard: dashboard, error: "Open Sunday on your iPhone to sync your account.")
+        }
+        guard let workout = WorkoutActivityStore.snapshot, workout.account == account, command.workoutID == workout.id else {
             return WatchReply(dashboard: dashboard, error: "This workout has changed.")
         }
         if command.action == .complete {
@@ -65,12 +71,15 @@ final class SundayWatchPhone: NSObject, WCSessionDelegate {
                 return WatchReply(dashboard: dashboard, error: "This set has changed.")
             }
         } else {
-            guard let end = workout.restEnd, end > Date().timeIntervalSince1970, end == command.restEnd,
+            guard let end = workout.restEnd, end > Date().timeIntervalSince1970, let expected = command.restEnd, abs(end - expected) < 0.001,
                   let restSet = workout.restSet, restSet == command.token else {
                 return WatchReply(dashboard: dashboard, error: "The rest timer has changed.")
             }
         }
-        await WorkoutActivityStore.perform(workoutID: workout.id, action: command.action.rawValue, token: command.token)
+        guard WorkoutActivityStore.record(workoutID: workout.id, action: command.action.rawValue, token: command.token) else {
+            return WatchReply(dashboard: dashboard, error: "This workout has changed.")
+        }
+        Task { await WorkoutActivityStore.updateActivity() }
         workoutChanged()
         return WatchReply(dashboard: dashboard)
     }

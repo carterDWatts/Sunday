@@ -30,6 +30,7 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
         // Only this app's exact origin can call the native bridge.
         let script = """
         if (location.origin === new URL('\(AppConfiguration.origin.absoluteString)').origin) {
+          window.sundayNativeWatch = true;
           window.sundayNativeVoice = true;
           window.sundayNativeReplyNotifications = true;
           window.sundayNativeRestAlerts = true;
@@ -40,6 +41,9 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
         """
         config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         webView = SundayWebView(frame: .zero, configuration: config)
+        SundayWatchPhone.shared.refreshToday = { [weak webView] in
+            webView?.evaluateJavaScript("if (typeof data !== 'undefined' && data) void refreshNavigation().then(() => publishWatchToday())", completionHandler: nil)
+        }
         SundayReplyNotifications.shared.webView = webView
         voiceBridge = SundayVoiceBridge(webView: webView)
         workoutBridge = SundayWorkoutBridge(webView: webView)

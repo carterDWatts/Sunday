@@ -222,6 +222,7 @@ function todayFood(){
 }
 let lastWatchToday;
 function publishWatchToday(signedOut=false){
+ if(!window.sundayNativeWatch)return;
  const native=window.webkit?.messageHandlers?.sunday;
  if(!native)return;
  let snapshot=null;
