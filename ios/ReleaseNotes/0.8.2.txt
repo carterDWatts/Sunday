@@ -1,0 +1,3 @@
+Long workout names wrap inside their Watch buttons. Preview the exercises before you start, then tap the weight and reps to edit your current set. The rest timer sits beneath the set you just finished.
+
+Add Today’s nutrition to your watch face or Smart Stack for calories and protein. Tap it to open Today.
