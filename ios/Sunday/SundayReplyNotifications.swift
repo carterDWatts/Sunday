@@ -90,6 +90,7 @@ import WebKit
 
 final class SundayAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        SundayWatchPhone.shared.start()
         _ = SundayRestAlerts.shared
         if let info = launchOptions?[.remoteNotification] as? [AnyHashable: Any] { SundayReplyNotifications.shared.open(info) }
         return true

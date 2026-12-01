@@ -44,12 +44,17 @@ window.sundayEndurance=(()=>{
   return ` ${track(p)}<ul class="endurance-intervals">${head}${rows.join('')}${tail}</ul>`;
  }
  function pending(){const n=queue().length;return n?button(`${n} pending save${n===1?'':'s'}`,'pending','','endurance-pending'):''}
- function today(){
+ function todaySummary(){
   const a=active(),attempt=a?.attempts.find(r=>r.date===data.today&&!r.skipped),scheduled=!a?.paused&&a?.schedule.find(r=>r.date===data.today),run=attempt?.activity||source().activities.find(r=>r.date===data.today);
-  if(!attempt&&!scheduled&&!run)return '';
+  if(!attempt&&!scheduled&&!run)return null;
   const p=attempt?.prescription||scheduled?.prescription,label=p?runTarget(p).title:run.name,action=attempt?'review':scheduled?'session':'run',id=attempt?.id??scheduled?.workout_index??run.id;
   const status=attempt?(attempt.completion==='completed'?'Completed':attempt.completion==='shortened'?'Shortened':'Review run'):run?'Recorded':'';
   const detail=[status,run?distance(run.distance_m)+' · '+time(run.moving_seconds):[runTarget(p).pace,runTarget(p).recovery].filter(Boolean).join(' · ')].filter(Boolean).join(' · ');
+  return {label,detail,action,id};
+ }
+ function today(){
+  const summary=todaySummary();if(!summary)return '';
+  const {label,detail,action,id}=summary;
   return `<section class="today-endurance" aria-label="Today’s run"><button type="button" data-endurance="${action}" data-eid="${E(id)}" class="today-workout-entry endurance-today-entry"><span class="today-workout-symbol">${navIcon('endurance')}</span><span class="today-workout-copy"><strong>${E(label)}</strong><small>${E(detail)}</small></span><span class="today-run-chevron" aria-hidden="true">›</span></button></section>`;
  }
  function weekView(){const start=shiftDay(data.today,-new Date(data.today+'T12:00:00').getDay()+week*7),a=active();return `<div class="endurance-week-head">${button('‹','week','-1','', 'aria-label="Previous week"')}<span>${E(shortDate(start))} – ${E(shortDate(shiftDay(start,6)))}</span>${button('›','week','1','','aria-label="Next week"')}</div><div class="endurance-week">${Array.from({length:7},(_,i)=>{const d=shiftDay(start,i),attempt=a?.attempts.find(r=>r.date===d&&!r.skipped),scheduled=a?.schedule.find(r=>r.date===d),run=source().activities.find(r=>r.date===d);return button(`<small>${['S','M','T','W','T','F','S'][i]}</small><span>${Number(d.slice(-2))}</span><i class="${attempt?.completion==='completed'?'done':attempt||run?'recorded':scheduled?'planned':''}"></i>`,'day',d,d===data.today?'is-today':'',`aria-label="${E(dateLabel(d))}${attempt?.completion==='completed'?', completed':attempt||run?', recorded':scheduled?', planned':''}"`) }).join('')}</div>`}
@@ -185,5 +190,5 @@ window.sundayEndurance=(()=>{
  }}catch(error){toast(error.message,true)}finally{delete f.dataset.saving;if(submit)submit.disabled=false}},true);
  async function poll(){if(polling||document.hidden||!data||!navigator.onLine)return;if(queue().length){await flush();return}if(!['today','endurance'].includes(view)||document.querySelector('dialog[open]')||busy)return;polling=true;try{await reload(true)}catch{}finally{polling=false}}
  setInterval(poll,15000);addEventListener('online',sync);document.addEventListener('visibilitychange',()=>{if(!document.hidden)void poll()});
- return {home,today,proposal,sync};
+ return {home,today,todaySummary,proposal,sync};
 })();

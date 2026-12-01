@@ -43,6 +43,9 @@ class Preview(Base):
     call('plan_slot',date=today,slot='dinner',recipe_id='1',servings=1,status='planned',expected_slot=None)
     with account.connection() as db:
      account.put(db,'chat_turn','welcome',{'id':'welcome','seq':1,'user':'Hello','assistant':'Ready when you are.','status':'complete','attachment_ids':[]});db.commit()
+    if query.get('watch')==['1']:
+     call('training_session', mode='start', routine_id='push')
+   if query.get('watch')==['1']:return self.redirect('/',[self.cookie(token)])
    return self.send(200,{'ok':True},cookie=self.cookie(token))
   return super().do_GET()
  def do_POST(self):

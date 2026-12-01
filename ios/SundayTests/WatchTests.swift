@@ -1,0 +1,45 @@
+import XCTest
+@testable import Sunday
+
+final class WatchTests: XCTestCase {
+    @MainActor func testPairedCommandsRejectStaleRowsTimersAndAccounts() async throws {
+        let phone = SundayWatchPhone()
+        let today = WatchToday(account: "test", day: "2026-12-01", dark: false, calories: "1,800", protein: "90", sleep: nil,
+                               calorieGoal: nil, proteinGoal: nil, meals: ["Lunch"], lifting: "Upper", run: nil)
+        let payload = try JSONSerialization.jsonObject(with: JSONEncoder().encode(today))
+        WorkoutActivityStore.snapshot = LockWorkout(account: "test", id: "upper", title: "Upper", started: 100, dark: false, sets: [
+            .init(token: "bench", exercise: "Bench", detail: "95 lb × 8 reps", completed: false, valid: true, rest: 120),
+            .init(token: "row", exercise: "Row", detail: "60 lb × 10 reps", completed: false, valid: true, rest: 120)])
+        WorkoutActivityStore.actions = []
+        defer { WorkoutActivityStore.snapshot = nil; WorkoutActivityStore.actions = []; phone.receiveToday(nil) }
+        phone.receiveToday(payload)
+        var command = WatchCommand(action: .complete, account: "other", workoutID: "upper", token: "bench")
+        var reply = await phone.handle(command)
+        XCTAssertNotNil(reply.error)
+        command.account = "test"; command.token = "row"
+        reply = await phone.handle(command)
+        XCTAssertNotNil(reply.error)
+        XCTAssertTrue(WorkoutActivityStore.actions.isEmpty)
+        command.token = "bench"
+        reply = await phone.handle(command)
+        XCTAssertNil(reply.error)
+        XCTAssertEqual(reply.dashboard.workout?.nextToken, "row")
+        let end = try XCTUnwrap(reply.dashboard.workout?.restEnd)
+        reply = await phone.handle(command)
+        XCTAssertNotNil(reply.error)
+        command.action = .more; command.restEnd = end
+        reply = await phone.handle(command)
+        XCTAssertEqual(reply.dashboard.workout?.restEnd, end + 10)
+        reply = await phone.handle(command)
+        XCTAssertNotNil(reply.error)
+        XCTAssertEqual(WorkoutActivityStore.actions.count, 2)
+        phone.receiveToday(nil)
+        reply = await phone.handle(command)
+        XCTAssertNil(reply.dashboard.today)
+        XCTAssertNil(reply.dashboard.workout)
+        XCTAssertNotNil(reply.error)
+        WorkoutActivityStore.snapshot = nil
+        await WorkoutActivityStore.updateActivity()
+    }
+}
+

@@ -127,6 +127,7 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
               AppConfiguration.isInternal(url), let body = message.body as? [String: Any] else { return }
         switch body["action"] as? String {
         case "chatNotifications": SundayReplyNotifications.shared.handle(body)
+        case "watchToday": SundayWatchPhone.shared.receiveToday(body["snapshot"])
         case "voice": voiceBridge?.handle(body)
         case "workout": workoutBridge?.handle(body)
         case "signIn": voiceBridge?.stop(); signIn()

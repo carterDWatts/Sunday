@@ -50,12 +50,15 @@ struct LockWorkoutAction: Codable {
     var restDuration: Double?
     var restSet: String?
 }
+extension Notification.Name {
+    static let sundayWorkoutChanged = Notification.Name("SundayWorkoutChanged")
+}
 @MainActor enum WorkoutActivityStore {
     static let snapshotKey="sunday.lockWorkout"
     static let queueKey="sunday.lockWorkout.actions"
     static var snapshot: LockWorkout? {
         get { UserDefaults.standard.data(forKey:snapshotKey).flatMap { try? JSONDecoder().decode(LockWorkout.self,from:$0) } }
-        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue),forKey:snapshotKey) }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue),forKey:snapshotKey); NotificationCenter.default.post(name: .sundayWorkoutChanged, object: nil) }
     }
     static var actions: [LockWorkoutAction] {
         get { UserDefaults.standard.data(forKey:queueKey).flatMap { try? JSONDecoder().decode([LockWorkoutAction].self,from:$0) } ?? [] }
