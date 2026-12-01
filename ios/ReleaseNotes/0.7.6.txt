@@ -1,0 +1,1 @@
+Reply notifications open the relevant message sooner, including after the app has been closed. Chat can load before the rest of the dashboard while preserving drafts and account boundaries. Reduced repeated work when loading conversations.
