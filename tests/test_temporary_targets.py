@@ -15,8 +15,8 @@ class TemporaryTargets(TestCase):
         self.store.dispatch('settings', {'request_id':'base','tdee':2400,'calorie_offset':-300,
                                         'protein_goal_g':125,'calorie_reserve':100,'chat_auto_save':True})
         self.days = [{'date':'2026-12-02','calorie_goal':1800,'protein_goal_g':135},
-                     {'date':'2026-12-04','food_budget_cal':1600}, {'date':'2026-12-05','food_budget_cal':1500}]
-        self.allowance = {'label':'Weekend extras','calories':900,'dates':['2026-12-04','2026-12-05']}
+                     {'date':'2026-12-04','calorie_goal':1600}, {'date':'2026-12-05','calorie_goal':1500}]
+        self.allowance = {'calories':900,'dates':['2026-12-04','2026-12-05']}
 
     def save(self, **extra):
         return self.store.dispatch('nutrition_target_plan', {'request_id':'first','id':'week',
@@ -47,13 +47,49 @@ class TemporaryTargets(TestCase):
         fri=self.store.dispatch('plan_assessments')[0]['days'][5]
         self.assertEqual(fri['meal_calorie_budget'],1500)
 
+    def test_old_categorized_plans_resolve_as_one_budget_without_rewriting_records(self):
+        legacy={'id':'old','revision':3,'days':[
+            {'date':'2026-12-01','calorie_goal':1850,'food_budget_cal':1550},
+            {'date':'2026-12-02','food_budget_cal':1700},
+            {'date':'2026-12-04','food_budget_cal':1600},
+            {'date':'2026-12-05','food_budget_cal':1500}],
+            'shared_allowance':{**self.allowance,'label':'Weekend drinks'}}
+        with self.store.connection() as db:
+            self.store.put(db,'nutrition_target_plan','old',legacy)
+            db.commit()
+        resolved=self.store.dispatch('nutrition_targets')
+        days=resolved['days']
+        self.assertEqual(days['2026-12-01']['calorie_goal'],1850)
+        self.assertEqual(days['2026-12-02']['calorie_goal'],1700)
+        for date,base in [('2026-12-04',1600),('2026-12-05',1500)]:
+            self.assertEqual(days[date]['base_calories'],base)
+            self.assertIsNone(days[date]['calorie_goal'])
+            self.assertEqual(days[date]['shared_allowance'],self.allowance)
+        self.assertNotIn('food_budget_cal',str(resolved))
+        self.assertNotIn('Weekend drinks',str(resolved))
+        with self.store.connection() as db:
+            self.assertEqual(self.store.get(db,'nutrition_target_plan','old'),legacy)
+        saved=self.store.dispatch('nutrition_target_plan',{'id':'old','expected_revision':3,
+            'request_id':'retry-from-old-client','days':legacy['days'],'shared_allowance':legacy['shared_allowance']})
+        self.assertEqual(saved,{**resolved['plans'][0],'revision':4})
+
+    def test_whole_amount_shared_has_no_invented_daily_base(self):
+        self.save(days=[{'date':d} for d in self.allowance['dates']])
+        targets=self.store.dispatch('nutrition_targets')['days']
+        for row in targets.values():
+            self.assertIsNone(row['base_calories'])
+            self.assertIsNone(row['calorie_goal'])
+            self.assertEqual(row['shared_allowance'],self.allowance)
+        with self.assertRaises(Invalid):
+            self.save(request_id='empty',expected_revision=1,days=[{'date':'2026-12-01'}],shared_allowance=None)
+
     def test_edit_clear_retry_and_conflicts(self):
         self.save()
         self.assertEqual(self.save()['revision'],1)
         with self.assertRaises(Invalid): self.save(id='other',request_id='overlap')
         with self.assertRaises(Invalid): self.save(request_id='stale')
         with self.assertRaises(Invalid): self.save(request_id='invalid',expected_revision=1,
-            shared_allowance={**self.allowance,'dates':['2026-12-02','2026-12-04']})
+            shared_allowance={**self.allowance,'dates':['2026-12-03','2026-12-04']})
         updated=self.save(request_id='edit',expected_revision=1,days=self.days[:1],shared_allowance=None)
         self.assertEqual(updated['revision'],2)
         self.assertEqual(self.store.dispatch('day_plan',{'date':'2026-12-04'})['calorie_goal'],2100)
