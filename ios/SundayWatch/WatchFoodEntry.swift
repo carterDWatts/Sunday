@@ -12,6 +12,7 @@ struct WatchFoodEntry: View {
     @AppStorage("sunday.watch.foodDraft") private var stored = Data()
     @State private var reviewing = false
     @State private var sent = false
+    @State private var error: String?
     private var draft: FoodDraft? {
         guard let value = try? JSONDecoder().decode(FoodDraft.self, from: stored), value.account == account else { return nil }
         return value
@@ -36,13 +37,15 @@ struct WatchFoodEntry: View {
                         Text(draft.text)
                         Button("Send to Sunday") {
                             let command = WatchCommand(action: .food, account: account, foodID: draft.id, foodText: draft.text)
-                            connection.send(command) {
+                            error = nil
+                            connection.send(command, onError: { error = $0 }) {
                                 stored = Data()
                                 reviewing = false
                                 sent = true
                             }
                         }.buttonStyle(.borderedProminent)
                             .disabled(connection.busy || !connection.reachable)
+                        if let error { Text(error).font(.caption) }
                         if !connection.reachable { Text("Reconnect your iPhone to send.").font(.caption) }
                         TextFieldLink("Record again", prompt: Text("What did you eat?")) { save($0) }
                             .disabled(connection.busy)
@@ -59,6 +62,7 @@ struct WatchFoodEntry: View {
         guard !text.isEmpty else { return }
         guard text.count <= 4000 else { connection.message = "Use a shorter food entry."; return }
         stored = (try? JSONEncoder().encode(FoodDraft(id: UUID(), account: account, text: text))) ?? Data()
+        error = nil
         sent = false
         reviewing = true
     }

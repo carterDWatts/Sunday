@@ -40,11 +40,12 @@ final class WatchConnection: NSObject, ObservableObject, WCSessionDelegate {
                           token: action == .complete ? workout.nextToken : workout.restSet, restEnd: workout.restEnd))
     }
 
-    func send(_ command: WatchCommand, onSuccess: (() -> Void)? = nil) {
+    func send(_ command: WatchCommand, onError: ((String) -> Void)? = nil, onSuccess: (() -> Void)? = nil) {
         let mutation = command.action != .refresh
+        let report = onError ?? { self.message = $0 }
         guard !mutation || !busy else { return }
         guard session.isReachable, let bytes = try? JSONEncoder().encode(command) else {
-            if mutation { message = "Reconnect your iPhone and try again." }
+            if mutation { report("Reconnect your iPhone and try again.") }
             return
         }
         if mutation { busy = true; message = nil }
@@ -52,16 +53,19 @@ final class WatchConnection: NSObject, ObservableObject, WCSessionDelegate {
             Task { @MainActor in
                 if mutation { self.busy = false }
                 guard let reply = try? JSONDecoder().decode(WatchReply.self, from: data) else {
-                    if mutation { self.message = "Update Sunday on your iPhone." }
+                    if mutation { report("Update Sunday on your iPhone.") }
                     return
                 }
                 self.adopt(reply.dashboard)
-                if mutation { self.message = reply.error; if reply.error == nil { onSuccess?() } }
+                if mutation {
+                    if let error = reply.error { report(error) }
+                    else { onSuccess?() }
+                }
             }
         } errorHandler: { _ in
             Task { @MainActor in
                 self.reachable = self.session.isReachable
-                if mutation { self.busy = false; self.message = "Check the connection to your iPhone." }
+                if mutation { self.busy = false; report("Check the connection to your iPhone.") }
             }
         }
     }
