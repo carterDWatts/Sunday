@@ -25,7 +25,9 @@ const {webkit} = require('playwright');
   });
   await page.goto('http://sunday.test/');
   await page.getByRole('button',{name:'Today',exact:true}).click();
-  await page.getByRole('button',{name:/Weekly targets/}).click();
+  const calorieSection=page.locator('.day-stats').getByRole('button',{name:/Calories.*weekly targets/i});
+  assert.equal(await page.locator('[data-action="target-plan"]:visible').count(),1);
+  await calorieSection.click();
   const dialog=page.getByRole('dialog'), rows=dialog.locator('tbody tr');
   assert.equal(await rows.count(),7);
   const text=i=>rows.nth(i).innerText();
@@ -33,18 +35,29 @@ const {webkit} = require('playwright');
   assert.match(await text(2),/137 g/);
   assert.match(await text(3),/Today/);
   assert.match(await text(3),/2,200/);
-  assert.match(await text(5),/1,675 food only/);
+  assert.match(await text(5),/2,125/);
   assert.doesNotMatch(await text(5),/2,200/);
   assert.match(await text(6),/1,900/);
-  assert.match(await text(6),/1,400 food/);
-  assert.equal(await dialog.locator('.target-week-pool').count(),1);
-  assert.match(await dialog.locator('.target-week-pool').innerText(),/Fri, Jan 1, Sun, Jan 3/);
+  assert.doesNotMatch(await text(6),/1,400/);
+  assert.doesNotMatch(await dialog.innerText(),/food|drink|shared|allowance/i);
   assert.equal(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth),true);
+  const proposal=await page.evaluate(()=>targetPlanRows({
+   days:[{date:'2027-01-01',food_budget_cal:1400},{date:'2027-01-03'}],
+   shared_allowance:weeklyTargetFixture.nutrition_targets.plans[0].shared_allowance
+  }));
+  assert.match(proposal,/1,850 cal/);
+  assert.match(proposal,/450 cal/);
+  assert.doesNotMatch(proposal,/food|drink|allowance|shared|1,400/i);
+  await page.evaluate(()=>{
+   weeklyTargetFixture.nutrition_targets.days['2027-01-01']={base_calories:null,calorie_goal:null,shared_allowance:weeklyTargetFixture.nutrition_targets.plans[0].shared_allowance};
+   adoptState(weeklyTargetFixture);
+  });
+  assert.match(await text(5),/450/);
+  assert.doesNotMatch(await text(5),/1,675|2,200/);
   await dialog.getByRole('button',{name:'Next week'}).click();
   assert.match(await text(0),/Sun 3/);
-  assert.match(await text(0),/1,750 food only/);
+  assert.match(await text(0),/2,200/);
   await dialog.getByRole('button',{name:'Next week'}).click();
-  assert.equal(await dialog.locator('.target-week-pool').count(),0);
   assert.equal(await dialog.locator('[data-target-legend]').isVisible(),false);
   await dialog.getByRole('button',{name:'Set dates in chat'}).click();
   assert.match(await page.locator('#chat-message').inputValue(),/Jan 10.*16, 2027/);
@@ -61,6 +74,6 @@ const {webkit} = require('playwright');
   assert.match(await text(0),/Sun 20/);
   await page.evaluate(()=>adoptState({...weeklyTargetFixture,account:{id:'second-account'}}));
   assert.equal(await dialog.isVisible(),false);
-  console.log('Weekly targets: baseline day entry, partial overrides, food budgets, shared dates across weeks/years, chat date scope and offline Account access passed.');
+  console.log('Weekly targets: baseline day entry, partial overrides, unified calories, dated limits across weeks and years, chat date scope and offline Account access passed.');
  } finally { await browser.close() }
 })().catch(error=>{console.error(error);process.exitCode=1});

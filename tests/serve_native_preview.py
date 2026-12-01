@@ -34,8 +34,8 @@ class Preview(Base):
     with account.connection() as db:today=account.current_day(db)
     if 'targets' in query:
      tomorrow=(date.fromisoformat(today)+timedelta(days=1)).isoformat()
-     call('nutrition_target_plan',id='weekend',days=[{'date':d,'food_budget_cal':1725,'protein_goal_g':145} for d in (today,tomorrow)],
-          shared_allowance={'dates':[today,tomorrow],'label':'Weekend drinks','calories':1100})
+     call('nutrition_target_plan',id='weekend',days=[{'date':today,'calorie_goal':1725,'protein_goal_g':145},
+                                                  {'date':tomorrow,'calorie_goal':2000}])
     for n in range(14):
      day=(date.fromisoformat(today)-timedelta(days=13-n)).isoformat()
      call('daily_update',date=day,calories=1500+30*n,protein_g=90+2*n,weight_lb=155-.1*n,sleep_hours=7)

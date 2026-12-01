@@ -491,11 +491,15 @@ final class SundayUITests: XCTestCase {
             let today = app.buttons["Today"]
             XCTAssertTrue(today.waitForExistence(timeout: 20))
             today.tap()
-            let targets = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Weekly targets")).firstMatch
+            let targets = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] %@ AND label CONTAINS[c] %@", "Calories", "weekly targets")).firstMatch
             XCTAssertTrue(targets.waitForExistence(timeout: 5))
             XCTAssertTrue(targets.label.contains("1,725"))
+            let stats = XCTAttachment(screenshot: app.screenshot())
+            stats.name = "Calories section "+theme
+            stats.lifetime = .keepAlways
+            add(stats)
             targets.tap()
-            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "1,100 cal shared")).firstMatch.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "1,725")).firstMatch.waitForExistence(timeout: 5))
             let attachment = XCTAttachment(screenshot: app.screenshot())
             attachment.name = "Temporary targets "+theme
             attachment.lifetime = .keepAlways
@@ -508,7 +512,7 @@ final class SundayUITests: XCTestCase {
             XCTAssertTrue(app.buttons["Set dates in chat"].exists)
             previous.tap()
             previous.tap()
-            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "1,100 cal shared")).firstMatch.exists)
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "1,725")).firstMatch.exists)
             app.buttons["Adjust in chat"].tap()
             XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 5))
             app.terminate()

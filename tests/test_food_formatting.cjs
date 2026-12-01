@@ -4,7 +4,7 @@ const data={settings:{calorie_goal:2000,protein_goal_g:120},today:'2026-11-19',r
 let metric=false;
 const c=vm.createContext({data,metricUnits:()=>metric,E:String});
 vm.runInContext(source.split('\n').find(l=>l.startsWith('const num=')),c);
-vm.runInContext(source.split('\n').filter(l=>/^function (targetsOn|foodNumber|kitchenFraction|kitchenVolume|quantityText|todayProjection|todayStat)\(/.test(l)).join('\n'),c);
+vm.runInContext(require('./app_functions.cjs')('dateTarget','targetsOn','foodNumber','kitchenFraction','kitchenVolume','quantityText','todayProjection','todayStat'),c);
 for(const [n,u,want] of [[.25,'cup','1/4 cup'],[.5,'cup','1/2 cup'],[.75,'cups','3/4 cup'],[1.25,'cup','1 1/4 cup'],[1/3,'cup','5 tbsp + 1 tsp'],[.125,'cup','2 tbsp'],[.25,'tsp','1/4 tsp'],[.5,'tsp','1/2 tsp'],[.5,'tbsp','1 1/2 tsp'],[8,'oz','8 oz'],[8.25,'oz','8 1/4 oz'],[.3,'cup','0.3 cup']])assert.equal(c.quantityText(n,u),want);
 assert.equal(c.quantityText(null,'cup'),'');assert.equal(c.foodNumber(null),'—');assert.equal(c.foodNumber(746.67,'calories'),'745');assert.equal(c.foodNumber(56.67),'57');
 for(const [value,want] of [[0,'0'],[2.49,'0'],[2.5,'5'],[747.49,'745'],[747.5,'750'],[2002.5,'2,005']])assert.equal(c.foodNumber(value,'calories'),want);

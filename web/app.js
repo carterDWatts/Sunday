@@ -218,7 +218,20 @@ function render(options={}){if(!data)return;publishWatchToday();const restoreMai
  if(workoutSheetExpanded&&liveWorkout())getMovements().then(refreshLivePrevious).catch(()=>{});
 }
 function todayProjection(state,daily){const meals=(state.plans||[]).flatMap(p=>p.meals||[]).filter(m=>m.date===state.today&&m.status==='planned');if(!meals.length)return null;const totals={};for(const [key,recipeKey] of [['calories','calories'],['protein_g','protein']]){let total=Number(daily[key]??0);for(const meal of meals){const recipe=meal.recipe_override||state.recipes.find(r=>r.recipe_id===meal.recipe_id),value=recipe?.[recipeKey],servings=meal.servings??1;if(value==null||!Number.isFinite(Number(value))||!Number.isFinite(Number(servings))||Number(servings)<=0){total=null;break}total+=Number(value)*Number(servings)}totals[key]=total}return totals}
-function targetsOn(source,day){return {...source.settings,...source.nutrition_targets?.days?.[day]}}
+function dateTarget(row,allowance){
+ if(!row)return {};
+ const values={};
+ if(row.protein_goal_g!=null)values.protein_goal_g=row.protein_goal_g;
+ const base=row.calorie_goal??row.food_budget_cal;
+ const shared=allowance?.dates.includes(row.date);
+ const calories=shared?Number(base??row.base_calories??0)+allowance.calories/allowance.dates.length:base;
+ if(calories!=null)values.calorie_goal=calories;
+ return values;
+}
+function targetsOn(source,day){
+ const row=source.nutrition_targets?.days?.[day];
+ return {...source.settings,...(row?dateTarget({...row,date:day},row.shared_allowance):{})};
+}
 function targetDate(day){return new Date(day+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})}
 function targetDateSpan(dates){
  if(dates.length===1)return targetDate(dates[0]);
@@ -228,7 +241,6 @@ function targetDateSpan(dates){
 function targetAmounts(row){
  const amounts=[];
  if(row.calorie_goal!=null)amounts.push(foodNumber(row.calorie_goal,'calories')+' cal');
- if(row.food_budget_cal!=null)amounts.push(foodNumber(row.food_budget_cal,'calories')+' food cal');
  if(row.protein_goal_g!=null)amounts.push(foodNumber(row.protein_goal_g)+' g protein');
  return amounts.join(' · ');
 }
@@ -236,12 +248,10 @@ function targetPlanRows(plan){
  if(plan.remove)return '<p>Remove temporary targets</p>';
  const groups=[];
  for(const row of [...plan.days].sort((a,b)=>a.date.localeCompare(b.date))){
-  const amounts=targetAmounts(row),last=groups.at(-1);
+  const amounts=targetAmounts(dateTarget(row,plan.shared_allowance)),last=groups.at(-1);
   if(last&&last.amounts===amounts&&shiftDay(last.days.at(-1),1)===row.date)last.days.push(row.date);
   else groups.push({days:[row.date],amounts});
  }
- const allowance=plan.shared_allowance;
- if(allowance)groups.push({days:allowance.dates,amounts:allowance.label+' · '+foodNumber(allowance.calories,'calories')+' cal shared'});
  return groups.map(group=>`<div class="list-row"><div class="grow"><span>${E(targetDateSpan(group.days))}</span><p>${E(group.amounts)}</p></div></div>`).join('');
 }
 function weekRangeLabel(start){
@@ -255,12 +265,8 @@ function weekTargetValue(value,kind,temporary,unit=''){
 }
 function targetWeekRow(day){
  const override=data.nutrition_targets?.days?.[day]||{},targets=targetsOn(data,day);
- const food=targets.food_budget_cal,total=targets.calorie_goal;
- let calories=weekTargetValue(total,'calories',override.calorie_goal!=null);
- if(food!=null){
-  const label=weekTargetValue(food,'calories',true)+(total==null?' food only':' food');
-  calories=total==null?label:`${calories}<small>${label}</small>`;
- }
+ const custom=dateTarget({...override,date:day},override.shared_allowance);
+ const calories=weekTargetValue(targets.calorie_goal,'calories',custom.calorie_goal!=null);
  const date=new Date(day+'T12:00:00Z'),label=date.toLocaleDateString('en-US',{weekday:'short',timeZone:'UTC'})+' '+date.getUTCDate();
  const today=day===data.today,protein=weekTargetValue(targets.protein_goal_g,'protein',override.protein_goal_g!=null,' g');
  return `<tr><th scope="row"${today?' aria-current="date"':''}>${label}${today?' <small>Today</small>':''}</th><td>${calories}</td><td>${protein}</td></tr>`;
@@ -273,21 +279,37 @@ function showTargetWeek(start){
  week.querySelector('tbody').innerHTML=days.map(targetWeekRow).join('');
  const hasOverrides=days.some(d=>data.nutrition_targets?.days?.[d]);
  week.querySelector('[data-target-legend]').hidden=!hasOverrides;
- const allowances=(data.nutrition_targets?.plans||[]).map(p=>p.shared_allowance).filter(a=>a?.dates.some(d=>days.includes(d)));
- week.querySelector('[data-week-allowances]').innerHTML=allowances.map(a=>`<div class="target-week-pool"><div><span>${E(a.label)}</span><span>${foodNumber(a.calories,'calories')} cal shared</span></div><small>${E(targetDateSpan(a.dates))}</small></div>`).join('');
  const chat=week.querySelector('[data-action="target-chat"]');
  chat.textContent=hasOverrides?'Adjust in chat':'Set dates in chat';
  chat.dataset.id=start;
 }
 function targetPlanDialog(){
- modal('Weekly targets',`<section id="target-week"><nav class="target-week-nav" aria-label="Target weeks"><button type="button" data-action="target-week" data-id="-7" aria-label="Previous week">‹</button><span data-week-range aria-live="polite"></span><button type="button" data-action="target-week" data-id="7" aria-label="Next week">›</button></nav><table class="target-week-table" aria-label="Daily nutrition targets"><thead><tr><th scope="col">Day</th><th scope="col">Calories</th><th scope="col">Protein</th></tr></thead><tbody></tbody></table><div data-week-allowances></div><footer class="target-week-footer"><small data-target-legend>Temporary target</small>${btn('Adjust in chat','target-chat','','small secondary')}</footer></section>`);
+ modal('Weekly targets',`<section id="target-week"><nav class="target-week-nav" aria-label="Target weeks"><button type="button" data-action="target-week" data-id="-7" aria-label="Previous week">‹</button><span data-week-range aria-live="polite"></span><button type="button" data-action="target-week" data-id="7" aria-label="Next week">›</button></nav><table class="target-week-table" aria-label="Daily nutrition targets"><thead><tr><th scope="col">Day</th><th scope="col">Calories</th><th scope="col">Protein</th></tr></thead><tbody></tbody></table><footer class="target-week-footer"><small data-target-legend>Temporary target</small>${btn('Adjust in chat','target-chat','','small secondary')}</footer></section>`);
  showTargetWeek(weekStart(data.today));
 }
-function todayTargetLink(){
- const food=data.nutrition_targets?.days?.[data.today]?.food_budget_cal;
- return `<button class="settings-link" data-action="target-plan"><span>Weekly targets${food!=null?' · '+foodNumber(food,'calories')+' food cal':''}</span><span aria-hidden="true">›</span></button>`;
+function todayStat(label,key,goalKey,unit,daily,projection){
+ const isCalories=key==='calories',isProtein=key==='protein_g';
+ const display=key==='sleep_hours'?num:v=>foodNumber(v,key);
+ const targets=targetsOn(data,data.today),goal=Number(targets[goalKey])||0;
+ const actual=daily[key],total=projection?.[key],forecast=total!=null&&key!=='sleep_hours';
+ const width=v=>Math.max(0,Math.min(100,v/goal*100));
+ const bar=goal>0?`<svg class="stat-projection-bar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="${label}: ${display(actual??0)}${forecast?` eaten, ${display(total)} including planned meals`:''}, goal ${display(goal)}"><rect class="stat-bar-track" width="100" height="4"/>${forecast?`<rect class="stat-planned-fill" width="${width(total)}" height="4"/>`:''}<rect class="stat-eaten-fill" width="${width(actual??0)}" height="4"/></svg>`:'';
+ const difference=goal-total;
+ let status='';
+ if(forecast&&goal>0){
+  if(isProtein)status=difference>0?`${difference<0.5?'&lt;1':display(difference)} g short`:'Goal met';
+  else{
+   const amount=Math.abs(difference),text=amount>0&&amount<2.5?'&lt;5':display(amount);
+   status=`${text} cal ${difference>=0?'left':'over'}`;
+  }
+ }
+ const goalText=goal>0?' / '+display(goal)+(isProtein?'+':''):'';
+ const value=actual==null?'':`${display(actual)}<small>${unit}${goalText}</small>`;
+ const projected=forecast?`<span class="stat-forecast"><span>${display(total)}${isProtein?' g':''} projected</span>${status?`<span class="stat-forecast-status${isCalories&&difference<0?' over-goal':''}">${status}</span>`:''}</span>`:'';
+ const chevron=isCalories?'<span class="day-stat-chevron" aria-hidden="true">›</span><span class="sr-only">, view weekly targets</span>':'';
+ const content=`<span class="stat-label">${label}${chevron}</span><strong class="stat-value">${value}</strong>${bar}${projected}`;
+ return isCalories?`<button type="button" class="day-stat day-stat-target" data-action="target-plan" aria-haspopup="dialog">${content}</button>`:`<div class="day-stat">${content}</div>`;
 }
-function todayStat(label,key,goalKey,unit,daily,projection){const display=key==='sleep_hours'?num:v=>foodNumber(v,key),actual=daily[key],goal=Number(targetsOn(data,data.today)[goalKey])||0,total=projection?.[key],forecast=total!=null&&key!=='sleep_hours';const width=v=>Math.max(0,Math.min(100,v/goal*100));const bar=goal>0?`<svg class="stat-projection-bar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="${label}: ${display(actual??0)}${forecast?` eaten, ${display(total)} including planned meals`:''}, goal ${display(goal)}"><rect class="stat-bar-track" width="100" height="4"/>${forecast?`<rect class="stat-planned-fill" width="${width(total)}" height="4"/>`:''}<rect class="stat-eaten-fill" width="${width(actual??0)}" height="4"/></svg>`:'';const difference=goal-total,status=goal>0?(key==='protein_g'?(difference>0?`${(difference>0&&difference<0.5?'&lt;1':display(difference))} g short`:'Goal met'):(difference>=0?`${(difference>0&&difference<2.5?'&lt;5':display(difference))} cal left`:`${(-difference<2.5?'&lt;5':display(-difference))} cal over`)):'';return `<div class="day-stat"><span class="stat-label">${label}</span><strong class="stat-value">${actual==null?'':display(actual)}${actual!=null?`<small>${unit}${goal>0?' / '+display(goal)+(key==='protein_g'?'+':''):''}</small>`:''}</strong>${bar}${forecast?`<span class="stat-forecast"><span>${display(total)}${key==='protein_g'?' g':''} projected</span>${status?`<span class="stat-forecast-status${key==='calories'&&difference<0?' over-goal':''}">${status}</span>`:''}</span>`:''}</div>`}
 function todayFood(){
  const rawDaily=data.daily.find(d=>d.day===data.today)||{};
  const daily={...rawDaily,calories:rawDaily.calories??0,protein_g:rawDaily.protein_g??0};
@@ -308,8 +330,6 @@ function publishWatchToday(signedOut=false){
   snapshot={timeZone:data.settings.timezone||'America/Los_Angeles',sleepGoal:data.settings.sleep_goal_hours>0?num(data.settings.sleep_goal_hours):null,calorieProgress:progress('calories','calorie_goal'),proteinProgress:progress('protein_g','protein_goal_g'),sleepProgress:progress('sleep_hours','sleep_goal_hours'),
    suggestedRoutine:training?.status==='workout'?training.routine_id:null,account:data.account.id,day:data.today,dark:data.settings.theme==='evil-winter',
    calories:foodNumber(daily.calories,'calories'),protein:foodNumber(daily.protein_g),sleep:daily.sleep_hours==null?null:num(daily.sleep_hours),
-   foodBudget:targets.food_budget_cal!=null?foodNumber(targets.food_budget_cal,'calories'):null,
-   sharedAllowance:targets.shared_allowance?targets.shared_allowance.label+' · '+foodNumber(targets.shared_allowance.calories,'calories')+' cal shared · '+targetDateSpan(targets.shared_allowance.dates):null,
    calorieGoal:targets.calorie_goal>0?foodNumber(targets.calorie_goal,'calories'):null,
    proteinGoal:targets.protein_goal_g>0?foodNumber(targets.protein_goal_g):null,
    meals:planned.map(r=>r.name),lifting:training?(training.status==='upcoming'?'Starts '+dateLabel(training.start_date):training.name):null,
@@ -319,7 +339,7 @@ function publishWatchToday(signedOut=false){
  if(signature!==lastWatchToday){lastWatchToday=signature;native.postMessage({action:'watchToday',snapshot})}
  if(!signedOut)publishWatchLibrary();else {watchLibraryData=null;watchLibrarySignature=null}
 }
-function todayView(){const {daily,planned}=todayFood();const projection=todayProjection(data,daily),left=data.inventory.filter(i=>i.state==='prepared'&&i.quantity>0);return `<header class="page-head today-head"><h1>Today</h1><p class="today-date">${E(new Date(data.today+'T12:00:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}))}</p></header><section aria-label="Daily stats and goals" class="day-stats">${[['Calories','calories','calorie_goal','cal'],['Protein','protein_g','protein_goal_g','g'],['Sleep','sleep_hours','sleep_goal_hours','h']].map(([label,key,goal,unit])=>todayStat(label,key,goal,unit,daily,projection)).join('')}</section>${todayTargetLink()}${planned.length?`<section class="today-meals" aria-label="Planned meals">${planned.map(plannedSwipeCard).join('')}</section>`:''}${left.length?`<section class="ready-food"><h2>Ready to eat</h2>${left.map(i=>`<div class="list-row"><div class="grow">${E(i.name)}<p>${num(i.quantity)} servings</p></div>${btn('Eat','leftover',i.item_id,'small')}</div>`).join('')}</section>`:''}${todayWorkout()}${window.sundayEndurance?.today()||''}${lifetimeView(progressDays(data))}`}
+function todayView(){const {daily,planned}=todayFood();const projection=todayProjection(data,daily),left=data.inventory.filter(i=>i.state==='prepared'&&i.quantity>0);return `<header class="page-head today-head"><h1>Today</h1><p class="today-date">${E(new Date(data.today+'T12:00:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}))}</p></header><section aria-label="Daily stats and goals" class="day-stats">${[['Calories','calories','calorie_goal','cal'],['Protein','protein_g','protein_goal_g','g'],['Sleep','sleep_hours','sleep_goal_hours','h']].map(([label,key,goal,unit])=>todayStat(label,key,goal,unit,daily,projection)).join('')}</section>${planned.length?`<section class="today-meals" aria-label="Planned meals">${planned.map(plannedSwipeCard).join('')}</section>`:''}${left.length?`<section class="ready-food"><h2>Ready to eat</h2>${left.map(i=>`<div class="list-row"><div class="grow">${E(i.name)}<p>${num(i.quantity)} servings</p></div>${btn('Eat','leftover',i.item_id,'small')}</div>`).join('')}</section>`:''}${todayWorkout()}${window.sundayEndurance?.today()||''}${lifetimeView(progressDays(data))}`}
 function progressWeeks(source){
  const meaningful=source.daily.filter(d=>d.day<=source.today&&[d.weight_lb,d.calories,d.protein_g,d.workout_code].some(v=>v!=null&&v!==''));
  const workouts=source.workouts.filter(w=>w.day<=source.today);
@@ -338,19 +358,12 @@ function progressWeeks(source){
 }
 function weeklyCalorieDifference(source,start,setting){
  const end=shiftDay(start,6),rows=source.daily.filter(d=>d.day>=start&&d.day<=end&&d.day<=source.today&&Number.isFinite(d.calories));
- const dates=new Set(rows.map(r=>r.day)),pools=new Set(),used=[];
+ const used=[];
  let difference=0;
  for(const row of rows){
-  const target=targetsOn(source,row.day),pool=setting==='calorie_goal'&&target.shared_allowance;
-  if(pool){
-   if(!pool.dates.every(day=>dates.has(day)))continue;
-   difference+=row.calories-target.food_budget_cal;
-   if(!pools.has(target.plan_id)){difference-=pool.calories;pools.add(target.plan_id)}
-  }else{
-   const reference=target[setting];
-   if(!Number.isFinite(reference)||reference<=0)continue;
-   difference+=row.calories-reference;
-  }
+  const reference=targetsOn(source,row.day)[setting];
+  if(!Number.isFinite(reference)||reference<=0)continue;
+  difference+=row.calories-reference;
   used.push(row.day);
  }
  return used.length?{difference,days:used.length,includesToday:used.includes(source.today)}:null;

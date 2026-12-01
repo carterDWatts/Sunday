@@ -1247,12 +1247,13 @@ svg.interval-track{width:100%;display:block}.interval-track rect{fill:var(--line
 .target-week-table th:first-child{text-align:left}
 .target-week-table thead{color:var(--muted);font-size:12px;border-bottom:1px solid var(--quiet-rule)}
 .target-week-table tbody tr+tr{border-top:1px solid var(--quiet-rule)}
-.target-week-table small,.target-week-pool small,.target-week-footer small{color:var(--muted);font-size:12px}
+.target-week-table small,.target-week-footer small{color:var(--muted);font-size:12px}
 .target-week-table td small{display:block}
 .target-week-table th small{margin-left:4px}
 .target-week-override,.target-week-footer [data-target-legend]{text-decoration:underline;text-decoration-color:var(--sun);text-decoration-thickness:2px;text-underline-offset:3px}
-.target-week-pool{border-top:1px solid var(--quiet-rule);padding-top:10px;margin-top:6px}
-.target-week-pool>div,.target-week-footer{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
-.target-week-pool>div{font-size:14px;flex-wrap:wrap;row-gap:2px;overflow-wrap:anywhere}
+.target-week-footer{display:flex;justify-content:space-between;gap:10px}
 .target-week-footer{margin-top:12px;align-items:center}
 .target-week-footer button{margin-left:auto}
+
+button.day-stat-target{appearance:none;display:block;align-content:start;text-align:left;font:inherit;color:inherit;background:transparent;border:0;border-right:1px solid var(--line);border-radius:0;cursor:pointer}
+.day-stat-chevron{display:inline-block;margin-inline-start:4px;color:var(--muted)}
