@@ -19,6 +19,9 @@ final class WatchConnection: NSObject, ObservableObject, WCSessionDelegate {
 
     private func adopt(_ incoming: WatchDashboard) {
         guard incoming.revision >= dashboard.revision else { return }
+        if dashboard.today?.account != incoming.today?.account {
+            UserDefaults.standard.removeObject(forKey: "sunday.watch.foodDraft")
+        }
         dashboard = incoming
         UserDefaults.standard.set(try? JSONEncoder().encode(incoming), forKey: cacheKey)
     }

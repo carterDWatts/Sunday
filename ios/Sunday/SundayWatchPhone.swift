@@ -63,6 +63,14 @@ final class SundayWatchPhone: NSObject, WCSessionDelegate {
         guard let account = dashboard.today?.account, command.account == account else {
             return WatchReply(dashboard: dashboard, error: "Open Sunday on your iPhone to sync your account.")
         }
+        if command.action == .food {
+            guard let id = command.foodID, let text = command.foodText?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !text.isEmpty, text.count <= 4000 else { return WatchReply(dashboard: dashboard, error: "Enter a food first.") }
+            do {
+                try await WatchFoodSender.send(text: text, id: id, account: account)
+                return WatchReply(dashboard: dashboard)
+            } catch { return WatchReply(dashboard: dashboard, error: error.localizedDescription) }
+        }
         guard let workout = WorkoutActivityStore.snapshot, workout.account == account, command.workoutID == workout.id else {
             return WatchReply(dashboard: dashboard, error: "This workout has changed.")
         }

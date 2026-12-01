@@ -34,6 +34,8 @@ struct WatchHome: View {
                             }
                             if let lifting = today.lifting { item("Lifting", lifting, "dumbbell") }
                             if let run = today.run { item("Cardio", run, "shoe") }
+                            Divider()
+                            WatchFoodEntry(connection: connection, account: today.account).id(today.account)
                         } else { Text("Open Sunday on your iPhone to sync Today.").foregroundStyle(.secondary) }
                         connectionStatus
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 7).padding(.bottom, 14)

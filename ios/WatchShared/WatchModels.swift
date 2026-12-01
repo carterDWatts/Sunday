@@ -35,13 +35,15 @@ struct WatchDashboard: Codable, Equatable {
 
 struct WatchCommand: Codable {
     enum Action: String, Codable {
-        case refresh, complete, less, more, skip
+        case refresh, complete, less, more, skip, food
     }
     var action: Action
     var account: String?
     var workoutID: String?
     var token: String?
     var restEnd: Double?
+    var foodID: UUID?
+    var foodText: String?
 }
 
 struct WatchReply: Codable {
