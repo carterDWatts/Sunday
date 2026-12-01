@@ -1,6 +1,6 @@
 # Sunday development handoff
 
-Updated December 1, 2026, for source version 0.8.0 (23), web shell v218.
+Updated December 1, 2026, for source version 0.8.1 (24), web shell v219.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
@@ -11,7 +11,7 @@ The Mac is the integration/release owner. Server work must be committed and push
 on branches, brought into main, and tested in the iOS WebView here before the
 coordinated server/iPhone release. See the cross-machine rules in `AGENTS.md`.
 
-The Apple Watch companion shares active sets and rest with the iPhone. Today uses the phone’s summaries. Reviewed food entries go to the account’s chat using the paired phone’s session. See the paired simulator check in `ios/README.md`.
+The Apple Watch caches workout templates after the first iPhone sync. It can start, edit and finish a workout offline. The Watch keeps unacknowledged edits on disk and the phone merges them by workout and set when it next runs. Rest alerts run on the Watch. Today uses the phone’s summaries and goal bars. Reviewed food entries go to the account’s chat using the paired phone’s session. See the paired simulator check in `ios/README.md`.
 
 The 0.7.6 release incorporated server commits `0a8f109` and `6d27ffa`, which were clean
 but unpublished in a separate Linux worktree. Chat history is account-bound with
