@@ -1,0 +1,1 @@
+Sunday can now review running progress automatically after imported runs and feedback, adjusting upcoming distances, repetitions and target times. Saved changes appear in chat. Automatic adjustments can be paused separately from your program. Past runs, targets and pauses remain intact.
