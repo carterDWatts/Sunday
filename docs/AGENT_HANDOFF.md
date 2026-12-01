@@ -1,6 +1,6 @@
 # Sunday development handoff
 
-Updated December 1, 2026, for source version 0.9.0 (26), web shell v221.
+Updated December 1, 2026, for source version 0.9.1 (27), web shell v222.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
@@ -11,7 +11,7 @@ The Mac is the integration/release owner. Server work must be committed and push
 on branches, brought into main, and tested in the iOS WebView here before the
 coordinated server/iPhone release. See the cross-machine rules in `AGENTS.md`.
 
-Temporary nutrition targets use dated records in `nutrition_target_plan`. Chat can create, revise or remove a plan. Today, weekly charts, meal planning and the Watch resolve the targets for each date. A shared allowance can span several food-budget days with no per-day calorie split. Source changes do not migrate live body-goal notes into nutrition records.
+Temporary nutrition targets use dated records in `nutrition_target_plan`. Chat can create, revise or remove a plan. Today, weekly charts, meal planning and the Watch resolve the targets for each date. Today and Account → Daily targets open the same Sunday–Saturday preview, including weeks with only the usual targets. A shared allowance can span several food-budget days with no per-day calorie split. Source changes do not migrate live body-goal notes into nutrition records.
 
 The Apple Watch caches workout templates after the first iPhone sync. It can start, edit and finish a workout offline. The Watch keeps unacknowledged edits on disk and the phone merges them by workout and set when it next runs. Rest alerts run on the Watch. The Watch workout library opens a movement preview. Active lifting shows the current set and its editable values, with a countdown below the last completed set. Today and the nutrition complication use the same phone totals. The rectangular complication also works in the Smart Stack. Reviewed food entries go to the account’s chat using the paired phone’s session. See the paired simulator check in `ios/README.md`.
 
