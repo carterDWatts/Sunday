@@ -46,20 +46,23 @@ class Chat:
         with self.store.connection() as db:
             rows=self.store.all(db,'chat_turn')
             by_id={r['id']:r for r in rows}
+            last_seq=max((r['seq'] for r in rows),default=0)
             for job in sorted(self.store.all(db,'chat_job'),key=lambda j:(j.get('seq',j['started_at']),j['id'])):
                 row=by_id.get(job['id'])
                 if row is None:
-                    row={'id':job['id'],'seq':job.get('seq',max((r['seq'] for r in rows),default=0)+1),'user':job['message'],'attachment_ids':job['attachment_ids'],'started_at':job['started_at'],'assistant':''}
+                    row={'id':job['id'],'seq':job.get('seq',last_seq+1),'user':job['message'],'attachment_ids':job['attachment_ids'],'started_at':job['started_at'],'assistant':''}
                     rows.append(row)
+                    last_seq=max(last_seq,row['seq'])
                 row['job_status']=job['status']
                 row['edit_of']=job.get('edit_of')
                 if job['status'] in ('queued','running','cancelled'):
                     row['status']='pending' if job['status']=='running' else job['status']
                     if job['status']=='cancelled':row.update(assistant='',proposal=None)
                 elif job['status']=='failed' and row.get('status')!='complete':row['status']='failed'
-        for row in rows:
-            if row.get('handoff'):row['handoff']=self.store.dispatch('shopping_briefs',{'id':row['handoff']['id']}) or row['handoff']
-        return {'enabled':self.enabled,'connection_name':(self.connection() or {}).get('name'),'turns':sorted(rows,key=lambda r:r['seq'])}
+            for row in rows:
+                if row.get('handoff'):row['handoff']=self.store.do_shopping_briefs(db,{'id':row['handoff']['id']}) or row['handoff']
+        connection=self.connection()
+        return {'enabled':connection is not None,'connection_name':(connection or {}).get('name'),'turns':sorted(rows,key=lambda r:r['seq'])}
     def model(self,messages,images=None):
         from attachments import model_images
         images=model_images(images or [])

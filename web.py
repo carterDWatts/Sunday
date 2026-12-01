@@ -118,7 +118,10 @@ class Auth:
     def user_store(self,token):
         account=self.account(token)
         require(account,'Sign in to continue')
-        return self.store if account['id']=='owner' else Store(Path(self.store.path).parent/'users'/account['id']/'health.sqlite')
+        return self.account_store(account['id'])
+
+    def account_store(self,user_id):
+        return self.store if user_id=='owner' else Store(Path(self.store.path).parent/'users'/user_id/'health.sqlite')
 
     def issue_agent_key(self,token):
         account=self.account(token);require(account,'Sign in first')
@@ -255,8 +258,10 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                     return self.send(200,decode(photo),photo['mime'])
                 except Exception:return self.send(404,{'error':'Photo unavailable'})
             if path=='/api/chat':
-                if not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
-                return self.send(200,Chat(auth.user_store(self.session()),auth.account(self.session())['id']).history())
+                account=auth.account(self.session())
+                if not account:return self.send(401,{'error':'Sign in to continue'})
+                history=Chat(auth.account_store(account['id']),account['id']).history()
+                return self.send(200,{**history,'account_id':account['id']})
             if path=='/api/endurance':
                 if not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
                 return self.send(200,auth.user_store(self.session()).dispatch('endurance',{}))

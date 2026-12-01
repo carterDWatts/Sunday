@@ -67,6 +67,10 @@ class WebTest(unittest.TestCase):
         self.assertEqual(status,200);state=json.loads(raw)
         for name in ('recipes','inventory','daily','nutrition','workouts','scans','runs','events'):
             self.assertEqual(state[name],[],name)
+        code,_,history=self.call('/api/chat',cookie=cookie)
+        self.assertEqual(code,200)
+        self.assertEqual(json.loads(history)['account_id'],state['account']['id'])
+        self.assertEqual(self.call('/api/chat')[0],401)
         other=a.user_store(new)
         other.dispatch('daily_update',{'request_id':'same','date':'2026-11-14','calories':42})
         self.s.dispatch('daily_update',{'request_id':'same','date':'2026-11-14','calories':950})
