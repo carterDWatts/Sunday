@@ -1,0 +1,163 @@
+# Sunday development handoff
+
+Updated December 1, 2026, for source version 0.7.5 (21), web shell v216.
+Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
+source; deployment and Apple processing must be verified separately from the
+private release receipts under `runtime/`.
+
+## Product and architecture
+
+Sunday is an agent-led nutrition, body-tracking, lifting and running app. It has
+five small icon tabs: Chat, Today, Workouts, Cardio and Stats. Account contains
+secondary tools. Running is independent of lifting. Today presents remaining
+food, the lifting workout and any scheduled run, then progress charts.
+
+The active iPhone app is a Swift WKWebView container around the established web
+interface. It adds keyboard/photo/voice integration, push notifications, workout
+Live Activities and rest alerts. A native redesign was explicitly rejected and
+reverted; `ios/Sunday/Native` is inactive source, excluded from the build. Do not
+reactivate it or replace the existing design.
+
+| Area | Entry points |
+| --- | --- |
+| HTTP, authentication and account routing | `web.py`, `auth.py` |
+| Account-local SQLite document stores and validated actions | `grocery.py` and domain modules |
+| Agent context, actions and durable background conversations | `chat.py`, `chat_jobs.py`, `chat_endurance.py` |
+| Optional APNs reply notifications | `push.py` |
+| Plain JavaScript interface and shared overlays | `web/app.js`, `web/style.css`, `web/dialogs.js` |
+| Lifting templates, programs, branches and progression | `web/templates.js`, `web/programs.js`, `web/program-paths.js`, `web/progression.js` |
+| Offline workout storage and native workout bridge | `web/offline.js`, `web/workout-native.js`, `ios/Shared`, `ios/SundayWorkoutWidget` |
+| Running domain, goals, scheduling and learned pace | `endurance.py`, `endurance_goals.py`, `endurance_plans.py`, `endurance_pace.py` |
+| Running interface and agent reference | `web/endurance.js`, `cardio-reference.md`, `docs/CARDIO.md` |
+| Automatic running agent review | `cardio_coach.py` |
+| Server-side Strava import | `strava_sync.py`, `docs/STRAVA.md` |
+| Source verification, server deploy and iPhone archive | `release.py`, `deploy.py`, `deploy_chat.py`, `scripts/archive_ios.py` |
+
+Account data, credentials, imported catalogues, photos, recordings, signing
+settings and release receipts are private and excluded from Git. This is one
+repository for server, web and iPhone source. Core Python uses the standard
+library; browser tests use Playwright; iOS projects are generated with XcodeGen.
+
+## User requirements that must survive future development
+
+- `main` is the source of truth. Keep cohesive backend, interface and release
+  commits separate. Release server and iPhone from the same published commit.
+- Fix the in-app agent's data access, context, actions and verification. Do not
+  personally repair live programs, records or chat as part of a code fix. Use
+  synthetic disposable stores for evaluations, including real-model tests.
+- Keep Avenir Next, fine regular-weight content, compact controls, gray empty
+  placeholders, rounded small overlays and exposed dimmed backdrops. Bold belongs
+  in headers. Menus preserve scroll position and dismiss on outside tap. Reuse
+  shared components. No emojis, brown accents, stock helper paragraphs or filler.
+- Sunday Morning is white with restrained yellow; Sunday Night is dark with pale
+  blue. Preserve Sunny, the moon, the small pet star and existing animations.
+  Chat personas should sound natural and supportive, without canned AI phrasing.
+- Respect account units. Keep source precision; display measurements up to two
+  decimals, calories to the nearest five and protein to whole grams.
+- Daily body measurements and DXA scans are independent sources. Never invent
+  same-day pairing or calibration to compensate for missing context.
+- Strava records runs on the phone. Sunday owns planning and progression. Watch
+  or Apple Health is not required. Goal setup belongs in chat, not a new wizard.
+
+## What this release adds
+
+The running agent now reviews new imports, manual runs and feedback automatically
+on the server. The app may be closed. It can revise future distances, repetitions,
+distance increments, target time/pace, custom or foundation sessions and recovery
+dates. Existing deterministic progression remains a fallback. The selected goal,
+usual weekdays, recorded runs, original schedule and pauses are preserved.
+
+`endurance_adjust mode:pace` accepts an intensity and either `seconds_per_m` or
+`target_seconds` with `distance_m`; `seconds_per_m:null` returns to learned pace.
+Distance and time are independently adjustable. Upcoming runs show the resulting
+pace and target running time. Past attempts retain their target snapshots.
+
+New evidence queues the account's `endurance_coach_state/current` document, with
+a 15-second debounce. A server worker checks every ten seconds, giving queued chat
+priority. Fingerprints exclude refresh timestamps. Tokens, unique lease claims,
+plan/chat revision fences and a final evidence check reject stale results. Jobs
+survive restarts and retry with bounded backoff. Three failures wait for new data.
+
+Model output is a short explanation, recorded evidence IDs and at most three
+allowed actions. The server validates the complete group in one transaction.
+Pending feedback normally holds changes; explicit pain can pause. Increases
+require three consecutive comfortable, continuous, pain-free easy reviews.
+Automatic dose and speed increases are bounded and cannot be combined. All
+rewritten future sessions are checked, not only the next one. No automatic
+resume, fabricated feedback, goal replacement, nutrition or lifting edits.
+
+Actual saved changes create `endurance_coach_review` plus an assistant-only chat
+turn and a notification job. Holds create only a review, avoiding chat noise.
+Cardio has a compact review disclosure and an automatic-adjustment toggle.
+Disabling coaching does not pause running. Initial deployment baselines existing
+evidence without reviewing history or modifying the live program.
+
+## Verification completed for this change
+
+- 434 Python tests passed, including background execution, retries, stale writes,
+  account boundaries, unchanged history, pace/time, elevation and action guards.
+- Six real-model scenarios passed using synthetic temporary stores: struggling,
+  comfortable, awaiting feedback, pain, target-time adjustment and hilly runs.
+  Only the configured model connection was borrowed; no live database was used.
+- Automatic coaching, repeated-mile progression and pace browser flows passed
+  in Chromium and WebKit, both themes, at phone width.
+- Four `EnduranceFlowUITests` passed in the iOS simulator, each exercising both
+  themes, including target time, chat handoff, review overlay and history.
+- No physical-device notification delivery was newly verified in this release;
+  the feature uses the existing APNs delivery path and user permissions.
+
+Run backend tests with `python3 -m unittest discover -s tests -p 'test_*.py'`.
+For these browser/native flows, start `python3 tests/endurance_flow_server.py 18803`;
+it creates disposable accounts. Run `tests/test_cardio_coach_browser.cjs`,
+`tests/test_cardio_practice_browser.cjs` and `tests/test_cardio_pace_browser.cjs`
+with Node and Playwright available. Native flows use the Sunday scheme and
+`-only-testing:SundayUITests/EnduranceFlowUITests` on an installed iPhone simulator.
+
+The opt-in `tests/evaluate_cardio_coach.py` accepts SSH host, container and model
+connection account, plus an ignored output path. It never accepts a live database
+path. See `tests/evaluate_cardio_agent.py` for the underlying isolated model call.
+
+## Known limits and follow-up
+
+- Strava summaries do not prove interval completion, pain, effort or no walking.
+  The existing run review or conversation supplies that feedback. Imports are
+  automatic; readiness is not silently invented.
+- Elevation currently means total ascent. The agent receives it and can account
+  for hillier runs qualitatively. No absolute altitude, descent, detailed route
+  grades or grade-adjusted pace is implemented.
+- Numeric pace learning requires qualifying run-only history. Automatic reviews
+  cannot invent pace evidence. Coaching bounds are application rules, not a
+  clinically validated training model.
+- Automatic coaching receives the last twelve complete conversation turns, plus
+  persisted program/history. Long-lived free-text constraints do not yet have a
+  separate durable memory record. Worker processing is sequential across accounts.
+- General offline saving for food/body edits remains outstanding; workout queues
+  and chat drafts/retries exist. See `docs/TODO.md` for the selected backlog.
+- Some older browser tests still rely on local fixtures. Comprehensive visual
+  regression baselines and offsite backup/restore drills remain follow-up work.
+- Older `docs/AGENT.md` describes the original grocery integration and contains
+  historical assumptions. Prefer current code, account settings, `AGENTS.md`, this
+  handoff and current domain documentation for the app's present behavior.
+
+## Release procedure
+
+1. Test on a branch. Review staged source, scan for secrets, and make cohesive
+   commits. Fast-forward tested changes to `main` and push. Public source must be
+   sanitized; never add private runtime or signing files.
+2. On the configured server checkout, fast-forward `origin/main`, then run
+   `deploy_chat.py` and `deploy.py` with `SUNDAY_DEPLOY_ROOT` set to that checkout.
+   Scripts export committed source, preserve runtime data and retain rollback
+   containers. They reject dirty/unpublished/non-main releases.
+3. Verify `/health` revision, container source hashes and publicly served web
+   bytes. Never deploy loose files or repair production data to make a test pass.
+4. Bump version/build in `ios/project.yml`, web cache in `web/sw.js`, and release
+   notes in a committed release change before deploying/archiving that revision.
+   Use `scripts/archive_ios.py` from clean published main with private signing
+   configured. Verify app and widget version/build and `SundaySourceRevision`.
+5. Export/upload the verified archive and confirm Apple processing separately.
+   Archive success, upload success and TestFlight availability are different
+   states. Store exact revision, source checks and distribution status in ignored
+   receipts. Do not claim the installed app updated merely because upload passed.
+
+The private companion handoff at `runtime/AGENT_HANDOFF.md` records this machine's
+actual repository/server locations, final release revision and evidence paths.
