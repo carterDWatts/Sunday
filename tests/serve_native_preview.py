@@ -25,7 +25,7 @@ class Preview(Base):
     call('catalogue_import',catalogue=json.loads((ROOT/'tests/fixtures/catalogue.json').read_text()))
     call('settings',theme=query.get('theme',['evil-winter'])[0],timezone='America/Los_Angeles',calorie_goal=2000,protein_goal_g=120,sleep_goal_hours=8)
     rows=[{'exercise':'Bench Press','exercise_group':'bench','weight':100,'weight_unit':'lb','reps':12,'rest_seconds':120,'rep_range':{'min':8,'max':12,'increment':5,'unit':'lb'}} for _ in range(3)]
-    routines=[call('routine_save',id=rid,name=name,sets=rows) for rid,name in [('push','Push day'),('pull','Pull day'),('legs','Leg day')]]
+    routines=[call('routine_save',id=rid,name=name,sets=rows) for rid,name in [('push','Watch fixture press' if query.get('watch')==['1'] else 'Push day'),('pull','Pull day'),('legs','Leg day')]]
     call('training_library',expected_revision=0,folders=[{'id':'main','name':'Training','routine_ids':['push','pull']},{'id':'other','name':'Legs','routine_ids':['legs']}])
     with account.connection() as db:today=account.current_day(db)
     for n in range(14):

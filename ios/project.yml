@@ -96,6 +96,17 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.carterwatts.sunday.workout
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
+  SundayWatchUITests:
+    type: bundle.ui-testing
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources: [SundayWatchUITests]
+    dependencies:
+      - target: SundayWatch
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "4"
+        GENERATE_INFOPLIST_FILE: YES
   SundayTests:
     type: bundle.unit-test
     platform: iOS
@@ -123,6 +134,8 @@ schemes:
     build:
       targets:
         SundayWatch: all
+    test:
+      targets: [SundayWatchUITests]
   Sunday:
     build:
       targets:
