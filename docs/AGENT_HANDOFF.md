@@ -1,6 +1,6 @@
 # Sunday development handoff
 
-Updated December 1, 2026, for source version 0.7.6 (22), web shell v217.
+Updated December 1, 2026, for source version 0.8.0 (23), web shell v218.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
@@ -11,7 +11,9 @@ The Mac is the integration/release owner. Server work must be committed and push
 on branches, brought into main, and tested in the iOS WebView here before the
 coordinated server/iPhone release. See the cross-machine rules in `AGENTS.md`.
 
-This release incorporates server commits `0a8f109` and `6d27ffa`, which were clean
+The Apple Watch companion shares active sets and rest with the iPhone. Today uses the phone’s summaries. Reviewed food entries go to the account’s chat using the paired phone’s session. See the paired simulator check in `ios/README.md`.
+
+The 0.7.6 release incorporated server commits `0a8f109` and `6d27ffa`, which were clean
 but unpublished in a separate Linux worktree. Chat history is account-bound with
 fewer repeated database reads. A tapped notification can reveal its authenticated
 reply before the dashboard finishes loading, preserving drafts and account
