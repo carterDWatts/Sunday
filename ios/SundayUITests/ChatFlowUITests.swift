@@ -98,6 +98,7 @@ final class ChatFlowUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18800/__test/start?theme=evil-winter&test=native-push"
+        if terminateBeforeReply { app.launchEnvironment["SUNDAY_TEST_PERSIST_URL"] = "1" }
         app.launch()
         let input = app.webViews.textViews.firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 20))

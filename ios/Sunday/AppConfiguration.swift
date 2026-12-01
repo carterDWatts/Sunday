@@ -7,8 +7,27 @@ struct AppConfiguration {
         #if DEBUG
         if let value = ProcessInfo.processInfo.environment["SUNDAY_TEST_URL"],
            let url = URL(string: value), ["localhost", "127.0.0.1"].contains(url.host) {
+            #if targetEnvironment(simulator)
+            // A notification launches through SpringBoard without XCTest's environment.
+            // Opt in only for that test, and expire the local fixture override promptly.
+            if ProcessInfo.processInfo.environment["SUNDAY_TEST_PERSIST_URL"] == "1" {
+                UserDefaults.standard.set(value, forKey: "notificationTestOrigin")
+                UserDefaults.standard.set(Date().addingTimeInterval(120), forKey: "notificationTestOriginExpiry")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "notificationTestOrigin")
+                UserDefaults.standard.removeObject(forKey: "notificationTestOriginExpiry")
+            }
+            #endif
             return url
         }
+        #if targetEnvironment(simulator)
+        if let expiry = UserDefaults.standard.object(forKey: "notificationTestOriginExpiry") as? Date,
+           expiry > Date(),
+           let value = UserDefaults.standard.string(forKey: "notificationTestOrigin"),
+           let url = URL(string: value), ["localhost", "127.0.0.1"].contains(url.host) {
+            return url
+        }
+        #endif
         #endif
         guard let value = Bundle.main.object(forInfoDictionaryKey: "SundayOrigin") as? String,
               let url = URL(string: value), url.host != nil else {

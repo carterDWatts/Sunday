@@ -31,6 +31,13 @@ Release the isolated adapter with `SUNDAY_DEPLOY_ROOT=/path/to/repository python
 
 Synthetic chat UI fixture: `python3 tests/chat_flow_server.py --port 18800`. `ChatFlowUITests` exercises stop/edit/queue, background/terminated reply recovery, and notification opening. The notification test requires APNs credentials in the fixture environment and an APNs-capable simulator with permission granted. No production account records are used. Browser flows use port 18799 and run via `node tests/test_chat_queue_browser.cjs` with Playwright installed.
 
+The terminated-notification test also sets `SUNDAY_TEST_PERSIST_URL=1`. Debug
+simulator builds retain that loopback fixture URL for two minutes because a
+SpringBoard launch does not receive XCTest's environment. Other fixture launches
+clear the override. This path is excluded from device and Release builds. Run the
+fixture with its Python environment's HTTP/2 and cryptography dependencies intact;
+do not resolve the virtual environment's Python symlink to the system interpreter.
+
 ## Strava imports — 0.5.0 (11)
 
 Account → Strava shows the personal connection, imported runs and manual catch-up. The server imports new and updated runs while the app is closed, with deletion reconciliation and rate-limit recovery. See [connection setup](../docs/STRAVA.md). The established web interface and native wrapper remain in use.
