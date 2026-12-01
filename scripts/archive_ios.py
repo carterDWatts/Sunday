@@ -33,16 +33,19 @@ def main():
     app = archive/'Products/Applications/Sunday.app'
     info = plistlib.loads((app/'Info.plist').read_bytes())
     widget = plistlib.loads((app/'PlugIns/SundayWorkoutWidget.appex/Info.plist').read_bytes())
-    for properties in (info, widget):
+    watch = plistlib.loads((app/'Watch/SundayWatch.app/Info.plist').read_bytes())
+    if watch.get('WKCompanionAppBundleIdentifier') != info['CFBundleIdentifier'] or not watch.get('WKApplication'):
+        raise RuntimeError('Embedded Watch app does not identify the iPhone companion')
+    for properties in (info, widget, watch):
         if properties.get('SundaySourceRevision') != revision:
             raise RuntimeError('Archive revision is missing or incorrect')
         if any(properties[k] != info[k] for k in ('CFBundleVersion', 'CFBundleShortVersionString')):
-            raise RuntimeError('App and widget versions differ')
+            raise RuntimeError('Embedded bundle versions differ')
     subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
     entitlements=plistlib.loads(subprocess.check_output(['codesign','-d','--entitlements',':-',str(app)],stderr=subprocess.DEVNULL))
     if entitlements.get('aps-environment') not in ('development','production'):
         raise RuntimeError('Archive is missing the push notification entitlement')
-    record = {'push_environment':entitlements['aps-environment'],'revision': revision, 'version': info['CFBundleShortVersionString'],
+    record = {'watch_bundle':watch['CFBundleIdentifier'],'push_environment':entitlements['aps-environment'],'revision': revision, 'version': info['CFBundleShortVersionString'],
               'build': info['CFBundleVersion'], 'archive': str(archive), 'uploaded': False}
     (destination/'release.json').write_text(json.dumps(record, indent=2)+'\n')
     print(json.dumps(record))

@@ -41,3 +41,16 @@ do not resolve the virtual environment's Python symlink to the system interprete
 ## Strava imports — 0.5.0 (11)
 
 Account → Strava shows the personal connection, imported runs and manual catch-up. The server imports new and updated runs while the app is closed, with deletion reconciliation and rate-limit recovery. See [connection setup](../docs/STRAVA.md). The established web interface and native wrapper remain in use.
+
+## Paired Apple Watch check
+
+Boot a paired iPhone and Apple Watch simulator. Run `python3 tests/serve_native_preview.py` from the repository root. Generate the project with `xcodegen generate --spec ios/project.yml`, then build the Sunday scheme for the iPhone. Install Sunday.app on the iPhone and its embedded Watch/SundayWatch.app on the Watch.
+
+Launch the iPhone app with the following environment. Use a fresh case name for each run to start with three untouched sets.
+
+```sh
+SIMCTL_CHILD_SUNDAY_TEST_URL="http://127.0.0.1:18769/__test/start?case=$(uuidgen)&watch=1&active=1&theme=sunday" xcrun simctl launch --terminate-running-process "$PHONE_UDID" com.carterwatts.sunday
+xcodebuild -project ios/Sunday.xcodeproj -scheme SundayWatch -destination "id=$WATCH_UDID" -parallel-testing-enabled NO test
+```
+
+Use `theme=evil-winter` to check Sunday Night. The paired test completes a set, adjusts and skips rest, and opens food entry from Today. The iPhone SundayTests suite checks stale actions, sign-out, and repeat delivery of a reviewed food entry. Keep the same local fixture running for the food delivery test.
