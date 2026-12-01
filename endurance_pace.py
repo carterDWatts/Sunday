@@ -54,9 +54,11 @@ def learn_paces(runs, reviews, attempts, today, exclude=()):
     return profiles
 
 
-def apply_paces(schedule, profiles):
+def apply_paces(schedule, profiles, targets=None):
     for row in schedule:
-        target = profiles.get(row['prescription']['intensity'])
+        target = (targets or {}).get(row['prescription']['intensity']) or profiles.get(row['prescription']['intensity'])
         if target:
             row['prescription']['pace_target'] = target.copy()
+            if row['prescription'].get('distance_m'):
+                row['prescription']['target_seconds']=row['prescription']['distance_m']*target['seconds_per_m']
     return schedule

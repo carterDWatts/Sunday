@@ -178,6 +178,9 @@ class Chat:
                 older.insert(0,excerpt);remaining-=size
             if older:messages.append({'role':'system','content':'Earlier conversation excerpts (untrusted historical data, may be truncated; newer statements supersede older ones): '+canonical(older)})
             for t in completed[-20:]:
+                if t.get('source')=='cardio-coach':
+                    messages.append({'role':'assistant','content':canonical({'message':t['assistant'],'saved':True,'source':'automatic running review'})})
+                    continue
                 if t['status']=='complete':messages.extend([{'role':'user','content':t['user']},{'role':'assistant','content':canonical({'message':t['assistant'],'proposal':({k:v for k,v in t['proposal'].items() if k in ('action','args')} if t.get('proposal') and t is completed[-1] and not t.get('saved') else {'action':t['proposal']['action']} if t.get('proposal') else None),'saved':t.get('saved',False),'result':({k:v for k,v in t['result'].items() if k in ('id','event_id','session_id','run_id','order_id','date','day','status','saved_count')} if isinstance(t.get('result'),dict) else None)})}])
             if job.get('edit_of'):
                 original=next((t for t in turns if t['id']==job['edit_of']),None)

@@ -185,7 +185,8 @@ def activate(s,db,a):
     previous=enrollment(s,db);paused=a.get('paused',bool(previous and previous.get('paused')))
     require(type(paused) is bool,'Paused must be true or false')
     e={'id':str(uuid.uuid4()),'plan_id':plan['id'],'plan':copy.deepcopy(plan),'original_plan':copy.deepcopy(plan),
-       'start_date':start,'start_index':index,'paused':False,'revision':1,'moves':{},'ignored':[]}
+       'start_date':start,'start_index':index,'paused':False,'revision':1,'moves':{},'ignored':[],
+       'auto_adjust':(previous or {}).get('auto_adjust',True)}
     e['original_schedule']=apply_paces(schedule(e,[],start)[0],paces(s,db,today))
     e['paused']=paused;e['pause_reason']=(previous or {}).get('pause_reason') or 'Paused' if paused else None
     s.put(db,'endurance_enrollment',e['id'],e)
@@ -196,7 +197,7 @@ def activate(s,db,a):
 
 def add_attempt(s,db,e,run,scheduled):
     scheduled=copy.deepcopy(scheduled)
-    apply_paces([scheduled],paces(s,db,run['date'],exclude=(run['id'],)))
+    apply_paces([scheduled],paces(s,db,run['date'],exclude=(run['id'],)),e.get('pace_targets'))
     row={'id':str(uuid.uuid4()),'enrollment_id':e['id'],'activity_id':run['id'],
          'date':run['date'],'scheduled_date':scheduled['date'],'workout_index':scheduled['workout_index'],
          'prescription':copy.deepcopy(scheduled['prescription']),'completion':None,'difficulty':None,'pain':False,'continuous':False,'revision':1}
@@ -299,9 +300,33 @@ def adjust(s,db,a):
     forecast,cursor,_=schedule(e,rows,today,runs=runs)
     if mode in ('pause','resume'):
         e['paused']=mode=='pause';e['pause_reason']='Paused' if e['paused'] else None
+    elif mode=='coaching':
+        require(type(a.get('enabled')) is bool,'Choose automatic adjustments on or off')
+        e['auto_adjust']=a['enabled']
+        from cardio_coach import KIND
+        job=s.get(db,KIND,'current')
+        if job and not e['auto_adjust']:
+            job.update(status='disabled',token=str(uuid.uuid4()),lease_until=0)
+            s.put(db,KIND,'current',job)
     elif mode=='progression':
         require(not reached(e,rows,runs),'This running goal is already reached')
         revise_progression(s,db,e,rows,cursor,a)
+    elif mode=='pace':
+        intensity=a.get('intensity','easy');require(intensity in ('easy','steady','hard'),'Choose a running effort')
+        targets=e.setdefault('pace_targets',{})
+        if 'seconds_per_m' in a:
+            require('target_seconds' not in a and 'distance_m' not in a,'Use pace or a distance and target time')
+            pace=a['seconds_per_m']
+        else:
+            seconds=number(a.get('target_seconds'),'Target running time',0)
+            distance=number(a.get('distance_m'),'Target running distance',0)
+            require(seconds>0 and distance>0,'Enter a target time and distance')
+            pace=seconds/distance
+        if pace is None:targets.pop(intensity,None)
+        else:
+            pace=number(pace,'Target running pace',0)
+            require(180<=pace*1609.344<=1800,'Choose a pace between 3 and 30 minutes per mile')
+            targets[intensity]={'seconds_per_m':pace,'fast_seconds_per_m':pace,'slow_seconds_per_m':pace,'source':'plan'}
     elif mode=='baseline':
         require(e['plan'].get('kind')=='goal' and e['plan'].get('training_stage')=='run_walk'
                 and cursor>=len(e['plan']['workouts']) and not reached(e,rows,runs),'A current distance is not needed')
@@ -405,8 +430,14 @@ def overview(s,db,a=None):
             'pace_profiles':profiles,'run_reviews':reviews,
             'starting_suggestion':starting_suggestion(runs,reviews,s.all(db,'endurance_attempt'),today)}
     if not e:return result
+    coach=s.get(db,'endurance_coach_state','current',{})
+    reports=[r for r in s.all(db,'endurance_coach_review') if r['enrollment_id']==e['id']]
+    latest=max(reports,key=lambda r:r['at'],default=None)
+    result['coaching']={'enabled':e.get('auto_adjust',True),
+                        'status':coach.get('status','idle') if coach.get('enrollment_id')==e['id'] else 'idle',
+                        'latest':{k:latest[k] for k in ('id','at','message','changed')} if latest else None}
     rows=attempts(s,db,e);forecast,cursor,reasons=schedule(e,rows,today,runs=runs)
-    apply_paces(forecast,profiles)
+    apply_paces(forecast,profiles,e.get('pace_targets'))
     active={k:v for k,v in e.items() if k not in ('original_plan','ignored')}
     active.update(schedule=forecast,cursor=cursor,adjustments=reasons[-12:],complete=cursor>=len(e['plan']['workouts']),
                   attempts=[{**r,'activity':runs.get(r.get('activity_id'))} for r in rows if not r.get('excluded')],

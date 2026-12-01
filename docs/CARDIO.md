@@ -114,6 +114,44 @@ past advancement from being recalculated under newly requested repetition counts
 correcting a past review can still reduce progress. Pending runs must be reviewed
 first. No program data is migrated or personalized by deployment.
 
+## Automatic agent review
+
+New imported/manual runs and feedback enqueue a durable background agent review.
+The service runs it without an open app or a new user message. It receives running
+history, reviews, recovery and recent conversation constraints, and may revise the
+next distance, repetition/increase rules, upcoming custom or foundation sessions,
+or recovery dates. The deterministic progression remains a fallback while the
+agent can judge whether that plan still fits the evidence.
+
+It retains the goal, usual run weekdays, original plan and calendar, actual runs
+and pauses. Pending feedback prevents guessing effort or continuity. Increases
+require consecutive comfortable reviews; the agent can shorten unsuitable doses
+after difficult runs. Changes use the same domain validators in one transaction.
+Unrelated actions, record fabrication, restarting/deleting programs and automatic
+resume are rejected. These controls are product rules, not clinical clearance.
+
+Applied changes post an assistant-only update in the existing conversation and use
+its private notification delivery. Holds remain available through the compact
+Cardio review disclosure but do not create chat messages or notifications. Pause
+automatic adjustments in the program menu or chat; this keeps existing progression
+and manual editing available. The preference survives selecting a new program.
+
+Evidence fingerprints ignore refresh timestamps, preventing repeated coaching for
+identical imports. A short debounce combines import and feedback events. Newer
+evidence, user chat or plan changes invalidate an in-flight reply. Jobs survive
+restart with leases and bounded retries; chat work takes priority. A failure never
+claims a save. Initial startup records a baseline without reviewing old history or
+altering existing programs; only subsequent evidence events schedule reviews.
+
+`tests/test_cardio_coach.py` covers background execution, deduplication, history,
+account boundaries, stale writes, disable/resume preference, no-ops, retry/restart,
+leases, action restrictions and assistant-only history. Strava tests verify import
+enqueueing. `tests/evaluate_cardio_coach.py` runs the actual model against disposable
+struggling, comfortable, unreviewed, pain, target-time and hilly-run scenarios;
+no live program is used.
+Browser and iOS tests cover compact review overlays, automatic-adjustment controls,
+draft preservation and assistant-only conversation updates in both themes.
+
 ## Storage and sync
 
 Plans, enrollment snapshots, attempts and activities have independent document
@@ -145,6 +183,20 @@ atomic edits and retries. `tests/test_endurance_browser.cjs` and
 `EnduranceFlowUITests` use `tests/endurance_flow_server.py` with disposable accounts.
 
 ## Personal pace targets
+
+The agent can prescribe and change target time independently of distance through
+`endurance_adjust {mode:pace,intensity,seconds_per_m}` or
+`{mode:pace,intensity,target_seconds,distance_m}`. A target applies to upcoming
+sessions at that effort. Distance and pace determine the displayed running target
+time, excluding warm-up/cooldown walks. `seconds_per_m:null` restores learned pace.
+Planned targets and recorded attempt targets stay distinct; changing a plan never
+rewrites historical target times. Automatic faster targets need reviewed run-only
+evidence and modest changes, and cannot accompany an increased running dose.
+
+The coach receives total ascent (`elevation_m`) and considers ascent per distance
+when comparing runs. Unknown elevation is not flat. Absolute altitude, descent,
+route grades and grade-adjusted pace are not available; detailed hill programming
+remains outside this version.
 
 Pace suggestions use the median of up to five recordings in the past 60 days per
 intensity (easy, steady or hard). A recording qualifies only with explicit no-walking

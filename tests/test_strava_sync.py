@@ -53,6 +53,9 @@ class StravaTests(unittest.TestCase):
             self.sync.drain_one()
         active=self.store.dispatch('endurance')['active']
         self.assertEqual(active['plan_id'],plan['id']);self.assertEqual(len(active['attempts']),1)
+        with self.store.connection() as db:
+            job=self.store.get(db,'endurance_coach_state','current')
+        self.assertEqual(job['status'],'queued','Import queues coaching without an open app')
         self.assertEqual(active['attempts'][0]['activity_id'],'strava:123')
         self.assertIsNone(active['attempts'][0]['completion'])
 

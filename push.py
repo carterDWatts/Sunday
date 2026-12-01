@@ -48,7 +48,7 @@ class APNs:
         headers = {'authorization': 'bearer '+self.authorization(), 'apns-topic': self.topic,
                    'apns-push-type': 'alert', 'apns-priority': '10',
                    'apns-expiration': str(int(time.time()+3600)), 'apns-collapse-id': digest(turn_id)}
-        payload = {'aps': {'alert': {'title': 'Sunday', 'body': 'Your reply is ready.'},
+        payload = {'aps': {'alert': {'title': 'Sunday', 'body': 'You have an update from Sunday.' if turn_id.startswith('cardio-coach:') else 'Your reply is ready.'},
                            'sound': 'default', 'thread-id': 'sunday-chat'},
                    'kind': 'chat-reply', 'turn_id': turn_id, 'account_id': device['account']}
         with httpx.Client(http2=True, timeout=10) as client:

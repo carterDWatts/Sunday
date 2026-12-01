@@ -91,7 +91,10 @@ def make_plan(args, old=None):
             extra={k:generated[k] for k in ('goal_type','target_distance_m','starting_point','distance_units','training_stage')}
     if kind=='goal' and not old and 'progression_policy' in generated:extra['progression_policy']=generated['progression_policy']
     if 'workouts' in args and extra.get('progression_policy'):require(False,'Create a custom program to change repeat-and-build sessions')
-    if 'workouts' in args:workouts=clean_workouts(args['workouts'],450 if kind=='goal' else 180)
+    if 'workouts' in args:
+        workouts=clean_workouts(args['workouts'],450 if kind=='goal' else 180)
+        if old:
+            for row,previous in zip(workouts,old['workouts']):row['phase']=previous['phase']
     elif old:workouts=old['workouts']
     elif kind=='goal':workouts=generated['workouts']
     elif kind=='foundation':workouts=foundation()

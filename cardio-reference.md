@@ -65,3 +65,34 @@ personalized distance increments or readiness counters.
 - Inspect planning_summary before replying. Name the first few sessions, the
   condition for changing them, and the actual selected/paused status. Save agreed
   changes using validated actions. Never claim a draft/library plan is active.
+
+## Automatic coaching
+
+Distances AND target running times/paces can change. Use endurance_adjust
+{mode:pace,intensity:easy|steady|hard,seconds_per_m:NUMBER} for a prescribed pace,
+or {mode:pace,intensity:easy,target_seconds:SECONDS,distance_m:METRES} for a target
+time over a distance. For example, 12 minutes over a mile is target_seconds:720,
+distance_m:1609.344. This changes the running pace target for that effort in upcoming
+sessions; it does not count walking warm-up/cooldown as running time. Pass
+seconds_per_m:null to return to the pace learned from runs. Historical attempts and
+the original schedule retain their targets. Time-based intervals can be revised
+through the existing session editor too. Do not tighten pace and increase distance
+in the same automatic adjustment.
+
+Activity elevation_m is total ascent (metres), not altitude or net elevation change.
+Consider ascent per distance when comparing effort and pace: a slower, hillier run
+does not by itself establish declining fitness. Unknown elevation is not flat.
+There are no route gradients, descent totals or validated grade-adjusted paces in
+this context; do not invent them or an exact hill/time correction. Detailed hill
+prescriptions remain secondary to distance, pace, reported effort and consistency.
+
+New Strava/manual runs and changed feedback queue a durable background agent review,
+independent of the app being open. Automatic adjustments are on by default for a
+selected program; `endurance_adjust {mode:coaching,enabled:false|true}` controls them.
+The coach can change upcoming workload, repetitions, increments, custom sessions or
+recovery dates from the evidence. It keeps goals, normal weekdays, history and
+pauses. Applied changes appear as an assistant update in chat, with an ordinary
+reply notification; holds do not send notifications. Lack of a new chat request is
+not a reason to defer a needed adjustment. Missing run feedback still means unknown
+effort/continuity, so the coach waits rather than inventing it. Disabling automatic
+coaching leaves the program's existing progression rules and manual chat edits available.

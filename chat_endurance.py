@@ -30,7 +30,7 @@ def context(store):
                                     'keeps_enrollment_and_history':True},
                 'rules':{'custom_sessions_repeat':False,'calendar_advances_training':False,
                          'default_comfortable_runs':3,'pace_increases_required':False}},
-            'plans':view['plans'],'state':view['state'],'active':active,'activities':summaries,'recovery':view.get('recovery'),
+            'plans':view['plans'],'state':view['state'],'active':active,'activities':summaries,'recovery':view.get('recovery'),'automatic_coaching':view.get('coaching'),
             'pace_profiles':view['pace_profiles'],'run_reviews':view['run_reviews'],'starting_suggestion':view['starting_suggestion']}
 
 def prepare(store,changes,snapshot,request_id):

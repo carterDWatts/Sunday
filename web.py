@@ -174,6 +174,8 @@ def make_server(store,host,port,origin,admin_token,dev=False):
     native=NativeLogin(auth)
     from strava_sync import StravaSync
     strava=StravaSync(store,os.getenv('SUNDAY_STRAVA_CONFIG_FILE'))
+    from cardio_coach import CardioCoach
+    coach=CardioCoach(store,notifier=push)
     cookie_name='sunday-dev' if dev else '__Host-sunday'
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args): pass
@@ -384,11 +386,12 @@ def make_server(store,host,port,origin,admin_token,dev=False):
     server.google=google
     server.native=native
     server.strava=strava
+    server.cardio_coach=coach
     original_close=server.server_close
     def close():
-        strava.close();original_close()
+        coach.close();strava.close();push.close();original_close()
     server.server_close=close
-    strava.start()
+    coach.start();strava.start()
     return server
 
 

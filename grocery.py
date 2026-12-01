@@ -179,6 +179,10 @@ class Store:
                         return json.loads(prior['response'])
                 result = getattr(self, 'do_' + action)(db, args)
                 if not readonly:
+                    evidence_actions={'endurance_feedback','endurance_run_save','endurance_run_review'}
+                    if action in evidence_actions or action=='batch_update' and any(c.get('action') in evidence_actions for c in args.get('changes',[])):
+                        from cardio_coach import enqueue
+                        enqueue(self,db)
                     db.execute('INSERT INTO requests VALUES(?,?,?,?)',
                                (request_id, fingerprint, canonical(result), datetime.now(TZ).isoformat()))
                 db.commit()
