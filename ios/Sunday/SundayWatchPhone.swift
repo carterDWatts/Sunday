@@ -78,8 +78,21 @@ final class SundayWatchPhone: NSObject, WCSessionDelegate {
         publish()
     }
 
+    private var lastComplication: WatchNutritionRecord?
+
+    private func publishComplication(_ session: WCSession) {
+        guard session.isComplicationEnabled, !session.isReachable,
+              session.remainingComplicationUserInfoTransfers > 0 else { return }
+        let record = dashboard.nutritionRecord
+        if let previous = lastComplication, previous.nutrition == record.nutrition { return }
+        guard let data = try? JSONEncoder().encode(record) else { return }
+        session.transferCurrentComplicationUserInfo([WatchNutritionRecord.key: data])
+        lastComplication = record
+    }
+
     private func publish() {
         guard let session, session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
+        if session.isReachable { lastComplication = nil } else { publishComplication(session) }
         do {
             let full = try WatchTransport.pack(dashboard)
             var light = dashboard

@@ -17,6 +17,7 @@ struct WatchToday: Codable, Equatable {
     var sleepProgress: WatchProgress?
     var sleepGoal: String?
     var suggestedRoutine: String?
+    var timeZone: String?
 }
 
 struct WatchProgress: Codable, Equatable {

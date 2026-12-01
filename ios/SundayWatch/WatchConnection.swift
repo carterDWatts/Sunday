@@ -1,5 +1,6 @@
 import SwiftUI
 import WatchConnectivity
+import WidgetKit
 
 @MainActor
 final class WatchConnection: NSObject, ObservableObject, WCSessionDelegate {
@@ -21,6 +22,7 @@ final class WatchConnection: NSObject, ObservableObject, WCSessionDelegate {
         dashboard = journal.visible
         super.init()
         pending = journal.batch != nil
+        cacheNutrition(journal.base.nutritionRecord)
         alerts.update(dashboard.workout)
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("-disconnected-workout-test") { return }
@@ -33,7 +35,30 @@ final class WatchConnection: NSObject, ObservableObject, WCSessionDelegate {
         UserDefaults.standard.set(try? JSONEncoder().encode(journal), forKey: journalKey)
         dashboard = journal.visible
         pending = journal.batch != nil
+        cacheNutrition(journal.base.nutritionRecord)
         alerts.update(dashboard.workout)
+    }
+
+    private func cacheNutrition(_ record: WatchNutritionRecord) {
+        if record.store(in: UserDefaults(suiteName: WatchNutritionRecord.group)) {
+            WidgetCenter.shared.reloadTimelines(ofKind: WatchNutritionRecord.kind)
+        }
+    }
+
+    func finishBackgroundTransfer() async {
+        // WCSession delivers on its own queue after watchOS wakes this process.
+        let limit = ContinuousClock.now + .seconds(8)
+        while !Task.isCancelled, ContinuousClock.now < limit,
+              session.activationState != .activated || session.hasContentPending {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        if session.activationState == .activated { receive(session.receivedApplicationContext) }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String:Any]) {
+        guard let bytes = userInfo[WatchNutritionRecord.key] as? Data,
+              let record = try? JSONDecoder().decode(WatchNutritionRecord.self, from: bytes) else { return }
+        Task { @MainActor in cacheNutrition(record) }
     }
 
     private func adopt(_ incoming: WatchDashboard) {

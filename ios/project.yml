@@ -23,6 +23,7 @@ targets:
         excludes: [Native]
       - path: Shared
       - path: WatchShared
+      - path: WatchNutrition
     entitlements:
       path: Sunday/Sunday.entitlements
       properties:
@@ -63,6 +64,14 @@ targets:
     sources:
       - SundayWatch
       - WatchShared
+      - WatchNutrition
+    entitlements:
+      path: SundayWatch/SundayWatch.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.carterwatts.sunday.watch-today]
+    dependencies:
+      - target: SundayTodayWidget
+        embed: true
     info:
       path: SundayWatch/Info.plist
       properties:
@@ -71,12 +80,39 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         SundaySourceRevision: $(SUNDAY_SOURCE_REVISION)
         WKApplication: true
+        CFBundleURLTypes:
+          - CFBundleURLName: Sunday Watch
+            CFBundleURLSchemes: [sunday-watch]
         WKCompanionAppBundleIdentifier: com.carterwatts.sunday
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.carterwatts.sunday.watchkitapp
         TARGETED_DEVICE_FAMILY: "4"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SKIP_INSTALL: YES
+  SundayTodayWidget:
+    type: app-extension
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources: [SundayTodayWidget, WatchNutrition]
+    entitlements:
+      path: SundayTodayWidget/SundayTodayWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.carterwatts.sunday.watch-today]
+    info:
+      path: SundayTodayWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Sunday Nutrition
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        SundaySourceRevision: $(SUNDAY_SOURCE_REVISION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.carterwatts.sunday.watchkitapp.nutrition
+        TARGETED_DEVICE_FAMILY: "4"
+        APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
   SundayWorkoutWidget:
     type: app-extension

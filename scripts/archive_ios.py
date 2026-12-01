@@ -36,7 +36,16 @@ def main():
     watch = plistlib.loads((app/'Watch/SundayWatch.app/Info.plist').read_bytes())
     if watch.get('WKCompanionAppBundleIdentifier') != info['CFBundleIdentifier'] or not watch.get('WKApplication'):
         raise RuntimeError('Embedded Watch app does not identify the iPhone companion')
-    for properties in (info, widget, watch):
+    watch_app = app/'Watch/SundayWatch.app'
+    complication = watch_app/'PlugIns/SundayTodayWidget.appex'
+    face = plistlib.loads((complication/'Info.plist').read_bytes())
+    if face['NSExtension']['NSExtensionPointIdentifier'] != 'com.apple.widgetkit-extension':
+        raise RuntimeError('Missing Watch nutrition complication')
+    for target in (watch_app, complication):
+        signed = plistlib.loads(subprocess.check_output(['codesign', '-d', '--entitlements', ':-', str(target)], stderr=subprocess.DEVNULL))
+        if 'group.com.carterwatts.sunday.watch-today' not in signed.get('com.apple.security.application-groups', []):
+            raise RuntimeError('Missing shared Watch nutrition entitlement in '+target.name)
+    for properties in (info, widget, watch, face):
         if properties.get('SundaySourceRevision') != revision:
             raise RuntimeError('Archive revision is missing or incorrect')
         if any(properties[k] != info[k] for k in ('CFBundleVersion', 'CFBundleShortVersionString')):
@@ -45,7 +54,7 @@ def main():
     entitlements=plistlib.loads(subprocess.check_output(['codesign','-d','--entitlements',':-',str(app)],stderr=subprocess.DEVNULL))
     if entitlements.get('aps-environment') not in ('development','production'):
         raise RuntimeError('Archive is missing the push notification entitlement')
-    record = {'watch_bundle':watch['CFBundleIdentifier'],'push_environment':entitlements['aps-environment'],'revision': revision, 'version': info['CFBundleShortVersionString'],
+    record = {'complication_bundle':face['CFBundleIdentifier'],'watch_bundle':watch['CFBundleIdentifier'],'push_environment':entitlements['aps-environment'],'revision': revision, 'version': info['CFBundleShortVersionString'],
               'build': info['CFBundleVersion'], 'archive': str(archive), 'uploaded': False}
     (destination/'release.json').write_text(json.dumps(record, indent=2)+'\n')
     print(json.dumps(record))

@@ -6,6 +6,7 @@ struct SundayWatchApp: App {
     @StateObject private var connection = WatchConnection()
     var body: some Scene {
         WindowGroup { WatchHome(connection: connection) }
+            .backgroundTask(.watchConnectivity) { await connection.finishBackgroundTransfer() }
     }
 }
 
@@ -124,6 +125,14 @@ struct WatchHome: View {
         .tabViewStyle(.page)
         .onAppear { page = connection.dashboard.workout == nil ? 0 : 1 }
         .onChange(of: connection.dashboard.workout?.id) { old, new in if old == nil && new != nil { page = 1 } }
+        .onOpenURL { url in
+            if url == WatchNutritionRecord.destination {
+                selectedRoutine = nil
+                editingSet = nil
+                endingWorkout = nil
+                page = 0
+            }
+        }
         .onChange(of: scenePhase) { _, phase in if phase == .active { connection.refresh() } }
         .sheet(item: $editingSet) { selection in
             WatchSetEditor(selection: selection) { values in
