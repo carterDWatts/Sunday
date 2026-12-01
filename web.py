@@ -277,7 +277,7 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                     result={'today':today(),'recipes':user_store.do_recipes(db,{}),'inventory':user_store.do_inventory(db,{}),
                         'daily':user_store.do_daily(db,{}),'nutrition':user_store.do_nutrition(db,{}),
                         'endurance':user_store.do_endurance(db,{}),'goals':user_store.do_goals(db,{}),'training':user_store.do_training(db,{}),'workouts':user_store.do_workouts(db,{}),'scans':user_store.do_scans(db,{}),
-                        'meal_variations':user_store.do_meal_variations(db,{}),'plan_assessments':user_store.do_plan_assessments(db,{}),'plans':user_store.all(db,'plan'),'runs':user_store.do_runs(db,{}),'events':user_store.do_events(db,{}),
+                        'nutrition_targets':user_store.do_nutrition_targets(db,{}),'meal_variations':user_store.do_meal_variations(db,{}),'plan_assessments':user_store.do_plan_assessments(db,{}),'plans':user_store.all(db,'plan'),'runs':user_store.do_runs(db,{}),'events':user_store.do_events(db,{}),
                         'settings':user_store.get(db,'meta','settings',{}),
                         'account':auth.account(self.session())}
                 result['today']=datetime.now(ZoneInfo(result['settings'].get('timezone','UTC'))).date().isoformat()

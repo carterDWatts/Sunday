@@ -197,7 +197,7 @@ class Store:
     def do_batch_update(self, db, a):
         changes=a.get('changes')
         require(isinstance(changes,list) and 1<=len(changes)<=30,'Choose 1–30 changes')
-        allowed={'goal_save','nutrition_edit','plan_slot','routine_save','health_log','profile_update','scan_save','count','pantry_confirm','stock_change','run_receive','workout_save','workout_preferences','recipe_save','nutrition_preferences','food_log','meal','report_order'}
+        allowed={'goal_save','nutrition_target_plan','nutrition_edit','plan_slot','routine_save','health_log','profile_update','scan_save','count','pantry_confirm','stock_change','run_receive','workout_save','workout_preferences','recipe_save','nutrition_preferences','food_log','meal','report_order'}
         from chat_training import ACTIONS as training_actions
         from endurance import WRITE_ACTIONS
         allowed |= training_actions | WRITE_ACTIONS
@@ -297,6 +297,14 @@ class Store:
         self.put(db,'run',run['run_id'],run)
         return order
 
+    def do_nutrition_targets(self, db, a):
+        from nutrition_targets import listing
+        return listing(self, db)
+
+    def do_nutrition_target_plan(self, db, a):
+        from nutrition_targets import save
+        return save(self, db, a)
+
     def do_day_plan(self,db,a):
         day=checked_date(a.get('date',self.current_day(db)))
         plan=self.get(db,'plan',self.week(day),{'meals':[]})
@@ -310,8 +318,10 @@ class Store:
             remaining.append({**m,'name':r['name'],'calories':r['calories']*m['servings'],'protein_g':r['protein']*m['servings']})
         kcal=(actual.get('calories') or 0)+sum(m['calories'] for m in remaining)
         protein=(actual.get('protein_g') or 0)+sum(m['protein_g'] for m in remaining)
-        goal=settings.get('calorie_goal');pgoal=settings.get('protein_goal_g')
-        return {'date':day,'logged_food':self.do_nutrition(db,{'date':day}),
+        override=self.do_nutrition_targets(db,{})['days'].get(day,{})
+        targets={**settings,**override}
+        goal=targets.get('calorie_goal');pgoal=targets.get('protein_goal_g')
+        return {'date':day,'temporary_targets':override or None,'logged_food':self.do_nutrition(db,{'date':day}),
                 'logged_calories':actual.get('calories') or 0,'logged_protein_g':actual.get('protein_g') or 0,
                 'remaining_planned_meals':remaining,'resolved_slots':[m for m in slots if m['status']!='planned'],
                 'projected_calories':kcal,'projected_protein_g':protein,'calorie_goal':goal,'protein_minimum_g':pgoal,
@@ -321,14 +331,18 @@ class Store:
                 'basis':'Logged intake plus still-planned meals. Reconcile superseded slots; do not count eaten meals twice. Reserve is within the daily goal, not additional calories.'}
 
     def do_plan_assessments(self, db, a):
-        settings=self.get(db,'meta','settings',{});goal=settings.get('calorie_goal');reserve=settings.get('calorie_reserve') or 0
-        protein=settings.get('protein_goal_g');budget=goal-reserve if goal is not None else None
+        settings=self.get(db,'meta','settings',{});reserve=settings.get('calorie_reserve') or 0
+        overrides=self.do_nutrition_targets(db,{})['days']
         result=[]
         for plan in self.all(db,'plan'):
             days=[]
             from datetime import timedelta
             for i in range(7):
                 day=(date.fromisoformat(plan['week'])+timedelta(days=i)).isoformat()
+                targets={**settings,**overrides.get(day,{})}
+                food=targets.get('food_budget_cal',targets.get('calorie_goal'))
+                budget=max(0,food-reserve) if food is not None else None
+                protein=targets.get('protein_goal_g')
                 meals=[m for m in plan['meals'] if m['date']==day and m['status']=='planned']
                 kcal=p=0;pending=[]
                 for m in meals:
@@ -1242,14 +1256,14 @@ class Store:
             for i,r in enumerate(b.get('rowData',[]),b.get('startRow',0)+1) if start<=i<=end]}
 
     def do_export(self, db, a):
-        return {'books': self.source_books if self.get(db,'meta','history_import') else {}, 'inventory': self.all(db, 'inventory'), 'events': self.all(db, 'event'),
+        return {'nutrition_target_plans': self.all(db,'nutrition_target_plan'), 'books': self.source_books if self.get(db,'meta','history_import') else {}, 'inventory': self.all(db, 'inventory'), 'events': self.all(db, 'event'),
                 'stock_changes': [dict(r) for r in db.execute('SELECT * FROM changes ORDER BY id')],
                 'plans': self.all(db, 'plan'), 'orders': self.all(db, 'order'),
                 'nutrition_entries': [dict(r) for r in db.execute('SELECT * FROM nutrition_entries ORDER BY day,id')]}
 
 
-READ_ACTIONS = {'endurance_preview','endurance','movements','meal_variations','goals','day_plan','training','plan_assessments', 'shopping_briefs', 'status', 'recipes', 'inventory', 'events', 'shopping', 'orders', 'export', 'daily', 'nutrition', 'workouts', 'scans', 'predictions', 'history', 'source', 'runs'}
-ACTIONS = READ_ACTIONS | {'endurance_beginner','endurance_run_review','endurance_start','endurance_plan_save','endurance_plan_delete','endurance_activate','endurance_adjust','endurance_feedback','endurance_run_save','program_save','program_activate','program_delete','program_rest','routine_delete','training_library','movement_save','goal_save','nutrition_edit','plan_slot','routine_save','training_session','health_log','profile_update','scan_save','workout_save','workout_preferences','batch_update','report_order', 'nutrition_preferences', 'shopping_handoff', 'catalogue_import', 'count', 'stock_change', 'meal', 'plan', 'settings',
+READ_ACTIONS = {'nutrition_targets','endurance_preview','endurance','movements','meal_variations','goals','day_plan','training','plan_assessments', 'shopping_briefs', 'status', 'recipes', 'inventory', 'events', 'shopping', 'orders', 'export', 'daily', 'nutrition', 'workouts', 'scans', 'predictions', 'history', 'source', 'runs'}
+ACTIONS = READ_ACTIONS | {'endurance_beginner','endurance_run_review','endurance_start','endurance_plan_save','endurance_plan_delete','endurance_activate','endurance_adjust','endurance_feedback','endurance_run_save','program_save','program_activate','program_delete','program_rest','routine_delete','training_library','movement_save','goal_save','nutrition_target_plan','nutrition_edit','plan_slot','routine_save','training_session','health_log','profile_update','scan_save','workout_save','workout_preferences','batch_update','report_order', 'nutrition_preferences', 'shopping_handoff', 'catalogue_import', 'count', 'stock_change', 'meal', 'plan', 'settings',
                           'product', 'order_draft', 'order_placed', 'receive', 'pantry_confirm', 'daily_update', 'run_save', 'run_order', 'run_receive', 'run_approve', 'recipe_save', 'food_log', 'grocery_plan'}
 
 
