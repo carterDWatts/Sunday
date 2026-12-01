@@ -31,6 +31,57 @@ final class PairedWatchTests: XCTestCase {
         #endif
     }
 
+    @MainActor private func reveal(_ control: XCUIElement, in app: XCUIApplication) {
+        let height = app.frame.height
+        for _ in 0..<6 {
+            let frame = control.frame
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.47, dy: 0.67))
+            let step: CGFloat
+            if frame.maxY > height - 12 { step = -0.17 }
+            else if frame.minY < 42 { step = 0.17 }
+            else { return }
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.47, dy: 0.67 + step))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.15)
+        }
+    }
+
+    @MainActor func testLongNamesAndSetLayout() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-disconnected-workout-test"]
+        app.launch()
+        app.swipeLeft()
+        let name = "Chest, shoulders and triceps with accessories"
+        let tile = app.buttons[name]
+        guard tile.waitForExistence(timeout: 4) else { throw XCTSkip("Cache the watch=layout fixture first.") }
+        for _ in 0..<3 where !tile.isHittable { app.swipeUp() }
+        XCTAssertTrue(app.frame.contains(tile.frame))
+        capture(app, "Long template in library")
+        tile.tap()
+        let title = app.staticTexts["routinePreviewTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 4))
+        XCTAssertEqual(title.label, name)
+        XCTAssertTrue(app.frame.contains(title.frame))
+        capture(app, "Long template preview")
+        app.buttons["Start workout"].tap()
+        let edit = app.buttons["Edit set values"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 4))
+        reveal(edit, in: app)
+        XCTAssertTrue(app.frame.contains(edit.frame))
+        capture(app, "Active set")
+        edit.tap()
+        XCTAssertTrue(app.staticTexts["Reps"].waitForExistence(timeout: 5))
+        app.buttons["Save"].tap()
+        app.buttons["Complete set"].tap()
+        allowNotifications()
+        let plus = app.buttons["Add ten seconds"]
+        XCTAssertTrue(plus.waitForExistence(timeout: 4))
+        reveal(plus, in: app)
+        capture(app, "Rest under completed set")
+        plus.tap()
+        app.buttons["Skip"].tap()
+        XCTAssertFalse(app.buttons["Add ten seconds"].exists)
+    }
+
     @MainActor private func allowNotifications() {
         let system = XCUIApplication(bundleIdentifier: "com.apple.Carousel")
         let allow = system.buttons["Allow"]
@@ -108,4 +159,3 @@ final class PairedWatchTests: XCTestCase {
         #endif
     }
 }
-

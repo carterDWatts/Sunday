@@ -38,6 +38,7 @@ struct WatchSetRow: Codable, Equatable {
     var valid: Bool
     var rest: Double
     var values: WatchSetValues?
+    var group: String?
 }
 
 struct WatchRoutine: Codable, Equatable, Identifiable {

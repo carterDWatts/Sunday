@@ -12,7 +12,7 @@ function watchRows(w){
   const kind=row.tracking_type||'weight_reps',timed=['duration','distance_duration'].includes(kind);
   const values={kind,weight:row.weight??null,weightUnit:row.weight_unit||'lb',reps:row.reps??null,seconds:row.duration_seconds??null,distance:row.distance??null,distanceUnit:row.distance_unit||'mi'};
   const detail=timed?restLabel(row.duration_seconds||0):[row.weight!=null?weightText(row.weight,row.weight_unit):'',row.reps!=null?row.reps+' reps':'Enter values'].filter(Boolean).join(' × ');
-  return {token:row.client_set_id,exercise:row.exercise,detail,completed:!!row.completed,valid:validWorkoutSet(row),rest:nextSupersetSet(w,index)==null?(row.rest_seconds??120):0,values};
+  return {token:row.client_set_id,group:row.exercise_group||row.movement_id||row.exercise,exercise:row.exercise,detail,completed:!!row.completed,valid:validWorkoutSet(row),rest:nextSupersetSet(w,index)==null?(row.rest_seconds??120):0,values};
  });
 }
 

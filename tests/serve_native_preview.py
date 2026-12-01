@@ -24,8 +24,12 @@ class Preview(Base):
     def call(action,**args):return account.dispatch(action,{'request_id':str(uuid4()),**args})
     call('catalogue_import',catalogue=json.loads((ROOT/'tests/fixtures/catalogue.json').read_text()))
     call('settings',theme=query.get('theme',['evil-winter'])[0],timezone='America/Los_Angeles',calorie_goal=2000,protein_goal_g=120,sleep_goal_hours=8)
-    rows=[{'exercise':'Bench Press','exercise_group':'bench','weight':100,'weight_unit':'lb','reps':12,'rest_seconds':14 if query.get('watch')==['alert'] else 120,'rep_range':{'min':8,'max':12,'increment':5,'unit':'lb'}} for _ in range(3)]
-    routines=[call('routine_save',id=rid,name=name,sets=rows) for rid,name in [('push','Watch timer fixture' if query.get('watch')==['alert'] else 'Watch fixture press' if 'watch' in query else 'Push day'),('pull','Pull day'),('legs','Leg day')]]
+    watch_mode=query.get('watch',[None])[0]
+    exercise='Incline single-arm dumbbell chest press' if watch_mode=='layout' else 'Bench Press'
+    weight=31.25 if watch_mode=='layout' else 100
+    rows=[{'exercise':exercise,'exercise_group':'bench','weight':weight,'weight_unit':'lb','reps':12,'rest_seconds':14 if watch_mode=='alert' else 120,'rep_range':{'min':8,'max':12,'increment':5,'unit':'lb'}} for _ in range(3)]
+    push_name={None:'Push day','layout':'Chest, shoulders and triceps with accessories','alert':'Watch timer fixture'}.get(watch_mode,'Watch fixture press')
+    routines=[call('routine_save',id=rid,name=name,sets=rows) for rid,name in [('push',push_name),('pull','Pull day'),('legs','Leg day')]]
     call('training_library',expected_revision=0,folders=[{'id':'main','name':'Training','routine_ids':['push','pull']},{'id':'other','name':'Legs','routine_ids':['legs']}])
     with account.connection() as db:today=account.current_day(db)
     for n in range(14):
