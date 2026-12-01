@@ -128,6 +128,7 @@ def exercise_key(row):
 def session(s,db,a):
  from grocery import require,checked_date
  mode=a.get('mode');old=s.get(db,'active_workout','current')
+ if mode=='watch_completed_set':return watch_completed_set(s,db,a)
  if mode=='offline_commit':return offline_commit(s,db,a,old)
  if mode=='start':
   require(not old,'Resume or discard your current workout first')
@@ -171,12 +172,54 @@ def session(s,db,a):
  finished=datetime.fromisoformat(a['_offline_finished_at']) if a.get('_offline_finished_at') else datetime.now(timezone.utc)
  minutes=max(0,round((finished-datetime.fromisoformat(old['started_at'])).total_seconds()/60))
  saved=s.do_workout_save(db,{'session_id':'live:'+old['id'],'expected_revision':0,'date':result['date'],'activity':name,'duration_minutes':minutes,'sets':completed})
- if old.get('routine_id'):
-  s.put(db,'training_run',saved['id'],{'id':saved['id'],'routine_id':old['routine_id'],'date':result['date'],'finished_at':finished.isoformat(),'sets':remembered,'template_sets':rows,'template_revision':old.get('template_revision'),'program_context':result.get('program_context')})
+ s.put(db,'training_run',saved['id'],{'id':saved['id'],'routine_id':old['routine_id'],'date':result['date'],'finished_at':finished.isoformat(),'sets':remembered,'template_sets':rows,'template_revision':old.get('template_revision'),'program_context':result.get('program_context')})
  from programs import completed as program_completed
  program_completed(s,db,result,saved)
  db.execute('DELETE FROM documents WHERE kind=? AND id=?',('active_workout','current'))
  return saved
+
+
+def watch_completed_set(store,db,args):
+ """Merge an offline completion into the original slot after the phone finished."""
+ from grocery import require
+ sid='live:'+args['id']
+ saved=store.do_workouts(db,{'session_id':sid})
+ run=store.get(db,'training_run',sid)
+ require(saved and run,'Finished workout unavailable')
+ token=args['token']
+ rows=run['template_sets']
+ index=next((i for i,row in enumerate(rows) if row.get('client_set_id')==token),None)
+ # A deleted slot or a subsequent correction takes precedence over an old completion.
+ if index is None or rows[index]['completed'] or any(r.get('client_set_id')==token for r in saved['sets']):return {'merged':False}
+ row=dict(rows[index])
+ values=args['values']
+ kind=row.get('tracking_type','weight_reps')
+ require(values['kind']==kind,'Set type changed')
+ if kind in ('weight_reps','assisted_reps'):
+  require(values['weightUnit']==row['weight_unit'] and values.get('weight') is not None,'Load or unit missing')
+  row['weight']=values['weight']
+ if kind in ('duration','distance_duration'):
+  require((values.get('seconds') or 0)>0,'Enter a duration');row['duration_seconds']=values['seconds']
+  if kind=='distance_duration':
+   require(values['distanceUnit']==row.get('distance_unit','mi') and values.get('distance') is not None,'Distance or unit missing')
+   row.update(distance=values['distance'],distance_unit=values['distanceUnit'])
+ else:
+  require((values.get('reps') or 0)>0,'Enter reps');row['reps']=values['reps']
+ row=sets_clean([row])[0]
+ key=exercise_key(row)
+ slot=sum(exercise_key(r)==key for r in rows[:index])
+ row.update(set_number=slot+1,completed=True)
+ order={r.get('client_set_id'):i for i,r in enumerate(rows) if r.get('client_set_id')}
+ def insert(items,new):
+  pos=next((i for i,r in enumerate(items) if order.get(r.get('client_set_id'),-1)>index),len(items))
+  items.insert(pos,new)
+ insert(saved['sets'],row)
+ store.do_workout_save(db,{**saved,'session_id':sid,'date':saved['day'],'notes':saved.get('notes') or '',
+  'expected_revision':saved['revision']})
+ rows[index]=row
+ insert(run['sets'],{**row,'exercise_key':key,'exercise_set_index':slot})
+ store.put(db,'training_run',sid,run)
+ return {'merged':True}
 
 
 def library(s,db):

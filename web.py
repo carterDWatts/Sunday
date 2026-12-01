@@ -380,6 +380,7 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                 if path in ('/api/action','/action'):
                     action=body['action']
                     if path=='/api/action':
+                        if 'account_id' in body:require(body['account_id']==auth.account(self.session())['id'],'Account changed. Reopen Sunday before syncing.')
                         require(action not in ('catalogue_import','source','history','export'),'Use the agent interface for archived records')
                     return self.send(200,{'result':(agent_store if path=='/action' else auth.user_store(self.session())).dispatch(action,body.get('args',{}))})
                 return self.send(404,{'error':'Not found'})
