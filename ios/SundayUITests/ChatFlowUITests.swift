@@ -87,13 +87,22 @@ final class ChatFlowUITests: XCTestCase {
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "Reply persisted while app terminated"; shot.lifetime = .keepAlways; add(shot)
     }
     @MainActor func testPushNotificationOpensItsReply() {
+        verifyNotificationOpen(terminateBeforeReply: false)
+    }
+
+    @MainActor func testPushNotificationOpensItsReplyAfterTermination() {
+        verifyNotificationOpen(terminateBeforeReply: true)
+    }
+
+    @MainActor private func verifyNotificationOpen(terminateBeforeReply: Bool) {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18800/__test/start?theme=evil-winter&test=native-push"
         app.launch()
         let input = app.webViews.textViews.firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 20))
-        let message = "Background push \(UUID().uuidString.prefix(6))"
+        let prefix = terminateBeforeReply ? "Background terminated push" : "Background push"
+        let message = "\(prefix) \(UUID().uuidString.prefix(6))"
         input.tap(); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5)); input.typeText(message)
         app.buttons["Send message"].tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -101,6 +110,7 @@ final class ChatFlowUITests: XCTestCase {
         if allow.waitForExistence(timeout: 2) { allow.tap() }
         XCTAssertTrue(app.staticTexts["Sending…"].waitForNonExistence(timeout: 10))
         XCUIDevice.shared.press(.home)
+        if terminateBeforeReply { app.terminate() }
         let notification = springboard.staticTexts["Your reply is ready."].firstMatch
         XCTAssertTrue(notification.waitForExistence(timeout: 20), springboard.debugDescription)
         let shot = XCTAttachment(screenshot: springboard.screenshot()); shot.name = "APNs reply notification outside Sunday"; shot.lifetime = .keepAlways; add(shot)

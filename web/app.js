@@ -14,6 +14,7 @@ const uid=()=>crypto.randomUUID();
 let chatState={enabled:false,turns:[]},chatDraft='',chatSending=false,chatEditing=null;
 let chatReadSequence=0,chatAppliedSequence=0;
 let chatStateNeedsRefresh=false;
+let pendingChatOpen=null,openingChat=null;
 const chatSends=new Map();
 const savedPrimaryView=sessionStorage.getItem('sunday-view');
 let data,view=['chat','today','train','endurance','stats'].includes(savedPrimaryView)?savedPrimaryView:'chat',tab='nutrition',run,shopping,busy=false,authToken='',authMode='login',googleEnabled=false,nativeBrowserLogin=false;
@@ -39,16 +40,65 @@ async function action(action,args={},write=true){if(!navigator.onLine)throw new 
  if(p&&(p.action!==action||JSON.stringify(p.original)!==JSON.stringify(args)))throw new Error('A previous save is unconfirmed. Use Retry save before making another change.');
  p=p||{action,original:args,args:{...args,request_id:uid()}};sessionStorage.setItem('sunday-pending',JSON.stringify(p));
  try{const r=await request('/api/action',{action:p.action,args:p.args});sessionStorage.removeItem('sunday-pending');return r.result}catch(e){if(e.confirmed)sessionStorage.removeItem('sunday-pending');throw e}}
-function adoptState(fresh){
+function adoptState(fresh,fromCache=false){
  if(data&&data.account.id!==fresh.account.id){chatStateNeedsRefresh=false;run=null;chatState={enabled:false,turns:[]};chatDraft='';chatEditing=null;sessionStorage.removeItem('sunday-pending');workoutMonth=null;workoutDay=null;pagePositions.clear();workoutSheetExpanded=false;workoutSheetScroll=0}
- data=overlayOfflineWorkouts(fresh);queueMicrotask(()=>{chatNotificationCommand('status');void window.sundayEndurance?.sync()});cacheOfflineState(data);stateLoadedAt=Date.now();restoreChatDraft();run=data.runs.find(r=>r.run_id===run?.run_id)||data.runs.find(r=>r.status!=='received')||null;
+ data=overlayOfflineWorkouts(fresh);
+ if(!fromCache){
+  queueMicrotask(()=>{chatNotificationCommand('status');void window.sundayEndurance?.sync()});
+  cacheOfflineState(data);
+ }
+ stateLoadedAt=fromCache?0:Date.now();restoreChatDraft();run=data.runs.find(r=>r.run_id===run?.run_id)||data.runs.find(r=>r.status!=='received')||null;
 }
-async function refresh(){
- const epoch=++stateEpoch,wantsChat=view==='chat',chatSequence=++chatReadSequence;
- const [fresh,chat]=await Promise.all([request('/api/state'),wantsChat?request('/api/chat'):Promise.resolve(null)]);
+function showOpeningChat(){
+ if(data||!openingChat||openingChat.epoch!==stateEpoch)return;
+ const {history,sequence}=openingChat;
+ const notified=pendingChatOpen?.account===history.account_id;
+ if(view!=='chat'&&!notified)return;
+ const cached=readLocalJSON(offlineCacheKey);
+ if(cached?.account?.id!==history.account_id){
+  if(cached)localStorage.removeItem(offlineCacheKey);
+  // Even a fresh WebView can display the authenticated reply while its first dashboard loads.
+  const turn=notified&&history.turns.find(row=>row.id===pendingChatOpen.turn_id&&row.status==='complete');
+  if(turn&&turn.assistant&&$('#app').firstElementChild?.dataset.previewTurn!==turn.id){
+   $('#app').innerHTML=`<div class="shell chat-shell" data-preview-turn="${E(turn.id)}" aria-busy="true"><header class="app-header"><span class="brand">Sunday</span></header><main class="main"><section class="chat-thread" aria-label="Conversation"><article class="chat-turn"><div class="chat-assistant"><div class="chat-markdown">${chatMarkdown(turn.assistant)}</div></div></article></section></main></div>`;
+  }
+  return;
+ }
+ if(notified)selectNotificationChat();
+ adoptState(cached,true);
+ adoptChatHistory(history,sequence,false);
+ render();
+}
+async function refresh(openingOptions=null){
+ const epoch=++stateEpoch,chatSequence=++chatReadSequence;
+ const native=window.webkit?.messageHandlers?.sunday;
+ const wantsChat=view==='chat'||(openingOptions&&native);
+ const loadChat=Promise.all([wantsChat?request('/api/chat'):null,openingOptions]).then(([chat])=>{
+  if(openingOptions&&chat?.account_id&&!nativeBrowserLogin&&!data&&epoch===stateEpoch){
+   openingChat={history:chat,sequence:chatSequence,epoch};
+   showOpeningChat();
+   // The installed wrapper replays a tap once it knows the signed-in account.
+   native?.postMessage({action:'chatNotifications',kind:'status',account:chat.account_id});
+  }
+  return chat;
+ });
+ let fresh,chat;
+ try{[fresh,chat]=await Promise.all([request('/api/state'),loadChat])}
+ catch(error){if(epoch===stateEpoch)stateEpoch++;throw error}
+ finally{if(openingChat?.epoch===epoch)openingChat=null}
  if(epoch!==stateEpoch)return;
  if(nativeBrowserLogin){location.replace('/auth/native/finish');return}
- adoptState(fresh);if(chat)adoptChatHistory(chat,chatSequence);render();
+ if(pendingChatOpen?.account===fresh.account.id)selectNotificationChat();
+ else pendingChatOpen=null;
+ const alreadyShown=data?.account.id===fresh.account.id&&chatAppliedSequence>=chatSequence;
+ adoptState(fresh);
+ if(chat&&(!chat.account_id||chat.account_id===fresh.account.id)){
+  if(!alreadyShown)adoptChatHistory(chat,chatSequence);
+  // The parallel dashboard read may predate a save already visible in the early conversation.
+  else if(openingOptions&&chat.turns.some(turn=>turn.saved))chatStateNeedsRefresh=true;
+ }
+ const editing=alreadyShown&&($('#modal')?.open||(view!=='chat'&&document.querySelector('.main :is(input,textarea,select):focus')));
+ if(!editing)render();
  if(chatStateNeedsRefresh)await refreshChatSavedState();
  if(workoutOutbox().length||templateUpdates().some(o=>o.choice==='update'))void flushOfflineWorkouts();
  if(typeof getMovements==='function'&&navigator.onLine)void getMovements().catch(()=>{});
@@ -159,6 +209,7 @@ function render(options={}){if(!data)return;const restoreMain=view==='chat'?()=>
  const resume=$('.workout-resume');if(!liveWorkout())resume?.remove();else if(!resume)$('.shell>.page-tabs')?.insertAdjacentHTML('beforebegin',workoutResumeBar());
  restoreMain();
  syncWorkoutSheet();
+ focusNotificationReply();
  if(workoutSheetExpanded&&liveWorkout())getMovements().then(refreshLivePrevious).catch(()=>{});
 }
 function todayProjection(state,daily){const meals=(state.plans||[]).flatMap(p=>p.meals||[]).filter(m=>m.date===state.today&&m.status==='planned');if(!meals.length)return null;const totals={};for(const [key,recipeKey] of [['calories','calories'],['protein_g','protein']]){let total=Number(daily[key]??0);for(const meal of meals){const recipe=meal.recipe_override||state.recipes.find(r=>r.recipe_id===meal.recipe_id),value=recipe?.[recipeKey],servings=meal.servings??1;if(value==null||!Number.isFinite(Number(value))||!Number.isFinite(Number(servings))||Number(servings)<=0){total=null;break}total+=Number(value)*Number(servings)}totals[key]=total}return totals}
@@ -249,10 +300,10 @@ function findPlannedMeal(id){return (data.plans||[]).flatMap(p=>p.meals).find(m=
 function recipeDetails(recipe,servings=null){const scale=servings==null?1:servings/recipe.yield;return `<div class="recipe-details"><details><summary>Ingredients</summary><ul class="ingredient-list">${recipe.ingredients.map(i=>`<li>${i.quantity==null?(i.unit?E(i.unit)+' ':''):quantityText(i.quantity*scale,i.unit)+' '}${E(i.name)}${i.optional?' (optional)':''}</li>`).join('')}</ul></details><details><summary>Make it</summary><p class="recipe-method">${E(recipe.instructions)}</p></details></div>`}
 function plannedMealDetail(id){const m=findPlannedMeal(id);if(!m)throw new Error('This planned meal is no longer available.');const r=m.recipe_override||data.recipes.find(r=>r.recipe_id===m.recipe_id);modal(r.name,`<p class="recipe-nutrition">${foodNumber(r.calories*m.servings,'calories')} cal · ${foodNumber(r.protein*m.servings)}g protein</p>${recipeDetails(r,m.servings)}${m.status==='planned'?`<div class="recipe-detail-actions">${btn('Just ate this','planned-eat',id)}</div>`:''}`)}
 function variationDetail(id){const v=(data.meal_variations||[]).find(v=>v.id===id);if(!v)throw new Error('This saved variation is no longer available.');const r=v.recipe;modal(r.name,`<p class="recipe-nutrition">${foodNumber(r.calories,'calories')} cal · ${foodNumber(r.protein)}g protein</p>${recipeDetails(r)}`)}
-function chatMarkdown(text,mealCards=[]){
- const recipes=new Map((data?.recipes||[]).map(r=>[String(r.recipe_id),r]));
+function chatRecipeIndex(){return new Map((data?.recipes||[]).map(r=>[String(r.recipe_id),r]))}
+function chatMarkdown(text,mealCards=[],recipes=chatRecipeIndex()){
  const mentioned=new Set(), references=new Map(mealCards.map(r=>[String(r.recipe_id),recipes.get(String(r.recipe_id))||r]));
- const chip=(id,label)=>{const variant=id.startsWith('variation:')?(data.meal_variations||[]).find(v=>v.id===id):null,planned=id.startsWith('plan:')?findPlannedMeal(id.slice(5)):null,r=variant?variant.recipe:planned?(planned.recipe_override||recipes.get(planned.recipe_id)):recipes.get(id);if(!r)return E(label);mentioned.add(id);const nutrition=[r.calories==null?null:`${foodNumber(r.calories,'calories')} cal`,r.protein==null?null:`${foodNumber(r.protein)}g protein`].filter(Boolean).join(" · ");return `<button type="button" class="meal-mention" data-action="${variant?'variation-detail':planned?'planned-detail':'recipe'}" data-id="${E(planned?id.slice(5):id)}" aria-label="Open recipe: ${E(r.name)}${nutrition?", "+E(nutrition)+" per serving":""}">${E(label||r.name)}${nutrition?`<small class="meal-mention-nutrition"> · ${E(nutrition)}</small>`:""}</button>`};
+ const chip=(id,label)=>{if(!data)return E(label);const variant=id.startsWith('variation:')?(data.meal_variations||[]).find(v=>v.id===id):null,planned=id.startsWith('plan:')?findPlannedMeal(id.slice(5)):null,r=variant?variant.recipe:planned?(planned.recipe_override||recipes.get(planned.recipe_id)):recipes.get(id);if(!r)return E(label);mentioned.add(id);const nutrition=[r.calories==null?null:`${foodNumber(r.calories,'calories')} cal`,r.protein==null?null:`${foodNumber(r.protein)}g protein`].filter(Boolean).join(" · ");return `<button type="button" class="meal-mention" data-action="${variant?'variation-detail':planned?'planned-detail':'recipe'}" data-id="${E(planned?id.slice(5):id)}" aria-label="Open recipe: ${E(r.name)}${nutrition?", "+E(nutrition)+" per serving":""}">${E(label||r.name)}${nutrition?`<small class="meal-mention-nutrition"> · ${E(nutrition)}</small>`:""}</button>`};
  const plain=(value,allowReferences=true)=>{
   // Upgrade unambiguous legacy references; do not guess which recipe a nickname means.
   const names=[...references.values()].flatMap(r=>[r.name,'#'+r.recipe_id]).filter(Boolean).sort((a,b)=>b.length-a.length);
@@ -312,11 +363,14 @@ function chatMarkdown(text,mealCards=[]){
 let draftAccount=null,mealReferenceOpen=false;
 function persistChatDraft(){if(!data?.account?.id)return;try{localStorage.setItem('sunday-chat-edit:'+data.account.id,JSON.stringify(chatEditing));localStorage.setItem('sunday-chat-photos:'+data.account.id,JSON.stringify(chatPhotos));const key='sunday-chat-draft:'+data.account.id;if(chatDraft)localStorage.setItem(key,chatDraft);else localStorage.removeItem(key)}catch{}}
 function restoreChatDraft(){if(draftAccount===data.account.id)return;draftAccount=data.account.id;chatPhotos=[];chatEditing=null;try{chatEditing=JSON.parse(localStorage.getItem('sunday-chat-edit:'+draftAccount)||'null');chatPhotos=JSON.parse(localStorage.getItem('sunday-chat-photos:'+draftAccount)||'[]');chatDraft=localStorage.getItem('sunday-chat-draft:'+draftAccount)||''}catch{chatDraft=''}mealReferenceOpen=false}
-function mealReferenceView(){return `<aside class="meal-reference" ${mealReferenceOpen?'':'hidden'} aria-label="Meal reference"><header><h2>Meals</h2><button type="button" class="btn secondary small" data-action="meal-reference" aria-label="Close meal reference">×</button></header><input id="meal-reference-search" type="search" placeholder="Search meals" aria-label="Search meal reference"><div class="meal-reference-list">${data.recipes.map(r=>`<div data-ref-search="${E((r.recipe_id+' '+r.name).toLowerCase())}">${mealCard(r)}</div>`).join('')||'<p>No recipes yet.</p>'}</div></aside>`}
+function mealReferenceView(){return `<aside class="meal-reference" ${mealReferenceOpen?'':'hidden'} aria-label="Meal reference"><header><h2>Meals</h2><button type="button" class="btn secondary small" data-action="meal-reference" aria-label="Close meal reference">×</button></header><input id="meal-reference-search" type="search" placeholder="Search meals" aria-label="Search meal reference"><div class="meal-reference-list">${!mealReferenceOpen?'':data.recipes.map(r=>`<div data-ref-search="${E((r.recipe_id+' '+r.name).toLowerCase())}">${mealCard(r)}</div>`).join('')||'<p>No recipes yet.</p>'}</div></aside>`}
 function showChatProposal(t){if(!t.proposal||t.save_error)return false;if(t.saved)return ['grocery_plan','workout_save'].includes(t.proposal.action);return !data.settings.chat_auto_save||t.proposal.action==='grocery_plan'}
 function chatMessageTools(t){return `<div class="chat-message-tools">${['pending','queued'].includes(t.status)?`<span class="chat-message-status">${t.local&&!t.accepted?'Sending…':t.status==='queued'?'Queued':''}</span><button type="button" data-chat-control="stop" data-id="${E(t.id)}" aria-label="Stop reply"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>`:t.status==='cancelled'?'<span class="chat-message-status">Stopped</span>':''}<button type="button" data-chat-control="edit" data-id="${E(t.id)}" aria-label="Edit message"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5M4 20l5-1L20 8a2 2 0 0 0-4-4L5 15Z"/></svg></button></div>`}
 function chatUserMessage(t){if(t.source==='cardio-coach')return '';return `<div class="chat-user-message"><span class="sr-only">You</span>${photoStrip(t.attachment_ids||[])}${t.user?`<div class="chat-user"><p class="chat-text">${E(t.user)}</p></div>`:''}</div>${chatMessageTools(t)}`}
-function chatView(){return `<div class="chat-workspace ${mealReferenceOpen?'reference-open':''}"><div class="chat-layout">${!chatState.enabled?'<p class="notice">Assistant not connected.</p>':''}<section class="chat-thread" aria-label="Conversation" aria-live="polite" aria-busy="${chatSending}">${chatState.turns.length?chatState.turns.map(t=>`<article class="chat-turn" data-turn-id="${E(t.id)}" data-status="${E(t.status)}">${chatUserMessage(t)}<div class="chat-assistant"><span class="sr-only">Sunday</span><div class="chat-markdown">${['pending','queued','cancelled'].includes(t.status)?'':chatMarkdown(t.status==='failed'?(t.delivery_error||'That reply couldn’t be completed.'):t.assistant,t.proposal?.args?.meals?[]:t.meal_cards||[])}</div>${t.status==='failed'||t.save_error?btn('Retry','chat-retry',t.id,'secondary small'):''}${t.workout_cards?.length?`<div class="chat-workout-cards">${t.workout_cards.map(w=>workoutSummary({...w,date:w.day})).join('')}</div>`:''}${showChatProposal(t)?`<div class="chat-proposal ${t.proposal.action==='workout_save'?'workout-proposal':''}">${proposalView(t.proposal)}${t.saved?'<p class="save-status">✓ Saved</p>':t.seq!==chatState.turns.at(-1).seq?'<p class="trailing-note">Earlier draft</p>':`${data.settings.chat_auto_save?'':btn(t.proposal.action==='grocery_plan'?'Save plan':t.proposal.action==='workout_save'?'Save workout':'Save this','chat-save',t.id)}`}</div>`:''}${t.shopping_list?`<details class="chat-shopping-list" open><summary>Saved recipe shopping list</summary>${t.shopping_list.items.map(i=>`<p><strong>${E(i.name)}</strong> · ${i.required?num(i.required)+' '+E(i.unit):E(i.unit)||'to taste'}${i.on_hand==null?' · stock unknown':''}</p>`).join('')}</details>`:''}${t.handoff?handoffView(t.handoff):''}${t===(chatState.turns.find(t=>t.status==='pending')||chatState.turns.findLast(t=>t.status==='complete')||chatState.turns.at(-1))?`<div class="sunny-footer">${t.status==='pending'?pendingReply():sunnyAvatar(t.status==='complete'?'idle':'still')}</div>`:''}</div></article>`).join(''):''}</section><div class="compose-wrap"><button type="button" class="chat-jump-bottom" aria-label="Scroll to latest message" title="Scroll to latest message" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></button><div class="compose-attachments">${chatEditing?`<div class="chat-editing"><span>Editing message</span><button type="button" data-chat-control="cancel-edit" aria-label="Cancel editing">×</button></div>`:''}${photoStrip(chatPhotos,true)}</div>${window.SundayVoice?.panel()||''}<form data-form="chat" class="chat-compose"><label class="sr-only" for="chat-message">Message Sunday</label><textarea id="chat-message" name="message" rows="1" maxlength="8000" placeholder="Message Sunday…">${E(chatDraft)}</textarea><label class="photo-button" title="Attach a file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg><input id="chat-photos" type="file" accept="image/*,application/pdf,.pdf" multiple aria-label="Attach a file" ${chatUploading?'disabled':''}></label>${window.SundayVoice?.button()||''}<button class="btn send-button" aria-label="Send message" ${!chatState.enabled||chatUploading?'disabled':''}>↑</button></form></div></div>${mealReferenceView()}</div>`}
+function chatView(){
+ const recipes=chatRecipeIndex();
+ const avatarTurn=chatState.turns.find(t=>t.status==='pending')||chatState.turns.findLast(t=>t.status==='complete')||chatState.turns.at(-1);
+ return `<div class="chat-workspace ${mealReferenceOpen?'reference-open':''}"><div class="chat-layout">${!chatState.enabled?'<p class="notice">Assistant not connected.</p>':''}<section class="chat-thread" aria-label="Conversation" aria-live="polite" aria-busy="${chatSending}">${chatState.turns.length?chatState.turns.map(t=>`<article class="chat-turn" data-turn-id="${E(t.id)}" data-status="${E(t.status)}">${chatUserMessage(t)}<div class="chat-assistant"><span class="sr-only">Sunday</span><div class="chat-markdown">${['pending','queued','cancelled'].includes(t.status)?'':chatMarkdown(t.status==='failed'?(t.delivery_error||'That reply couldn’t be completed.'):t.assistant,t.proposal?.args?.meals?[]:t.meal_cards||[],recipes)}</div>${t.status==='failed'||t.save_error?btn('Retry','chat-retry',t.id,'secondary small'):''}${t.workout_cards?.length?`<div class="chat-workout-cards">${t.workout_cards.map(w=>workoutSummary({...w,date:w.day})).join('')}</div>`:''}${showChatProposal(t)?`<div class="chat-proposal ${t.proposal.action==='workout_save'?'workout-proposal':''}">${proposalView(t.proposal)}${t.saved?'<p class="save-status">✓ Saved</p>':t.seq!==chatState.turns.at(-1).seq?'<p class="trailing-note">Earlier draft</p>':`${data.settings.chat_auto_save?'':btn(t.proposal.action==='grocery_plan'?'Save plan':t.proposal.action==='workout_save'?'Save workout':'Save this','chat-save',t.id)}`}</div>`:''}${t.shopping_list?`<details class="chat-shopping-list" open><summary>Saved recipe shopping list</summary>${t.shopping_list.items.map(i=>`<p><strong>${E(i.name)}</strong> · ${i.required?num(i.required)+' '+E(i.unit):E(i.unit)||'to taste'}${i.on_hand==null?' · stock unknown':''}</p>`).join('')}</details>`:''}${t.handoff?handoffView(t.handoff):''}${t===avatarTurn?`<div class="sunny-footer">${t.status==='pending'?pendingReply():sunnyAvatar(t.status==='complete'?'idle':'still')}</div>`:''}</div></article>`).join(''):''}</section><div class="compose-wrap"><button type="button" class="chat-jump-bottom" aria-label="Scroll to latest message" title="Scroll to latest message" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></button><div class="compose-attachments">${chatEditing?`<div class="chat-editing"><span>Editing message</span><button type="button" data-chat-control="cancel-edit" aria-label="Cancel editing">×</button></div>`:''}${photoStrip(chatPhotos,true)}</div>${window.SundayVoice?.panel()||''}<form data-form="chat" class="chat-compose"><label class="sr-only" for="chat-message">Message Sunday</label><textarea id="chat-message" name="message" rows="1" maxlength="8000" placeholder="Message Sunday…">${E(chatDraft)}</textarea><label class="photo-button" title="Attach a file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg><input id="chat-photos" type="file" accept="image/*,application/pdf,.pdf" multiple aria-label="Attach a file" ${chatUploading?'disabled':''}></label>${window.SundayVoice?.button()||''}<button class="btn send-button" aria-label="Send message" ${!chatState.enabled||chatUploading?'disabled':''}>↑</button></form></div></div>${mealReferenceView()}</div>`}
 function accountLink(label,id){return `<button type="button" class="settings-link" data-action="nav" data-id="${id}"><span>${label}</span><span aria-hidden="true">›</span></button>`}
 function moreView(){return `<header class="page-head"><h1>Account</h1></header><div class="account-groups">${window.sundayStrava?.accountRow(data.strava)||''}${window.sundayNativeReplyNotifications?`<section class="account-group"><h2>Notifications</h2><button type="button" class="account-link" data-chat-notifications>Chat replies <span>${replyNotificationStatus==='enabled'?'On':replyNotificationStatus==='denied'?'Settings':'Off'}</span></button></section>`:''}<section class="account-group" aria-labelledby="account-records"><h2 id="account-records">Your data</h2>${accountLink('Food log','food')}${accountLink('Meals & groceries','log')}${accountLink('Body goals','goals')}</section><section class="account-group" aria-labelledby="account-preferences"><h2 id="account-preferences">Preferences</h2><details class="settings-fold"><summary><span>Appearance & units</span></summary><div class="account-display-settings"><label class="theme-setting"><span>Appearance</span><select id="theme-choice" aria-label="Appearance">${[['sunday','Sunday Morning'],['evil-winter','Sunday Night']].map(([key,label])=>`<option value="${key}" ${(data.settings.theme||'sunday')===key?'selected':''}>${label}</option>`).join('')}</select></label><label class="theme-setting"><span>Units</span><select id="unit-system" aria-label="Units"><option value="imperial" ${!metricUnits()?'selected':''}>Imperial (lb, mi)</option><option value="metric" ${metricUnits()?'selected':''}>Metric (kg, km)</option></select></label></div></details><details class="settings-fold"><summary><span>Daily targets</span><small>${foodNumber(data.settings.calorie_goal,'calories')} cal · ${foodNumber(data.settings.protein_goal_g)} g protein</small></summary><form data-form="goals"><div class="form-grid">${nutritionGoalFields()}</div><button class="btn">Save goals</button></form></details>${workoutGoalsForm()}<details class="settings-fold"><summary><span>Profile & shopping</span><small>${E(data.settings.display_name||'Profile & shopping')}</small></summary><form data-form="profile"><div class="form-grid">${field('Name','display_name','text',data.settings.display_name||'')}${field('Office area','office_area','text',data.settings.office_area||'','maxlength="300" placeholder="Neighborhood or nearby intersection, city"')}${field('Home area','home_area','text',data.settings.home_area||'','maxlength="300" placeholder="Neighborhood or nearby intersection, city"')}${field('Timezone','timezone','text',data.settings.timezone||Intl.DateTimeFormat().resolvedOptions().timeZone,'required list="timezones"')}<datalist id="timezones"><option value="America/Los_Angeles"><option value="America/New_York"><option value="Europe/London"><option value="UTC"></datalist><label class="field">Usual shopping day<select name="shopping_day">${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].map(d=>`<option ${d===(data.settings.shopping_day||'Sunday')?'selected':''}>${d}</option>`).join('')}</select></label>${field('Preferred retailer','retailer','text',data.settings.retailer||'')}${field('Dietary restrictions','dietary_restrictions','text',data.settings.dietary_restrictions||'')}</div><button class="btn">Save preferences</button></form></details></section><section class="account-group settings-section" aria-labelledby="account-access"><h2 id="account-access">Access</h2>${googleEnabled&&!window.webkit?.messageHandlers?.sunday?btn('Link Google account','google-link','','secondary'):''}${btn('Sign out','logout','','secondary')}<details class="settings-details"><summary>Agent connection</summary>${btn('Create connection key','agent-key','','secondary')}</details>${window.webkit?.messageHandlers?.sunday?'':'<details class="settings-details"><summary>Install on iPhone</summary><p>In Safari, open Share → Add to Home Screen.</p></details>'}</section></div>`}
 function ingredientFields(){return `<div class="form-grid ingredient-form">${field('Ingredient','ingredient_name','text','','required')}${field('Amount (blank if to taste)','ingredient_quantity','number','','min="0.001" step="any"')}${field('Unit','ingredient_unit','text','','required placeholder="oz, tsp, each…"')}${field('State','ingredient_state','text','','placeholder="raw, cooked, dry…"')}</div>`}
@@ -329,7 +383,7 @@ async function saveRun(changes){run=await action('run_save',{run_id:run.run_id,e
 function pacific(day,time){const base=new Date(day+'T'+time+':00Z');const part=new Intl.DateTimeFormat('en-US',{timeZone:data.settings.timezone||'UTC',timeZoneName:'longOffset'}).formatToParts(base).find(p=>p.type==='timeZoneName').value;return day+'T'+time+':00'+(part==='GMT'?'+00:00':part.replace('GMT',''))}
 document.addEventListener('input',e=>{if(e.target.name==='message'){chatDraft=e.target.value;persistChatDraft();sizeComposer()}if(e.target.id==='meal-reference-search')document.querySelectorAll('[data-ref-search]').forEach(el=>el.hidden=!el.dataset.refSearch.includes(e.target.value.toLowerCase()));if(e.target.id==='search')document.querySelectorAll('[data-search]').forEach(el=>el.hidden=!el.dataset.search.includes(e.target.value.toLowerCase()))});
 document.addEventListener('click',async e=>{const el=e.target.closest('[data-action]');if(!el||busy)return;const a=el.dataset.action,id=el.dataset.id,mealSwipeRow=['planned-eat','planned-remove'].includes(el.dataset.action)?el.closest('[data-swipe-commit]'):null;if(el.tagName==='A')e.preventDefault();busy=true;try{
- if(a==='stats-tab'){statsTab=id;render()}else if(a==='native-login'){window.webkit?.messageHandlers?.sunday.postMessage({action:'signIn'})}else if(a==='variation-detail'){variationDetail(id)}else if(a==='planned-detail'){plannedMealDetail(id)}else if(a==='planned-remove'){await commitPlannedMeal(id,false,mealSwipeRow)}else if(a==='undo-plan-remove'){const m=removedPlans.get(id);if(!m)throw new Error('This change is no longer available.');await action('plan_slot',{date:m.date,slot:m.slot,status:'planned',expected_slot:m});removedPlans.delete(id);await refresh();toast('Meal restored.')}else if(a==='planned-eat'){await commitPlannedMeal(id,true,mealSwipeRow)}else if(a==='goal-new'){goalForm()}else if(a==='goal-detail'){goalDetail(id)}else if(a==='goal-edit'){goalForm((data.goals||[]).find(g=>g.id===id))}else if(a==='goal-status'){const g=(data.goals||[]).find(g=>g.id===id);await action('goal_save',{id,expected_revision:g.revision,status:el.dataset.status});closeDialog($('#modal'));await refresh()}else if(a==='workout-calendar'){calendarProgramDay=null;modal('Calendar',workoutCalendarView());const sc=$('.scroll-calendar');sc.scrollTop=sc.scrollHeight-sc.clientHeight}else if(a==='log-tab'){logTab=id;render()}else if(a==='workout-month'){workoutMonth=shiftMonth(workoutMonth||data.today.slice(0,7),Number(id));workoutDay=null;modal('Calendar',workoutCalendarView())}else if(a==='workout-current'){workoutMonth=data.today.slice(0,7);workoutDay=null;modal('Calendar',workoutCalendarView())}else if(a==='program-calendar-day'){const scroll=$('.scroll-calendar')?.scrollTop||0;calendarProgramDay=id;modal('Calendar',workoutCalendarView());$('.scroll-calendar').scrollTop=scroll}else if(a==='workout-day'){workoutDay=workoutDay===id?null:id;closeDialog($('#modal'));render()}else if(a==='photo-remove'){chatPhotos=chatPhotos.filter(x=>x!==id);persistChatDraft();render()}else if(a==='meal-reference'){mealReferenceOpen=!mealReferenceOpen;$('.chat-workspace').classList.toggle('reference-open',mealReferenceOpen);$('.meal-reference').hidden=!mealReferenceOpen;$('.header-tools [data-action=meal-reference]')?.setAttribute('aria-expanded',String(mealReferenceOpen));if(mealReferenceOpen)$('#meal-reference-search').focus();else $('.header-tools [data-action=meal-reference]')?.focus()}else if(a==='trend-step'||a==='trend-current'){const slider=$('.weekly-slider');slider.scrollTo({left:a==='trend-current'?slider.scrollWidth:slider.scrollLeft+Number(id)*slider.clientWidth,behavior:'smooth'})}else if(a==='meal-date'){el.closest('form').querySelector('[name=date]').value=id;}else if(a==='copy-handoff'){const h=chatState.turns.map(t=>t.handoff).find(h=>h?.id===id);if(!h)throw new Error('Message unavailable. Refresh and try again.');try{await navigator.clipboard.writeText(h.message);toast('Shopping message copied.')}catch{modal('Shopping message',`<textarea readonly rows="14">${E(h.message)}</textarea>`);}}else if(a==='menu'){captureChatDraft();dismissChatKeyboard();modal('Sunday',`<nav class="menu-links" aria-label="More sections">${[['chat','Assistant',''],['today','Today',''],['training','Workouts',''],['goals','Goals',''],['more','Account','']].map(([k,l,d])=>`<button data-action="nav" data-id="${k}" ${(view===k||(k==='more'&&['log','groceries','meals'].includes(view)))?'aria-current="page"':''}>${l}</button>`).join('')}</nav>`);$('#modal').classList.add('navigation-drawer')}else if(a==='chat-suggest'){chatDraft=id;persistChatDraft();render();$('#chat-message').focus()}else if(a==='goals'){modal('Daily goals',`<form data-form="goals">${nutritionGoalFields()}<button class="btn">Save goals</button></form>`)}else if(a==='google'||a==='google-link'){const r=await request('/auth/google/start',{setup_token:authMode==='setup'?authToken:'',link:a==='google-link'});location.assign(r.url)}else if(a==='auth-switch'){authMode=authMode==='signup'?'login':'signup';login()}else if(a==='close')closeDialog($('#modal'));else if(a==='nav'){navigate(id)}else if(a==='tab'){tab=id;render()}
+ if(a==='stats-tab'){statsTab=id;render()}else if(a==='native-login'){window.webkit?.messageHandlers?.sunday.postMessage({action:'signIn'})}else if(a==='variation-detail'){variationDetail(id)}else if(a==='planned-detail'){plannedMealDetail(id)}else if(a==='planned-remove'){await commitPlannedMeal(id,false,mealSwipeRow)}else if(a==='undo-plan-remove'){const m=removedPlans.get(id);if(!m)throw new Error('This change is no longer available.');await action('plan_slot',{date:m.date,slot:m.slot,status:'planned',expected_slot:m});removedPlans.delete(id);await refresh();toast('Meal restored.')}else if(a==='planned-eat'){await commitPlannedMeal(id,true,mealSwipeRow)}else if(a==='goal-new'){goalForm()}else if(a==='goal-detail'){goalDetail(id)}else if(a==='goal-edit'){goalForm((data.goals||[]).find(g=>g.id===id))}else if(a==='goal-status'){const g=(data.goals||[]).find(g=>g.id===id);await action('goal_save',{id,expected_revision:g.revision,status:el.dataset.status});closeDialog($('#modal'));await refresh()}else if(a==='workout-calendar'){calendarProgramDay=null;modal('Calendar',workoutCalendarView());const sc=$('.scroll-calendar');sc.scrollTop=sc.scrollHeight-sc.clientHeight}else if(a==='log-tab'){logTab=id;render()}else if(a==='workout-month'){workoutMonth=shiftMonth(workoutMonth||data.today.slice(0,7),Number(id));workoutDay=null;modal('Calendar',workoutCalendarView())}else if(a==='workout-current'){workoutMonth=data.today.slice(0,7);workoutDay=null;modal('Calendar',workoutCalendarView())}else if(a==='program-calendar-day'){const scroll=$('.scroll-calendar')?.scrollTop||0;calendarProgramDay=id;modal('Calendar',workoutCalendarView());$('.scroll-calendar').scrollTop=scroll}else if(a==='workout-day'){workoutDay=workoutDay===id?null:id;closeDialog($('#modal'));render()}else if(a==='photo-remove'){chatPhotos=chatPhotos.filter(x=>x!==id);persistChatDraft();render()}else if(a==='meal-reference'){mealReferenceOpen=!mealReferenceOpen;render();if(mealReferenceOpen)$('#meal-reference-search').focus();else $('.header-tools [data-action=meal-reference]')?.focus()}else if(a==='trend-step'||a==='trend-current'){const slider=$('.weekly-slider');slider.scrollTo({left:a==='trend-current'?slider.scrollWidth:slider.scrollLeft+Number(id)*slider.clientWidth,behavior:'smooth'})}else if(a==='meal-date'){el.closest('form').querySelector('[name=date]').value=id;}else if(a==='copy-handoff'){const h=chatState.turns.map(t=>t.handoff).find(h=>h?.id===id);if(!h)throw new Error('Message unavailable. Refresh and try again.');try{await navigator.clipboard.writeText(h.message);toast('Shopping message copied.')}catch{modal('Shopping message',`<textarea readonly rows="14">${E(h.message)}</textarea>`);}}else if(a==='menu'){captureChatDraft();dismissChatKeyboard();modal('Sunday',`<nav class="menu-links" aria-label="More sections">${[['chat','Assistant',''],['today','Today',''],['training','Workouts',''],['goals','Goals',''],['more','Account','']].map(([k,l,d])=>`<button data-action="nav" data-id="${k}" ${(view===k||(k==='more'&&['log','groceries','meals'].includes(view)))?'aria-current="page"':''}>${l}</button>`).join('')}</nav>`);$('#modal').classList.add('navigation-drawer')}else if(a==='chat-suggest'){chatDraft=id;persistChatDraft();render();$('#chat-message').focus()}else if(a==='goals'){modal('Daily goals',`<form data-form="goals">${nutritionGoalFields()}<button class="btn">Save goals</button></form>`)}else if(a==='google'||a==='google-link'){const r=await request('/auth/google/start',{setup_token:authMode==='setup'?authToken:'',link:a==='google-link'});location.assign(r.url)}else if(a==='auth-switch'){authMode=authMode==='signup'?'login':'signup';login()}else if(a==='close')closeDialog($('#modal'));else if(a==='nav'){navigate(id)}else if(a==='tab'){tab=id;render()}
  else if(a==='chat-retry'){const t=chatState.turns.find(t=>t.id===id);if(!t||(t.status!=='failed'&&!t.save_error))return;queueChatRequest({request_id:t.id,message:t.user,attachment_ids:t.attachment_ids||[],...(t.edit_of?{edit_of:t.edit_of}:{})});t.status='queued';delete t.delivery_error;render();void flushChatOutbox().then(syncChat).catch(e=>toast(e.message,true))}
  else if(a==='chat-save'){await request('/api/chat/accept',{turn_id:id});await refresh();toast('Saved to your records.')}else if(a==='new-recipe')newRecipe();else if(a==='ingredient')$('#ingredient-fields').insertAdjacentHTML('beforeend',ingredientFields());else if(a==='quick-meal'){const result=await action('meal',{event_id:uid(),recipe_id:id,prepared:1,eaten:1});quickLogs.set(result.event_id,result);await refresh();toast('One whole meal logged for today.',false,result.event_id)}
  else if(a==='undo-meal'){const event=quickLogs.get(id);if(!event)throw new Error('Open Health to correct this meal.');await action('meal',{event_id:id,expected_revision:event.revision,recipe_id:event.recipe_id,prepared:0,eaten:0,date:event.date});quickLogs.delete(id);await refresh();toast('Meal undone.')}
@@ -364,7 +418,33 @@ document.addEventListener('submit',async e=>{const f=e.target.closest('[data-for
  if(type==='auth')$('#auth-error').textContent=err.message;else toast(err.message,true)}finally{busy=false}});
 document.addEventListener('keydown',e=>{if(e.target.id==='chat-message'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!matchMedia('(pointer: coarse)').matches){e.preventDefault();if(!busy)e.target.form.requestSubmit()}});
 window.addEventListener('online',()=>refresh().catch(e=>toast(e.message,true)));window.addEventListener('offline',render);
-async function boot(){if(!navigator.onLine&&!location.hash&&restoreOfflineState())return;try{const options=await request('/auth/options');googleEnabled=options.google;nativeBrowserLogin=options.native_login===true}catch{}const hash=new URLSearchParams(location.hash.slice(1));authToken=hash.get('setup')||hash.get('pair')||'';authMode=hash.has('setup')?'setup':'login';if(hash.has('native_error'))toast('App sign-in expired. Return to Sunday and try again.',true);if(hash.has('google_error'))toast('Google sign-in could not finish. Try again, or sign in with your password.',true);if(location.hash)history.replaceState(null,'',location.pathname);if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});try{if(hash.has('pair'))await request('/auth/pair',{token:authToken});if(authMode!=='login')login();else await refresh()}catch(e){if(!hash.has('pair')&&e.status!==401&&e.status!==403&&restoreOfflineState())return;login();if(hash.has('pair'))toast(e.message,true)}}
+async function boot(){
+ if(!navigator.onLine&&!location.hash&&restoreOfflineState())return;
+ const options=request('/auth/options').then(value=>{
+  googleEnabled=value.google;nativeBrowserLogin=value.native_login===true;
+ }).catch(()=>{});
+ const hash=new URLSearchParams(location.hash.slice(1));
+ authToken=hash.get('setup')||hash.get('pair')||'';authMode=hash.has('setup')?'setup':'login';
+ if(hash.has('native_error'))toast('App sign-in expired. Return to Sunday and try again.',true);
+ if(hash.has('google_error'))toast('Google sign-in could not finish. Try again.',true);
+ if(location.hash)history.replaceState(null,'',location.pathname);
+ if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+ try{
+  if(!data&&!hash.toString()){await refresh(options);return}
+  await options;
+  if(hash.has('pair'))await request('/auth/pair',{token:authToken});
+  if(authMode!=='login')login();else await refresh();
+ }catch(error){
+  await options;
+  if(!hash.has('pair')&&error.status!==401&&error.status!==403){
+   if(data||restoreOfflineState())return;
+  }
+  if(error.status===401||error.status===403){
+   data=null;draftAccount=null;chatState={enabled:false,turns:[]};localStorage.removeItem(offlineCacheKey);
+  }
+  login();if(hash.has('pair'))toast(error.message,true);
+ }
+}
 window.addEventListener('hashchange',boot);boot();
 
 function photoStrip(ids,editable=false){return ids.length?`<div class="chat-photos">${ids.map(id=>{const src='/api/chat/attachment?id='+encodeURIComponent(id),pdf=id.startsWith('pdf-');return `<div>${pdf?`<a href="${src}" target="_blank" rel="noopener"><span class="pdf-attachment">PDF</span></a>`:`<button type="button" class="chat-photo-open" data-photo-id="${E(id)}" aria-label="Open attached photo"><img src="${src}" alt="Attached photo"></button>`}${editable?`<button type="button" class="attachment-remove" data-action="photo-remove" data-id="${E(id)}" aria-label="Remove attached ${pdf?'PDF':'photo'}"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></span></button>`:''}</div>`}).join('')}</div>`:''}
@@ -451,10 +531,10 @@ function addQueuedChatTurn(req){
  if(chatState.turns.some(t=>t.id===req.request_id))return;
  chatState.turns.push({id:req.request_id,seq:Math.max(0,...chatState.turns.map(t=>t.seq||0))+1,user:req.message,attachment_ids:req.attachment_ids||[],status:req.cancelRequested?'cancelled':'queued',started_at:req.started_at||Date.now(),edit_of:req.edit_of,local:true,accepted:!!req.accepted});
 }
-function adoptChatHistory(fresh,sequence){
+function adoptChatHistory(fresh,sequence,checkSaved=true){
  if(sequence<chatAppliedSequence)return false;chatAppliedSequence=sequence;
  const previous=new Map(chatState.turns.map(t=>[t.id,t]));
- if(fresh.turns.some(t=>t.saved&&!previous.get(t.id)?.saved)){chatStateNeedsRefresh=true;stateLoadedAt=0;stateEpoch++}
+ if(checkSaved&&fresh.turns.some(t=>t.saved&&!previous.get(t.id)?.saved)){chatStateNeedsRefresh=true;stateLoadedAt=0;stateEpoch++}
  const turns=fresh.turns.map(t=>{const old=previous.get(t.id);previous.delete(t.id);return old&&['complete','cancelled'].includes(old.status)&&['pending','queued'].includes(t.status)?old:t});
  turns.push(...previous.values());turns.sort((a,b)=>(a.seq||0)-(b.seq||0));
  const queued=chatOutbox().filter(r=>r.cancelRequested?!fresh.turns.some(t=>t.id===r.request_id&&['cancelled','complete'].includes(t.status)):!fresh.turns.some(t=>t.id===r.request_id));
@@ -537,13 +617,25 @@ async function refreshChatSavedState(){
  chatStateRefresh=pending;
  try{await pending}finally{if(chatStateRefresh===pending)chatStateRefresh=null}
 }
+let currentChatRead=null;
+function readCurrentChat(account){
+ if(currentChatRead?.account===account)return currentChatRead.promise;
+ const sequence=++chatReadSequence;
+ const promise=request('/api/chat').then(history=>{
+  if(data?.account.id!==account||(history.account_id&&history.account_id!==account))return false;
+  const changed=adoptChatHistory(history,sequence);
+  if(changed&&view==='chat')render();else focusNotificationReply();
+  return true;
+ }).finally(()=>{if(currentChatRead?.sequence===sequence)currentChatRead=null});
+ currentChatRead={account,sequence,promise};
+ return promise;
+}
 async function syncChat(){
  if(!data||document.hidden||chatPollBusy||(view!=='chat'&&!chatStateNeedsRefresh&&!chatState.turns.some(t=>['pending','queued'].includes(t.status))&&!chatOutbox().length))return;
- chatPollBusy=true;const account=data.account.id,sequence=++chatReadSequence;
+ chatPollBusy=true;const account=data.account.id;
  try{
-  const fresh=await request('/api/chat');if(data?.account.id!==account)return;
+  if(!await readCurrentChat(account))return;
   chatNotificationCommand('status');
-  const changed=adoptChatHistory(fresh,sequence);if(changed&&view==='chat')render();
   await flushChatOutbox(account);
   if(data?.account.id!==account)return;
   await refreshChatSavedState();
@@ -1054,16 +1146,42 @@ async function markChatRead(){
  chatReadBusy=true;
  try{await request('/api/chat/read',{turn_ids:ids});ids.forEach(id=>readChatReplies.add(account+':'+id));if(data?.account.id===account)chatNotificationCommand('read',{ids})}catch{}finally{chatReadBusy=false}
 }
+function selectNotificationChat(){
+ if(view!=='chat'){
+  if(data){rememberPagePosition();closeDialog($('#modal'))}
+  view='chat';sessionStorage.setItem('sunday-view',view);
+ }
+}
+function focusNotificationReply(){
+ if(!pendingChatOpen||pendingChatOpen.account!==data?.account.id||view!=='chat'||document.hidden)return false;
+ const turn=document.querySelector('.chat-turn[data-status="complete"][data-turn-id="'+CSS.escape(pendingChatOpen.turn_id)+'"]');
+ if(!turn)return false;
+ pendingChatOpen=null;
+ turn.querySelector('.chat-assistant').scrollIntoView({block:'start'});
+ chatScroll.position=readChatPosition(chatScroll.thread);
+ chatScroll.top=chatScroll.thread.scrollTop;
+ chatNotificationCommand('ack');void markChatRead();
+ return true;
+}
 window.SundayChatNotifications={receive:async payload=>{
+ if(payload.kind==='open'){
+  if(!payload.turn_id||!payload.account||(data&&payload.account!==data.account.id))return false;
+  pendingChatOpen=payload;
+  if(!data){showOpeningChat();return !pendingChatOpen}
+  if($('#modal')?.open)closeDialog($('#modal'));
+  if(view!=='chat'){selectNotificationChat();render()}
+  if(!pendingChatOpen||focusNotificationReply())return true;
+  const joined=currentChatRead?.account===payload.account;
+  try{
+   await readCurrentChat(payload.account);
+   // A poll started before the tap may have captured the turn while it was still pending.
+   if(joined&&pendingChatOpen===payload&&data?.account.id===payload.account)await readCurrentChat(payload.account);
+  }catch{/* Keep the tap pending for the next successful poll. */}
+  return !pendingChatOpen;
+ }
  if(!data?.account.id||payload.account!==data.account.id)return false;
  if(payload.kind==='status'){replyNotificationStatus=payload.status;const label=document.querySelector('[data-chat-notifications] span');if(label)label.textContent=payload.status==='enabled'?'On':payload.status==='denied'?'Settings':'Off';return true}
  if(payload.kind==='register'){try{const result=await request('/api/chat/device',payload);return !!result.configured}catch{return false}}
- if(payload.kind==='open'){
-  if(view!=='chat'){rememberPagePosition();view='chat';render()}
-  await syncChat();
-  const turn=[...document.querySelectorAll('.chat-turn')].find(el=>el.dataset.turnId===payload.turn_id);
-  if(turn){turn.scrollIntoView({block:'nearest'});chatNotificationCommand('ack');void markChatRead();return true}
- }
  return false;
 }};
 document.addEventListener('click',event=>{if(event.target.closest('[data-chat-notifications]'))chatNotificationCommand(replyNotificationStatus==='enabled'?'disable':'enable')});
