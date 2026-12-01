@@ -340,7 +340,7 @@ class Store:
             for i in range(7):
                 day=(date.fromisoformat(plan['week'])+timedelta(days=i)).isoformat()
                 targets={**settings,**overrides.get(day,{})}
-                calories=targets.get('base_calories',targets.get('calorie_goal'))
+                calories=targets.get('calorie_goal')
                 budget=max(0,calories-reserve) if calories is not None else None
                 protein=targets.get('protein_goal_g')
                 meals=[m for m in plan['meals'] if m['date']==day and m['status']=='planned']

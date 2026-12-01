@@ -20,7 +20,7 @@ class TemporaryTargets(TestCase):
 
     def save(self, **extra):
         return self.store.dispatch('nutrition_target_plan', {'request_id':'first','id':'week',
-            'days':self.days,'shared_allowance':self.allowance,**extra})
+            'days':self.days,**extra})
 
     def test_chat_saves_scoped_plan_without_changing_actuals_or_body_goals(self):
         chat = Chat(self.store, 'synthetic')
@@ -28,14 +28,14 @@ class TemporaryTargets(TestCase):
             self.assertIn('nutrition_target_plan', messages[0]['content'])
             self.assertIn('nutrition_targets', messages[1]['content'])
             return {'message':'Here are the dates.', 'proposal':{'action':'nutrition_target_plan',
-                'args':{'days':self.days,'shared_allowance':self.allowance}}}
+                'args':{'days':self.days}}}
         with patch.object(chat,'connection',return_value={'provider':'codex'}), patch.object(chat,'model',side_effect=reply):
             result=chat.send('synthetic-plan','Save the temporary targets we agreed.')
         self.assertTrue(result.get('saved'), result.get('assistant'))
         plan=self.store.dispatch('nutrition_targets')['plans'][0]
         self.assertEqual(plan['days'], self.days)
         for day,calories,protein in [('2026-12-01',2100,125),('2026-12-02',1800,135),
-                                     ('2026-12-04',None,125),('2026-12-06',2100,125)]:
+                                     ('2026-12-04',1600,125),('2026-12-06',2100,125)]:
             summary=self.store.dispatch('day_plan',{'date':day})
             self.assertEqual((summary['calorie_goal'],summary['protein_minimum_g']), (calories,protein))
         self.assertEqual(self.store.dispatch('status')['settings']['calorie_offset'],-300)
@@ -61,10 +61,9 @@ class TemporaryTargets(TestCase):
         days=resolved['days']
         self.assertEqual(days['2026-12-01']['calorie_goal'],1850)
         self.assertEqual(days['2026-12-02']['calorie_goal'],1700)
-        for date,base in [('2026-12-04',1600),('2026-12-05',1500)]:
-            self.assertEqual(days[date]['base_calories'],base)
-            self.assertIsNone(days[date]['calorie_goal'])
-            self.assertEqual(days[date]['shared_allowance'],self.allowance)
+        self.assertEqual(days['2026-12-04']['calorie_goal'],2050)
+        self.assertEqual(days['2026-12-05']['calorie_goal'],1950)
+        self.assertNotIn('shared_allowance',str(resolved))
         self.assertNotIn('food_budget_cal',str(resolved))
         self.assertNotIn('Weekend drinks',str(resolved))
         with self.store.connection() as db:
@@ -73,13 +72,12 @@ class TemporaryTargets(TestCase):
             'request_id':'retry-from-old-client','days':legacy['days'],'shared_allowance':legacy['shared_allowance']})
         self.assertEqual(saved,{**resolved['plans'][0],'revision':4})
 
-    def test_whole_amount_shared_has_no_invented_daily_base(self):
-        self.save(days=[{'date':d} for d in self.allowance['dates']])
+    def test_old_pending_proposals_save_only_daily_totals(self):
+        self.save(days=[{'date':d} for d in self.allowance['dates']],shared_allowance=self.allowance)
         targets=self.store.dispatch('nutrition_targets')['days']
         for row in targets.values():
-            self.assertIsNone(row['base_calories'])
-            self.assertIsNone(row['calorie_goal'])
-            self.assertEqual(row['shared_allowance'],self.allowance)
+            self.assertEqual(row['calorie_goal'],450)
+            self.assertNotIn('shared_allowance',row)
         with self.assertRaises(Invalid):
             self.save(request_id='empty',expected_revision=1,days=[{'date':'2026-12-01'}],shared_allowance=None)
 

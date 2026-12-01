@@ -14,29 +14,25 @@ def unified_day(row):
     return {'date': row['date'], **fields}
 
 
-def unified_plan(plan):
-    # Older plans stored a food subtotal and a category name. Prefer an explicit
-    # total when present; carry the old subtotal forward once as the daily base.
-    result = {**plan, 'days': [unified_day(row) for row in plan['days']]}
-    if plan.get('shared_allowance'):
-        pool = plan['shared_allowance']
-        result['shared_allowance'] = {'dates': pool['dates'], 'calories': pool['calories']}
-    return result
+def daily_plan(plan):
+    # Resolve legacy records without rewriting them. A shared amount is included
+    # in the dated totals exactly once, including when dates span multiple weeks.
+    prior = plan.get('shared_allowance') or {}
+    dates = prior.get('dates', [])
+    rows = [unified_day(row) for row in plan['days']]
+    for row in rows:
+        if row['date'] in dates:
+            row['calorie_goal'] = row.get('calorie_goal', 0) + prior['calories'] / len(dates)
+    return {'id': plan['id'], 'revision': plan['revision'], 'days': rows}
 
 
 def listing(store, db):
-    plans = sorted((unified_plan(p) for p in store.all(db, KIND)), key=lambda p: p['days'][0]['date'])
+    plans = sorted((daily_plan(p) for p in store.all(db, KIND)), key=lambda p: p['days'][0]['date'])
     days = {}
     for plan in plans:
-        allowance = plan.get('shared_allowance')
         for row in plan['days']:
-            day = row['date']
             fields = {key: row[key] for key in METRICS if key in row}
-            days[day] = dict(fields, plan_id=plan['id'])
-            if allowance and day in allowance['dates']:
-                days[day]['base_calories'] = fields.get('calorie_goal')
-                days[day]['calorie_goal'] = None
-                days[day]['shared_allowance'] = allowance
+            days[row['date']] = {**fields, 'plan_id': plan['id']}
     return {'plans': plans, 'days': days}
 
 
@@ -74,5 +70,6 @@ def save(store, db, args):
         require(len(set(shared_dates)) == len(shared_dates) and all(d in days for d in shared_dates), 'Include each shared date once in the plan')
         result['shared_allowance'] = {'dates': sorted(shared_dates), 'calories': number(allowance['calories'], 'Shared calories', 0.1)}
     require(all(METRICS.intersection(row) or date in shared_dates for date,row in days.items()), 'Choose a calorie or protein target for each date')
+    result = daily_plan(result)
     store.put(db, KIND, plan_id, result)
     return result
