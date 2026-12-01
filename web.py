@@ -361,7 +361,10 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                     from voice import reply_audio
                     return self.send(200,reply_audio(auth.user_store(self.session()),body))
                 if path=='/api/chat/send':
-                    return self.send(202,chat_jobs.enqueue(auth.user_store(self.session()),auth.account(self.session())['id'],body))
+                    account = auth.account(self.session())['id']
+                    if 'account_id' in body:
+                        require(body['account_id'] == account, 'Account changed. Reopen Sunday on your iPhone.')
+                    return self.send(202,chat_jobs.enqueue(auth.user_store(self.session()),account,body))
                 if path=='/api/chat/device':
                     return self.send(200,push.register(self.session(),auth.account(self.session())['id'],body))
                 if path=='/api/chat/read':
