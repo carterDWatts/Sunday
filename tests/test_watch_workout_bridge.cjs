@@ -48,6 +48,15 @@ const { webkit } = require('playwright');
   const history = await page.evaluate(async id=>(await request('/api/state')).workouts.find(w=>w.id==='live:'+id), id);
   assert.deepEqual(history.sets.map(r=>[r.client_set_id,r.reps,r.weight]),[[first.token,9,100],[second.token,7,85.25]]);
   assert.equal(await apply([{...complete,number:8,account:'different'}]),null);
+  await page.goto('http://127.0.0.1:18769/__test/start?targets=1&case='+randomUUID());
+  await page.waitForFunction(()=>window.watchMessages.watchToday?.snapshot?.foodBudget==='1,725');
+  const budget=await page.evaluate(()=>watchMessages.watchToday.snapshot);
+  assert.equal(budget.calories,'1,890');
+  assert.equal(budget.calorieGoal,null);
+  assert.equal(budget.calorieProgress,null);
+  assert.equal(budget.proteinGoal,'145');
+  assert.equal(budget.proteinProgress.actual,116/145);
+  assert.match(budget.sharedAllowance,/Weekend drinks · 1,100 cal shared/);
   console.log('Passed Watch nutrition bars, start, live edits, stable set IDs, timer ownership, account isolation and finish replay.');
  } finally { await browser.close(); }
 })().catch(error => {console.error(error);process.exitCode=1});

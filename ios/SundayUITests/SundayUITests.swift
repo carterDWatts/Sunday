@@ -482,6 +482,31 @@ final class SundayUITests: XCTestCase {
     }
 
     @MainActor
+    func testTemporaryNutritionTargetsOnToday() {
+        continueAfterFailure = false
+        for theme in ["sunday", "evil-winter"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18769/__test/start?targets=1&theme=\(theme)&case=\(UUID().uuidString)"
+            app.launch()
+            let today = app.buttons["Today"]
+            XCTAssertTrue(today.waitForExistence(timeout: 20))
+            today.tap()
+            let targets = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Temporary targets")).firstMatch
+            XCTAssertTrue(targets.waitForExistence(timeout: 5))
+            XCTAssertTrue(targets.label.contains("1,725"))
+            targets.tap()
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "1,100 cal shared")).firstMatch.waitForExistence(timeout: 5))
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = "Temporary targets "+theme
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            app.buttons["Adjust in chat"].tap()
+            XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 5))
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testHundredthsInWorkoutAndToday() {
         continueAfterFailure = false
         for theme in ["sunday", "evil-winter"] {

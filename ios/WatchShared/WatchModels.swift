@@ -18,6 +18,8 @@ struct WatchToday: Codable, Equatable {
     var sleepGoal: String?
     var suggestedRoutine: String?
     var timeZone: String?
+    var foodBudget: String?
+    var sharedAllowance: String?
 }
 
 struct WatchProgress: Codable, Equatable {

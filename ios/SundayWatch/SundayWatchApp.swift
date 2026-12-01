@@ -29,6 +29,12 @@ struct WatchHome: View {
                         if let today = connection.dashboard.today {
                             Text(verbatim: dayLabel(today.day)).font(.caption).foregroundStyle(.secondary)
                             metric("Calories", today.calories, today.calorieGoal, "cal", today.calorieProgress)
+                            if let budget = today.foodBudget {
+                                Text("Food budget · \(budget) cal").font(.caption).foregroundStyle(.secondary)
+                            }
+                            if let allowance = today.sharedAllowance {
+                                Text(allowance).font(.caption).foregroundStyle(.secondary)
+                            }
                             metric("Protein", today.protein, today.proteinGoal, "g", today.proteinProgress)
                             if let sleep = today.sleep { metric("Sleep", sleep, today.sleepGoal, "h", today.sleepProgress) }
                             if !today.meals.isEmpty {

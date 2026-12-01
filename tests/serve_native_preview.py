@@ -32,6 +32,10 @@ class Preview(Base):
     routines=[call('routine_save',id=rid,name=name,sets=rows) for rid,name in [('push',push_name),('pull','Pull day'),('legs','Leg day')]]
     call('training_library',expected_revision=0,folders=[{'id':'main','name':'Training','routine_ids':['push','pull']},{'id':'other','name':'Legs','routine_ids':['legs']}])
     with account.connection() as db:today=account.current_day(db)
+    if 'targets' in query:
+     tomorrow=(date.fromisoformat(today)+timedelta(days=1)).isoformat()
+     call('nutrition_target_plan',id='weekend',days=[{'date':d,'food_budget_cal':1725,'protein_goal_g':145} for d in (today,tomorrow)],
+          shared_allowance={'dates':[today,tomorrow],'label':'Weekend drinks','calories':1100})
     for n in range(14):
      day=(date.fromisoformat(today)-timedelta(days=13-n)).isoformat()
      call('daily_update',date=day,calories=1500+30*n,protein_g=90+2*n,weight_lb=155-.1*n,sleep_hours=7)
@@ -49,7 +53,7 @@ class Preview(Base):
      account.put(db,'chat_turn','welcome',{'id':'welcome','seq':1,'user':'Hello','assistant':'Ready when you are.','status':'complete','attachment_ids':[]});db.commit()
     if query.get('watch')==['1']:
      call('training_session', mode='start', routine_id='push')
-   if 'watch' in query:return self.redirect('/',[self.cookie(token)])
+   if 'watch' in query or 'targets' in query:return self.redirect('/',[self.cookie(token)])
    return self.send(200,{'ok':True},cookie=self.cookie(token))
   return super().do_GET()
  def do_POST(self):

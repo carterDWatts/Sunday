@@ -1,7 +1,7 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 const source=fs.readFileSync('web/app.js','utf8');
 const data={today:'2026-11-17',settings:{calorie_goal:2200,protein_goal_g:120},recipes:[{recipe_id:'a',calories:600,protein:35},{recipe_id:'b',calories:400,protein:30}],plans:[{meals:[{date:'2026-11-17',recipe_id:'a',status:'planned',servings:1},{date:'2026-11-17',recipe_id:'b',status:'planned',servings:2},{date:'2026-11-17',recipe_id:'a',status:'cooked',servings:1},{date:'2026-11-17',recipe_id:'a',status:'skipped',servings:1},{date:'2026-11-18',recipe_id:'a',status:'planned',servings:1}]}]};
-const c=vm.createContext({data,num:v=>Number(v).toLocaleString('en-US')});vm.runInContext(source.split('\n').filter(l=>/^function (foodNumber|todayProjection|todayStat)\(/.test(l)).join('\n'),c);
+const c=vm.createContext({data,num:v=>Number(v).toLocaleString('en-US')});vm.runInContext(source.split('\n').filter(l=>/^function (targetsOn|foodNumber|todayProjection|todayStat)\(/.test(l)).join('\n'),c);
 const daily={calories:650,protein_g:20};let projection=c.todayProjection(data,daily);
 assert.equal(projection.calories,2050);assert.equal(projection.protein_g,115);assert.equal(daily.calories,650);
 let html=c.todayStat('Calories','calories','calorie_goal','cal',daily,projection);assert.match(html,/2,050 projected/);assert.match(html,/150 cal left/);assert.match(html,/650 eaten/);

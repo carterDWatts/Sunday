@@ -1,6 +1,6 @@
 const {chromium,webkit}=require('playwright'),fs=require('fs'),assert=require('node:assert/strict');
 const source=fs.readFileSync('web/app.js','utf8'),css=fs.readFileSync('web/style.css','utf8');
-const stat=source.split('\n').filter(l=>/^function (foodNumber|todayStat)\(/.test(l)).join('\n');
+const stat=source.split('\n').filter(l=>/^function (targetsOn|foodNumber|todayStat)\(/.test(l)).join('\n');
 (async()=>{for(const engine of [chromium,webkit]){const b=await engine.launch();const p=await b.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true});const violations=[];
 await p.route('http://sunday.test/**',route=>route.fulfill(route.request().url().endsWith('style.css')?{contentType:'text/css',body:css}:{contentType:'text/html',headers:{'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'"},body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><main class="main"><section class="day-stats"></section></main>'}));
 await p.goto('http://sunday.test/');await p.evaluate(()=>{window.violations=[];document.addEventListener('securitypolicyviolation',e=>window.violations.push(e.violatedDirective))});
