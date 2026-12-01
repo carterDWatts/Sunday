@@ -9,6 +9,13 @@
 - Keep credentials, account records, imports, recordings, signing settings and private deployment metadata outside Git. Preserve them during releases and keep a rollback copy before changing production.
 - Preserve the established web UI and character design. Read `docs/DESIGN.md` before interface changes. The inactive native redesign stays excluded.
 
+# Cross-machine development
+
+- The Mac coordinates integration and releases because it owns Xcode, iOS testing, signing and uploads. Linux can develop and test server/web changes, but those changes also need the applicable Mac/iOS checks before a coordinated release.
+- Keep server work on named branches, commit cohesive changes and push branches to origin for handoff. Include the base revision, changed behavior and tests; do not leave the only copy of completed work in an unpublished server worktree.
+- Before integration, compare all participating worktrees and preserve uncommitted or unpublished work. Never reset, overwrite or delete another checkout to make its revision match.
+- Bring tested work into main, then release both server and iPhone from the same published revision. Retained feature branches are historical work, not independent deployment sources.
+
 # Health data access
 
 - Fix missing agent context by retrieving existing records. Keep daily measurements and DXA scans as independent source records; never create implicit scan/day pairings, calibrations or combined measurements. Do not invent relationships to compensate for inaccessible history.

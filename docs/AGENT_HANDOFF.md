@@ -1,11 +1,26 @@
 # Sunday development handoff
 
-Updated December 1, 2026, for source version 0.7.5 (21), web shell v216.
+Updated December 1, 2026, for source version 0.7.6 (22), web shell v217.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
 
 ## Product and architecture
+
+The Mac is the integration/release owner. Server work must be committed and pushed
+on branches, brought into main, and tested in the iOS WebView here before the
+coordinated server/iPhone release. See the cross-machine rules in `AGENTS.md`.
+
+This release incorporates server commits `0a8f109` and `6d27ffa`, which were clean
+but unpublished in a separate Linux worktree. Chat history is account-bound with
+fewer repeated database reads. A tapped notification can reveal its authenticated
+reply before the dashboard finishes loading, preserving drafts and account
+isolation. Warm taps reuse visible replies or join an existing history request.
+The original commits are retained intact; no live records were modified.
+
+The automatic-coaching implementation and verification below describe 0.7.5.
+Consult private release receipts for the latest reconciliation test and upload
+results; the presence of this source document does not establish availability.
 
 Sunday is an agent-led nutrition, body-tracking, lifting and running app. It has
 five small icon tabs: Chat, Today, Workouts, Cardio and Stats. Account contains
