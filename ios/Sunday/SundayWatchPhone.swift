@@ -1,5 +1,6 @@
 import Foundation
 import WatchConnectivity
+import WebKit
 
 @MainActor
 final class SundayWatchPhone: NSObject, WCSessionDelegate {
@@ -7,12 +8,18 @@ final class SundayWatchPhone: NSObject, WCSessionDelegate {
     private let key = "sunday.watch.dashboard"
     private var dashboard: WatchDashboard
     private let session: WCSession?
+    weak var webView: WKWebView?
+    private let inboxKey = "sunday.watch.workoutInbox"
+    private var inbox: [String:WatchBatch] = [:]
+    private var delivering = false
+    private var needsDelivery = false
     var refreshToday: (() -> Void)?
 
     override init() {
         dashboard = UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(WatchDashboard.self, from: $0) } ?? WatchDashboard()
         session = WCSession.isSupported() ? WCSession.default : nil
         super.init()
+        inbox = UserDefaults.standard.data(forKey: inboxKey).flatMap { try? JSONDecoder().decode([String:WatchBatch].self, from: $0) } ?? [:]
     }
 
     func start() {
@@ -30,6 +37,7 @@ final class SundayWatchPhone: NSObject, WCSessionDelegate {
             today = decoded
         }
         update(today: today)
+        deliver()
     }
 
     @objc private func workoutChanged() { update(today: dashboard.today) }
@@ -41,18 +49,95 @@ final class SundayWatchPhone: NSObject, WCSessionDelegate {
             lift = WatchLift(id: w.id, title: w.title, completed: w.sets.filter(\.completed).count,
                              total: w.sets.count, exercise: next?.exercise, detail: next?.detail,
                              nextToken: next?.valid == true ? next?.token : nil, restSet: w.restSet,
-                             restEnd: w.restEnd, restDuration: w.restDuration)
+                             restEnd: w.restEnd, restDuration: w.restDuration, rows: w.sets)
         }
         guard dashboard.today != today || dashboard.workout != lift else { return }
-        dashboard = WatchDashboard(revision: max(dashboard.revision.nextUp, Date().timeIntervalSince1970), today: today, workout: lift)
+        if dashboard.today?.account != today?.account {
+            dashboard.library = nil
+            dashboard.catalogID = nil
+            dashboard.receipt = nil
+        }
+        dashboard.today = today
+        dashboard.workout = lift
+        changed()
+        deliver()
+    }
+
+    func receiveLibrary(_ body: [String:Any]) {
+        guard let account = body["account"] as? String, account == dashboard.today?.account,
+              let rows = body["routines"] as? [[String:Any]], let data = try? JSONSerialization.data(withJSONObject: rows),
+              let library = try? JSONDecoder().decode([WatchRoutine].self, from: data), library != dashboard.library else { return }
+        dashboard.library = library
+        dashboard.catalogID = UUID().uuidString
+        changed()
+    }
+
+    private func changed() {
+        dashboard.revision = max(dashboard.revision.nextUp, Date().timeIntervalSince1970)
         UserDefaults.standard.set(try? JSONEncoder().encode(dashboard), forKey: key)
         publish()
     }
 
     private func publish() {
-        guard let session, session.activationState == .activated, session.isPaired, session.isWatchAppInstalled,
-              let bytes = try? JSONEncoder().encode(dashboard) else { return }
-        try? session.updateApplicationContext(["dashboard": bytes])
+        guard let session, session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
+        do {
+            let full = try WatchTransport.pack(dashboard)
+            var light = dashboard
+            light.library = nil
+            var legacy = light
+            legacy.workout?.rows = nil
+            let old = try JSONEncoder().encode(legacy)
+            var fallback: [String:Any] = old.count < 8_000 ? ["dashboard": old] : [:]
+            if full.count > 48_000 {
+                let state = try WatchTransport.pack(light)
+                if state.count < 38_000 { fallback["workoutState"] = state }
+            }
+            try WatchTransport.publish(full, key: "workoutState", session: session, fallback: fallback)
+        } catch { NSLog("Sunday Watch snapshot delivery deferred") }
+    }
+
+    private func receive(_ packet: [String:Any]) {
+        if packet["workoutRefresh"] as? Bool == true { refreshToday?(); publish() }
+        guard let bytes = packet["workoutEvents"] as? Data,
+              let batch = try? WatchTransport.unpack(WatchBatch.self, bytes),
+              let first = batch.events.first, let last = batch.events.last,
+              batch.events.allSatisfy({ $0.account == first.account }), UUID(uuidString: batch.writer) != nil else { return }
+        let key = batch.writer + ":" + first.account
+        if dashboard.today?.account == first.account, dashboard.receipt?.writer == batch.writer,
+           (dashboard.receipt?.number ?? 0) >= last.number { publish(); return }
+        if last.number >= (inbox[key]?.events.last?.number ?? 0) {
+            inbox[key] = batch
+            saveInbox()
+        }
+        deliver()
+    }
+
+    private func saveInbox() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(inbox), forKey: inboxKey)
+    }
+
+    func deliver() {
+        guard !delivering else { needsDelivery = true; return }
+        guard let account = dashboard.today?.account, let webView,
+              let entry = inbox.first(where: { $0.value.events.first?.account == account }),
+              WorkoutActivityStore.actions.isEmpty,
+              let json = try? JSONEncoder().encode(entry.value),
+              let batch = try? JSONSerialization.jsonObject(with: json) else { return }
+        delivering = true
+        needsDelivery = false
+        webView.callAsyncJavaScript("return await window.SundayWorkoutNative?.applyWatch(batch)", arguments: ["batch": batch], in: nil, in: .page) { [weak self] result in
+            guard let self else { return }
+            self.delivering = false
+            if case .success(let value) = result, let object = value as? [String:Any],
+               let number = object["number"] as? Int, number > 0, self.dashboard.today?.account == account {
+                let receipt = WatchReceipt(writer: entry.value.writer, number: number)
+                if self.dashboard.receipt != receipt { self.dashboard.receipt = receipt; self.changed() }
+                self.inbox[entry.key]?.events.removeAll { $0.number <= number }
+                if self.inbox[entry.key]?.events.isEmpty == true { self.inbox.removeValue(forKey: entry.key) }
+                self.saveInbox()
+            }
+            if self.needsDelivery { self.deliver() }
+        }
     }
 
     func handle(_ command: WatchCommand) async -> WatchReply {
@@ -95,14 +180,23 @@ final class SundayWatchPhone: NSObject, WCSessionDelegate {
     nonisolated func session(_ session: WCSession, didReceiveMessageData messageData: Data, replyHandler: @escaping (Data) -> Void) {
         Task { @MainActor in
             guard let command = try? JSONDecoder().decode(WatchCommand.self, from: messageData) else { replyHandler(Data()); return }
-            let reply = await handle(command)
+            var reply = await handle(command)
+            reply.dashboard.library = nil
+            reply.dashboard.workout?.rows = nil
             replyHandler((try? JSONEncoder().encode(reply)) ?? Data())
         }
     }
 
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
-        Task { @MainActor in publish() }
+        Task { @MainActor in receive(session.receivedApplicationContext); publish() }
     }
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String:Any]) { Task { @MainActor in receive(message) } }
+    nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String:Any]) { Task { @MainActor in receive(context) } }
+    nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
+        guard let key = file.metadata?["packet"] as? String, let bytes = try? Data(contentsOf: file.fileURL) else { return }
+        Task { @MainActor in receive([key:bytes]) }
+    }
+    nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) { WatchTransport.remove(fileTransfer) }
     nonisolated func sessionWatchStateDidChange(_ session: WCSession) { Task { @MainActor in publish() } }
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
     nonisolated func sessionDidDeactivate(_ session: WCSession) { session.activate() }

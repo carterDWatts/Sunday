@@ -1,0 +1,53 @@
+// Exercise the actual phone web app, durable queues and backend using the native preview fixture.
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const { webkit } = require('playwright');
+
+(async () => {
+ const browser = await webkit.launch();
+ try {
+  const page = await browser.newPage({serviceWorkers:'block'});
+  await page.addInitScript(() => {
+   window.sundayNativeWatch = window.sundayNativeWorkoutSync = true;
+   window.watchMessages = {};
+   window.webkit = {messageHandlers:{sunday:{postMessage(message){window.watchMessages[message.action] = message}}}};
+  });
+  await page.goto('http://127.0.0.1:18769/__test/start?watch=library&active=1&case='+randomUUID());
+  await page.waitForFunction(() => window.watchMessages.watchLibrary?.routines.length === 3);
+  const writer = randomUUID(), id = randomUUID(), now = Date.now()/1000-10;
+  const {account,routines} = await page.evaluate(()=>watchMessages.watchLibrary);
+  const today = await page.evaluate(()=>watchMessages.watchToday.snapshot);
+  assert.equal(today.calorieProgress.actual,1890/2000);
+  assert.ok(today.calorieProgress.planned > today.calorieProgress.actual);
+  assert.equal(today.proteinProgress.actual,116/120);
+  assert.equal(today.sleepProgress.actual,7/8);
+  const routine = routines.find(r => r.id === 'push');
+  const event = (kind,number,fields) => ({kind,number,account,workoutID:id,time:now+number,...fields});
+  const apply = events => page.evaluate(batch=>SundayWorkoutNative.applyWatch(batch), {writer,events});
+  const start = event('start',1,{routine}), first = routine.rows[0], second = routine.rows[1];
+  const edit = event('edit',2,{token:first.token,previousValues:first.values,values:{...first.values,reps:9}});
+  const complete = event('complete',3,{token:first.token,values:edit.values,end:now+123,duration:120});
+  await apply([start,edit,complete]);
+  await page.evaluate(()=>trainingQueue);
+  assert.deepEqual(await page.evaluate(()=>liveWorkout().sets.map(r=>[r.reps,r.completed])),[[9,true],[12,false],[12,false]]);
+  const originalEnd = await page.evaluate(()=>currentRest().until);
+  await apply([start,edit,complete]);
+  assert.equal(await page.evaluate(()=>currentRest().until),originalEnd);
+  // Resolve an independent phone edit by field; a stale rest adjustment must not take the timer over.
+  await page.evaluate(()=>{const w=liveWorkout();w.sets[1].weight=85.25;keepLive(w)});
+  await apply([event('edit',4,{token:second.token,previousValues:second.values,values:{...second.values,weight:90,reps:7}}),
+   event('rest',5,{token:first.token,previousEnd:now,end:now+50,duration:50})]);
+  await page.evaluate(()=>trainingQueue);
+  assert.equal(await page.evaluate(()=>currentRest().until),originalEnd);
+  assert.deepEqual(await page.evaluate(()=>[liveWorkout().sets[1].weight,liveWorkout().sets[1].reps]),[85.25,7]);
+  const finish = event('finish',6,{});
+  await apply([finish]);
+  await page.waitForFunction(()=>!workoutOutbox().length && !liveWorkout());
+  const late = event('complete',7,{token:second.token,values:{...second.values,weight:85.25,reps:7}});
+  await apply([late]); await apply([late]);
+  const history = await page.evaluate(async id=>(await request('/api/state')).workouts.find(w=>w.id==='live:'+id), id);
+  assert.deepEqual(history.sets.map(r=>[r.client_set_id,r.reps,r.weight]),[[first.token,9,100],[second.token,7,85.25]]);
+  assert.equal(await apply([{...complete,number:8,account:'different'}]),null);
+  console.log('Passed Watch nutrition bars, start, live edits, stable set IDs, timer ownership, account isolation and finish replay.');
+ } finally { await browser.close(); }
+})().catch(error => {console.error(error);process.exitCode=1});

@@ -17,14 +17,7 @@ struct WorkoutActivityAttributes: ActivityAttributes {
 }
 
 struct LockWorkout: Codable {
-    struct Set: Codable {
-        var token: String
-        var exercise: String
-        var detail: String
-        var completed: Bool
-        var valid: Bool
-        var rest: Double
-    }
+    typealias Set = WatchSetRow
     var account: String
     var id: String
     var title: String

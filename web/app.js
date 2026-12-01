@@ -228,7 +228,10 @@ function publishWatchToday(signedOut=false){
  let snapshot=null;
  if(!signedOut){
   const {daily,planned}=todayFood(),training=pathScheduledWorkout(),run=window.sundayEndurance?.todaySummary();
-  snapshot={account:data.account.id,day:data.today,dark:data.settings.theme==='evil-winter',
+  const projection=todayProjection(data,daily);
+  const progress=(key,goal)=>data.settings[goal]>0?{actual:(daily[key]||0)/data.settings[goal],planned:projection?.[key]==null?null:projection[key]/data.settings[goal]}:null;
+  snapshot={sleepGoal:data.settings.sleep_goal_hours>0?num(data.settings.sleep_goal_hours):null,calorieProgress:progress('calories','calorie_goal'),proteinProgress:progress('protein_g','protein_goal_g'),sleepProgress:progress('sleep_hours','sleep_goal_hours'),
+   suggestedRoutine:training?.status==='workout'?training.routine_id:null,account:data.account.id,day:data.today,dark:data.settings.theme==='evil-winter',
    calories:foodNumber(daily.calories,'calories'),protein:foodNumber(daily.protein_g),sleep:daily.sleep_hours==null?null:num(daily.sleep_hours),
    calorieGoal:data.settings.calorie_goal>0?foodNumber(data.settings.calorie_goal,'calories'):null,
    proteinGoal:data.settings.protein_goal_g>0?foodNumber(data.settings.protein_goal_g):null,
@@ -237,6 +240,7 @@ function publishWatchToday(signedOut=false){
  }
  const signature=JSON.stringify(snapshot);
  if(signature!==lastWatchToday){lastWatchToday=signature;native.postMessage({action:'watchToday',snapshot})}
+ if(!signedOut)publishWatchLibrary();else {watchLibraryData=null;watchLibrarySignature=null}
 }
 function todayView(){const {daily,planned}=todayFood();const projection=todayProjection(data,daily),left=data.inventory.filter(i=>i.state==='prepared'&&i.quantity>0);return `<header class="page-head today-head"><h1>Today</h1><p class="today-date">${E(new Date(data.today+'T12:00:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}))}</p></header><section aria-label="Daily stats and goals" class="day-stats">${[['Calories','calories','calorie_goal','cal'],['Protein','protein_g','protein_goal_g','g'],['Sleep','sleep_hours','sleep_goal_hours','h']].map(([label,key,goal,unit])=>todayStat(label,key,goal,unit,daily,projection)).join('')}</section>${planned.length?`<section class="today-meals" aria-label="Planned meals">${planned.map(plannedSwipeCard).join('')}</section>`:''}${left.length?`<section class="ready-food"><h2>Ready to eat</h2>${left.map(i=>`<div class="list-row"><div class="grow">${E(i.name)}<p>${num(i.quantity)} servings</p></div>${btn('Eat','leftover',i.item_id,'small')}</div>`).join('')}</section>`:''}${todayWorkout()}${window.sundayEndurance?.today()||''}${lifetimeView(progressDays(data))}`}
 function progressWeeks(source){
@@ -708,7 +712,7 @@ async function syncTraining(){
   if((pending?.workout?.id||pending?.id)!==w.id)pending=null;
   pending=pending||(w._offlineNew?{mode:'offline_commit',intent:'save',workout:structuredClone(w),request_id:uid()}:{...structuredClone(w),mode:'save',expected_revision:w.revision,request_id:uid()});
   localStorage.setItem(pendingKey,JSON.stringify(pending));
-  const result=(await request('/api/action',{action:'training_session',args:pending})).result;
+  const result=(await request('/api/action',{account_id:account,action:'training_session',args:pending})).result;
   if(readLocalJSON(pendingKey)?.request_id===pending.request_id)localStorage.removeItem(pendingKey);
   if(data?.account?.id!==account)return;
   const latest=liveWorkout();if(!latest||latest.id!==result.id)return;

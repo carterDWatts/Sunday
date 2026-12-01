@@ -31,6 +31,7 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
         let script = """
         if (location.origin === new URL('\(AppConfiguration.origin.absoluteString)').origin) {
           window.sundayNativeWatch = true;
+          window.sundayNativeWorkoutSync = true;
           window.sundayNativeVoice = true;
           window.sundayNativeReplyNotifications = true;
           window.sundayNativeRestAlerts = true;
@@ -41,6 +42,7 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
         """
         config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         webView = SundayWebView(frame: .zero, configuration: config)
+        SundayWatchPhone.shared.webView = webView
         SundayWatchPhone.shared.refreshToday = { [weak webView] in
             webView?.evaluateJavaScript("if (typeof data !== 'undefined' && data) void refreshNavigation().then(() => publishWatchToday())", completionHandler: nil)
         }
@@ -115,6 +117,7 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
     @objc private func resume() {
         if failedLoad { loadSunday(); return }
         workoutBridge?.deliver()
+        SundayWatchPhone.shared.deliver()
         SundayReplyNotifications.shared.deliver()
         // Resume polling without replacing the document or interrupting a draft.
         webView?.evaluateJavaScript("if(typeof syncChat==='function' && typeof data!=='undefined' && data){void syncChat();void refreshNavigation();}", completionHandler: nil)
@@ -131,6 +134,7 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
               AppConfiguration.isInternal(url), let body = message.body as? [String: Any] else { return }
         switch body["action"] as? String {
         case "chatNotifications": SundayReplyNotifications.shared.handle(body)
+        case "watchLibrary": SundayWatchPhone.shared.receiveLibrary(body)
         case "watchToday": SundayWatchPhone.shared.receiveToday(body["snapshot"])
         case "voice": voiceBridge?.handle(body)
         case "workout": workoutBridge?.handle(body)

@@ -81,7 +81,7 @@ targets:
   SundayWorkoutWidget:
     type: app-extension
     platform: iOS
-    sources: [SundayWorkoutWidget, Shared]
+    sources: [SundayWorkoutWidget, Shared, WatchShared/WatchModels.swift, WatchShared/WatchWorkout.swift]
     info:
       path: SundayWorkoutWidget/Info.plist
       properties:

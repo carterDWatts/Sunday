@@ -12,25 +12,39 @@ struct WatchToday: Codable, Equatable {
     let meals: [String]
     let lifting: String?
     let run: String?
+    var calorieProgress: WatchProgress?
+    var proteinProgress: WatchProgress?
+    var sleepProgress: WatchProgress?
+    var sleepGoal: String?
+    var suggestedRoutine: String?
+}
+
+struct WatchProgress: Codable, Equatable {
+    var actual: Double
+    var planned: Double?
 }
 
 struct WatchLift: Codable, Equatable {
-    let id: String
-    let title: String
-    let completed: Int
-    let total: Int
-    let exercise: String?
-    let detail: String?
-    let nextToken: String?
-    let restSet: String?
-    let restEnd: Double?
-    let restDuration: Double?
+    var id: String
+    var title: String
+    var completed: Int
+    var total: Int
+    var exercise: String?
+    var detail: String?
+    var nextToken: String?
+    var restSet: String?
+    var restEnd: Double?
+    var restDuration: Double?
+    var rows: [WatchSetRow]?
 }
 
 struct WatchDashboard: Codable, Equatable {
     var revision: Double = 0
     var today: WatchToday?
     var workout: WatchLift?
+    var library: [WatchRoutine]?
+    var receipt: WatchReceipt?
+    var catalogID: String?
 }
 
 struct WatchCommand: Codable {
