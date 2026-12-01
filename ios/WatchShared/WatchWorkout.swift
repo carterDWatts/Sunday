@@ -1,5 +1,10 @@
 import Foundation
 
+enum RestNotificationID {
+    static let request = "sunday.workout.rest"
+    static let thread = "sunday.workout"
+}
+
 struct WatchSetValues: Codable, Equatable {
     var kind: String
     var weight: Double?

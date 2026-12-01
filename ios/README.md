@@ -50,7 +50,11 @@ Launch the iPhone app with the following environment. Use a fresh case name for 
 
 ```sh
 SIMCTL_CHILD_SUNDAY_TEST_URL="http://127.0.0.1:18769/__test/start?case=$(uuidgen)&watch=1&active=1&theme=sunday" xcrun simctl launch --terminate-running-process "$PHONE_UDID" com.carterwatts.sunday
-xcodebuild -project ios/Sunday.xcodeproj -scheme SundayWatch -destination "id=$WATCH_UDID" -parallel-testing-enabled NO test
+xcodebuild -project ios/Sunday.xcodeproj -scheme SundayWatch -destination "id=$WATCH_UDID" -parallel-testing-enabled NO -only-testing:SundayWatchUITests/PairedWatchTests/testPairedWorkoutAndToday test
 ```
 
 Use `theme=evil-winter` to check Sunday Night. The paired test completes a set, adjusts and skips rest, and opens food entry from Today. The iPhone SundayTests suite checks stale actions, sign-out, and repeat delivery of a reviewed food entry. Keep the same local fixture running for the food delivery test.
+
+For the disconnected flow, launch the phone with a fresh case and `watch=library`. Open the Watch app and wait for the three templates to appear in Lifting. Run `testStartAndFinishAwayFromPhone` on the Watch scheme. It disables the simulated connection, starts and logs a workout, checks recovery after a relaunch, finishes, and reconnects. The account’s history should gain one workout with one completed set. Use `watch=alert` with `testRestNotificationAfterLeavingWatchWorkout` to exercise the short rest notification on the Watch face. Allow notifications when prompted.
+
+The simulator verifies notification delivery. Physical haptic feel requires an Apple Watch. Saved templates, active lifting, set edits and timers work away from the phone after the initial account and template sync. Today and food delivery continue to use the paired phone. If each device starts a different workout while apart, the Watch retains its changes until the active phone workout ends.

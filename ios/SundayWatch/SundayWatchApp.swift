@@ -13,6 +13,9 @@ struct WatchHome: View {
     @ObservedObject var connection: WatchConnection
     @Environment(\.scenePhase) private var scenePhase
     @State private var page = 0
+    @State private var selectedRoutine: WatchRoutine?
+    @State private var endingWorkout: String?
+    @State private var editingSet: WatchSetEdit?
     private var accent: Color {
         connection.dashboard.today?.dark == true ? Color(red: 0.64, green: 0.85, blue: 0.92) : Color(red: 0.96, green: 0.81, blue: 0.31)
     }
@@ -24,15 +27,27 @@ struct WatchHome: View {
                     VStack(alignment: .leading, spacing: 10) {
                         if let today = connection.dashboard.today {
                             Text(verbatim: dayLabel(today.day)).font(.caption).foregroundStyle(.secondary)
-                            metric("Calories", today.calories, today.calorieGoal, "cal")
-                            metric("Protein", today.protein, today.proteinGoal, "g")
-                            if let sleep = today.sleep { metric("Sleep", sleep, nil, "h") }
+                            metric("Calories", today.calories, today.calorieGoal, "cal", today.calorieProgress)
+                            metric("Protein", today.protein, today.proteinGoal, "g", today.proteinProgress)
+                            if let sleep = today.sleep { metric("Sleep", sleep, today.sleepGoal, "h", today.sleepProgress) }
                             if !today.meals.isEmpty {
                                 Divider()
                                 Label("Planned meals", systemImage: "fork.knife").font(.caption).foregroundStyle(accent)
                                 ForEach(today.meals.indices, id: \.self) { Text(today.meals[$0]).font(.body) }
                             }
-                            if let lifting = today.lifting { item("Lifting", lifting, "dumbbell") }
+                            if let lifting = today.lifting {
+                                if let routine = connection.dashboard.library?.first(where: { $0.id == today.suggestedRoutine }) {
+                                    Button {
+                                        if connection.dashboard.workout != nil { page = 1 } else { selectedRoutine = routine }
+                                    } label: {
+                                        HStack {
+                                            item("Lifting", lifting, "dumbbell")
+                                            Spacer()
+                                            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+                                        }
+                                    }.buttonStyle(.plain)
+                                } else { item("Lifting", lifting, "dumbbell") }
+                            }
                             if let run = today.run { item("Cardio", run, "shoe") }
                             Divider()
                             WatchFoodEntry(connection: connection, account: today.account).id(today.account)
@@ -57,16 +72,48 @@ struct WatchHome: View {
                             }
                             if let exercise = lift.exercise {
                                 Text(exercise).font(.headline)
-                                if let detail = lift.detail { Text(detail).font(.body) }
+                                if let row = lift.rows?.first(where: { !$0.completed }), let values = row.values {
+                                    Button {
+                                        editingSet = WatchSetEdit(id: row.token, workoutID: lift.id, values: values)
+                                    } label: {
+                                        HStack {
+                                            Text(values.detail)
+                                            Image(systemName: "pencil").font(.caption2).foregroundStyle(.secondary)
+                                        }
+                                    }.buttonStyle(.plain).accessibilityLabel("Edit set values")
+                                } else if let detail = lift.detail { Text(detail).font(.body) }
                                 if lift.nextToken != nil {
                                     Button { connection.perform(.complete) } label: { Label("Complete set", systemImage: "checkmark") }
                                         .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
-                                        .disabled(!connection.reachable || connection.busy)
-                                } else { Text("Enter set values on iPhone.").font(.caption).foregroundStyle(.secondary) }
-                            } else { Text(lift.total == 0 ? "Add exercises on iPhone." : "All sets complete. Finish on iPhone.").font(.body) }
+                                        .disabled(lift.rows == nil && (!connection.reachable || connection.busy))
+                                }
+                            }
+                            if lift.rows != nil {
+                                Button(lift.completed > 0 ? "Finish workout" : "Discard workout") { endingWorkout = lift.id }
+                                    .foregroundStyle(.secondary)
+                            }
+                        } else if let library = connection.dashboard.library, !library.isEmpty {
+                            ForEach(library.sorted { lhs, rhs in
+                                if lhs.id == rhs.id { return false }
+                                if lhs.id == connection.dashboard.today?.suggestedRoutine { return true }
+                                if rhs.id == connection.dashboard.today?.suggestedRoutine { return false }
+                                return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+                            }) { routine in
+                                Button { selectedRoutine = routine } label: {
+                                    HStack {
+                                        VStack(alignment: .leading) {
+                                            if routine.id == connection.dashboard.today?.suggestedRoutine {
+                                                Text("Today").font(.caption2).foregroundStyle(accent)
+                                            }
+                                            Text(routine.title).multilineTextAlignment(.leading)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "play").font(.caption).foregroundStyle(accent)
+                                    }
+                                }
+                            }
                         } else {
-                            Image(systemName: "dumbbell").foregroundStyle(accent)
-                            Text("Start a workout on your iPhone.").foregroundStyle(.secondary)
+                            Text(connection.dashboard.library == nil ? "Open Sunday on iPhone to sync templates." : "Create a workout template on iPhone.").foregroundStyle(.secondary)
                         }
                         connectionStatus
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 7).padding(.bottom, 14)
@@ -78,13 +125,29 @@ struct WatchHome: View {
         .onAppear { page = connection.dashboard.workout == nil ? 0 : 1 }
         .onChange(of: connection.dashboard.workout?.id) { old, new in if old == nil && new != nil { page = 1 } }
         .onChange(of: scenePhase) { _, phase in if phase == .active { connection.refresh() } }
+        .sheet(item: $editingSet) { selection in
+            WatchSetEditor(selection: selection) { values in
+                connection.edit(values, workoutID: selection.workoutID, token: selection.id)
+            }.tint(accent)
+        }
+        .confirmationDialog(selectedRoutine?.title ?? "Workout", isPresented: Binding(get: { selectedRoutine != nil }, set: { if !$0 { selectedRoutine = nil } }), presenting: selectedRoutine) { routine in
+            Button("Start workout") { connection.start(routine) }
+        }
+        .confirmationDialog("End workout?", isPresented: Binding(get: { endingWorkout != nil }, set: { if !$0 { endingWorkout = nil } }), presenting: endingWorkout) { id in
+            if (connection.dashboard.workout?.completed ?? 0) > 0 {
+                Button("Save workout") { connection.endWorkout(id, discard: false) }
+            }
+            Button("Discard workout", role: .destructive) { connection.endWorkout(id, discard: true) }
+        }
         .alert("Sunday", isPresented: Binding(get: { connection.message != nil }, set: { if !$0 { connection.message = nil } })) {
             Button("OK") { connection.message = nil }
         } message: { Text(connection.message ?? "") }
     }
 
     @ViewBuilder private var connectionStatus: some View {
-        if !connection.reachable && connection.dashboard.today != nil {
+        if connection.pending {
+            Label("Waiting to sync", systemImage: "arrow.triangle.2.circlepath").font(.caption2).foregroundStyle(.secondary)
+        } else if !connection.reachable && connection.dashboard.today != nil {
             Label("iPhone offline", systemImage: "iphone.slash").font(.caption2).foregroundStyle(.secondary)
         }
     }
@@ -94,11 +157,14 @@ struct WatchHome: View {
         format.dateFormat = "yyyy-MM-dd"
         return format.date(from: day)?.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()) ?? day
     }
-    private func metric(_ label: String, _ value: String, _ goal: String?, _ unit: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+    private func metric(_ label: String, _ value: String, _ goal: String?, _ unit: String, _ progress: WatchProgress?) -> some View {
+        VStack(spacing: 4) {
+          HStack(alignment: .firstTextBaseline) {
             Text(label).font(.subheadline)
             Spacer(minLength: 3)
             Text(verbatim: value + (goal.map { " / " + $0 } ?? "") + " " + unit).font(.caption).monospacedDigit()
+          }
+          if let progress { bar(progress.actual, projected: progress.planned) }
         }.accessibilityElement(children: .combine)
     }
     private func item(_ title: String, _ value: String, _ icon: String) -> some View {
@@ -108,10 +174,14 @@ struct WatchHome: View {
             Text(value)
         }
     }
-    private func bar(_ fraction: Double) -> some View {
+    private func bar(_ fraction: Double, projected: Double? = nil) -> some View {
         GeometryReader { area in
-            Capsule().fill(accent.opacity(0.2)).overlay(alignment: .leading) {
-                Capsule().fill(accent).frame(width: area.size.width * fraction)
+            ZStack(alignment: .leading) {
+                Capsule().fill(accent.opacity(0.15))
+                if let projected {
+                    Capsule().fill(accent.opacity(0.43)).frame(width: area.size.width * min(1, max(0, projected)))
+                }
+                Capsule().fill(accent).frame(width: area.size.width * min(1, max(0, fraction)))
             }
         }.frame(height: 3).accessibilityHidden(true)
     }
@@ -128,7 +198,7 @@ struct WatchHome: View {
                 Button("−10") { connection.perform(.less) }.accessibilityLabel("Subtract ten seconds")
                 Button("+10") { connection.perform(.more) }.accessibilityLabel("Add ten seconds")
                 Button("Skip") { connection.perform(.skip) }
-            }.font(.caption).disabled(!connection.reachable || connection.busy)
+            }.font(.caption).disabled(lift.rows == nil && (!connection.reachable || connection.busy))
         }
     }
 }

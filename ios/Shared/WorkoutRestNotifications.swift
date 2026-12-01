@@ -2,7 +2,7 @@ import Foundation
 import UserNotifications
 
 struct WorkoutRestNotice: Equatable {
-    static let identifier = "sunday.workout.rest"
+    static let identifier = RestNotificationID.request
     let account: String
     let workoutID: String
     let setToken: String
@@ -21,7 +21,7 @@ struct WorkoutRestNotice: Equatable {
         content.title="Rest complete"
         content.body=body
         content.sound=UNNotificationSound(named:UNNotificationSoundName("rest-complete.wav"))
-        content.threadIdentifier="sunday.workout"
+        content.threadIdentifier=RestNotificationID.thread
         content.userInfo=["account":account,"workoutID":workoutID,"setToken":setToken,"restEnd":end,"restKey":key]
         return UNNotificationRequest(identifier:Self.identifier,content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:max(0.1,end-now.timeIntervalSince1970),repeats:false))
     }
