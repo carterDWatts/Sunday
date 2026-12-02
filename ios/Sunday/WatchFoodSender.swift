@@ -3,6 +3,13 @@ import WebKit
 
 @MainActor
 enum WatchFoodSender {
+    private struct FoodMessage: Encodable {
+        let account_id: String
+        let request_id: String
+        let message: String
+        let chat_context = ["kind": "food_log"]
+    }
+
     static func send(text: String, id: UUID, account: String, origin: URL = AppConfiguration.origin) async throws {
         guard let url = URL(string: "/api/chat/send", relativeTo: origin)?.absoluteURL,
               var base = URLComponents(url: url, resolvingAgainstBaseURL: false) else { throw URLError(.badURL) }
@@ -20,8 +27,7 @@ enum WatchFoodSender {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(originHeader, forHTTPHeaderField: "Origin")
-        request.httpBody = try JSONEncoder().encode(["account_id": account, "request_id": id.uuidString,
-                                                      "message": "Log this food: " + text])
+        request.httpBody = try JSONEncoder().encode(FoodMessage(account_id: account, request_id: id.uuidString, message: text))
         let (bytes, response) = try await session.data(for: request)
         struct Response: Decodable {
             var id: String?

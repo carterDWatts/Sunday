@@ -64,6 +64,8 @@ class Preview(Base):
   if urlsplit(self.path).path!='/api/chat/send':return super().do_POST()
   if not server.auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
   body=json.loads(self.rfile.read(int(self.headers.get('Content-Length','0'))));account=server.auth.user_store(self.session());rid=body['request_id']
+  if 'account_id' in body and body.get('chat_context') != {'kind':'food_log'}:
+   return self.send(400,{'error':'Missing Watch food context'})
   with account.connection() as db:
    if account.get(db,'chat_turn',rid):return self.send(202,{'id':rid,'accepted':True})
    row={'id':rid,'seq':len(account.all(db,'chat_turn'))+1,'user':body['message'],'attachment_ids':body.get('attachment_ids',[]),'assistant':'','status':'pending'}

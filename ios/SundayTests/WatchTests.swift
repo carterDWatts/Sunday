@@ -27,7 +27,7 @@ final class WatchTests: XCTestCase {
         let turns = try XCTUnwrap(chat["turns"] as? [[String:Any]])
         let sent = turns.filter { $0["id"] as? String == id.uuidString }
         XCTAssertEqual(sent.count, 1)
-        XCTAssertEqual(sent.first?["user"] as? String, "Log this food: an apple")
+        XCTAssertEqual(sent.first?["user"] as? String, "an apple")
         await jar.delete(cookie)
     }
 
