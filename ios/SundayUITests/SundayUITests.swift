@@ -486,7 +486,7 @@ final class SundayUITests: XCTestCase {
         continueAfterFailure = false
         for theme in ["sunday", "evil-winter"] {
             let app = XCUIApplication()
-            app.launchEnvironment["SUNDAY_TEST_URL"] = "http://localhost:18769/__test/start?batch=1&theme=\(theme)&case=\(UUID().uuidString)"
+            app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18769/__test/start?batch=1&theme=\(theme)&case=\(UUID().uuidString)"
             app.launch()
             XCTAssertTrue(app.buttons["Today"].waitForExistence(timeout: 20))
             app.buttons["Today"].tap()
