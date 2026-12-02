@@ -440,7 +440,21 @@ class Store:
         return sorted(self.all(db, 'recipe'), key=lambda r: int(r['recipe_id']))
 
     def do_inventory(self, db, a):
-        return self.all(db, 'inventory')
+        if not a.get('prepared_only'):
+            return self.all(db, 'inventory')
+        items = []
+        for body, made in db.execute("""
+            SELECT i.body, json_extract(e.body, '$.prepared')
+            FROM documents AS i
+            LEFT JOIN documents AS e ON i.id LIKE 'batch:%' AND e.kind='event' AND e.id=substr(i.id,7)
+            WHERE i.kind='inventory' AND json_extract(i.body,'$.state')='prepared'
+              AND json_extract(i.body,'$.quantity')>0 ORDER BY i.id
+        """):
+            item = json.loads(body)
+            if made is not None:
+                item['servings_made'] = made
+            items.append(item)
+        return items
 
     def change(self, db, iid, qty, event, reason, allow_unknown=False):
         item = self.get(db, 'inventory', iid)
@@ -509,7 +523,6 @@ class Store:
         planned=None
         slot=a.get('plan_slot') if not old else old.get('plan_slot')
         if slot:
-            require(mode=='fresh','Prepared leftovers do not consume a raw planned meal')
             plan=self.get(db,'plan',self.week(event_date),{'meals':[]})
             planned=next((m for m in plan['meals'] if m['date']==event_date and m['slot']==slot),None)
             if not old:
@@ -520,10 +533,23 @@ class Store:
             require(prepared == 0, 'Leftover eating cannot prepare raw ingredients')
             batch = self.get(db, 'inventory', a['batch_id'])
             require(batch and batch.get('recipe_snapshot'), 'Unknown prepared batch')
+            require(old or not batch.get('prepared_date') or event_date >= batch['prepared_date'], 'Choose the date the batch was made or later')
             recipe = batch['recipe_snapshot']
+            if planned and not old:
+                expected_recipe = planned.get('recipe_override') or self.get(db,'recipe',planned['recipe_id'])
+                require(recipe == expected_recipe,'This batch differs from the planned recipe')
         else:
             require(prepared >= eaten, 'Fresh event eaten cannot exceed prepared; use a leftover event')
-            recipe = old['recipe_snapshot'] if old else (planned.get('recipe_override') or self.get(db,'recipe',planned['recipe_id'])) if planned else self.get(db, 'recipe', a['recipe_id'])
+            if old:
+                recipe = old['recipe_snapshot']
+            elif planned:
+                recipe = planned.get('recipe_override') or self.get(db,'recipe',planned['recipe_id'])
+            elif a.get('variation_id'):
+                variation = self.do_meal_variations(db,{'id':a['variation_id']})
+                require(str(a.get('recipe_id',variation['base_recipe_id'])) == variation['base_recipe_id'], 'Variation belongs to another recipe')
+                recipe = variation['recipe']
+            else:
+                recipe = self.get(db, 'recipe', a['recipe_id'])
             require(recipe is not None, 'Unknown recipe')
             require(not old or str(a.get('recipe_id', recipe['recipe_id'])) == recipe['recipe_id'],
                     'Recipe cannot change on an existing event; reverse and create a new event')
@@ -586,15 +612,16 @@ class Store:
                  'eaten': eaten, 'calories': kcal, 'protein': protein, 'batch_id': bid,
                  'applied': applied, 'unresolved': unresolved,
                  'stock_status': 'needs reconciliation' if unresolved else 'complete'}
+        source = old or planned or (a if mode=='fresh' else {})
+        variation_id = source.get('variation_id')
+        if variation_id:event['variation_id']=variation_id
         if slot:
             event['plan_slot']=slot
-            variation_id=(old or {}).get('variation_id') or (planned or {}).get('variation_id')
-            if variation_id:event['variation_id']=variation_id
             event['planned_snapshot']=json.loads(canonical((old or {}).get('planned_snapshot',planned)))
             if planned:
                 original=event['planned_snapshot']
                 same=all(planned.get(k)==original.get(k) for k in ('date','slot','recipe_id','servings','recipe_override'))
-                if same and prepared>0 and planned['status']=='planned':
+                if same and (prepared>0 or eaten>0) and planned['status']=='planned':
                     planned['status']='cooked';self.put(db,'plan',self.week(event_date),plan)
                 elif old and same and not prepared and not eaten and planned['status']=='cooked':
                     planned['status']='planned';self.put(db,'plan',self.week(event_date),plan)

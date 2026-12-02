@@ -100,6 +100,28 @@ class GroceryTest(unittest.TestCase):
         jobs=self.s.dispatch('nutrition')
         self.assertEqual(sum(j['calories'] for j in jobs),1065)
 
+    def test_prepared_batch_eaten_over_several_days(self):
+        self.count_recipe()
+        self.call('meal',event_id='pot',recipe_id='7',prepared=6,eaten=0,date='2026-11-15')
+        self.assertEqual(self.s.dispatch('nutrition'),[])
+        self.assertIsNone(self.s.dispatch('daily',{'date':'2026-11-15'}))
+        expected_stock=self.qty(self.steak)
+        self.call('plan_slot',date='2026-11-16',slot='lunch',recipe_id='7',servings=1)
+        params=dict(mode='leftover',event_id='serving',batch_id='batch:pot',date='2026-11-16',plan_slot='lunch',eaten=1)
+        event=self.call('meal',**params)
+        batch=self.s.dispatch('inventory',{'prepared_only':True})[0]
+        self.assertEqual((batch['quantity'],batch['servings_made']),(5,6))
+        self.assertEqual(self.call('plan',week='2026-11-15')['meals'][0]['status'],'cooked')
+        self.assertEqual(self.s.dispatch('nutrition')[0]['quantity_text'],'1 serving')
+        for day,count in [('2026-11-14',1),('2026-11-17',6)]:
+            with self.assertRaises(Invalid):
+                self.call('meal',event_id='bad',mode='leftover',batch_id='batch:pot',date=day,eaten=count)
+        self.call('meal',**{**params,'expected_revision':event['revision'],'eaten':0})
+        self.assertEqual(self.call('plan',week='2026-11-15')['meals'][0]['status'],'planned')
+        self.assertEqual(self.qty('batch:pot'),6)
+        self.assertEqual(self.s.dispatch('nutrition'),[])
+        self.assertEqual(self.qty(self.steak),expected_stock)
+
     def test_correction_of_fresh_meal(self):
         self.count_recipe()
         self.call('meal',event_id='dinner',recipe_id='7')

@@ -98,6 +98,10 @@ def apply_meal(db, event, previous=None):
     eid, day = event['event_id'], event['date']
     delta_kcal = event['calories'] - (previous['calories'] if previous else 0)
     delta_protein = event['protein'] - (previous['protein'] if previous else 0)
+    if not event['eaten'] and not (previous or {}).get('eaten'):
+        db.execute('DELETE FROM nutrition_entries WHERE id=?', ('meal:'+eid,))
+        row = db.execute('SELECT calories,protein_g FROM daily_metrics WHERE day=?', (day,)).fetchone()
+        return {'calories':row[0] if row else None,'protein_g':row[1] if row else None,'semantics':'no intake logged'}
     db.execute('INSERT OR IGNORE INTO daily_metrics(day) VALUES(?)', (day,))
     row = db.execute('SELECT calories,protein_g FROM daily_metrics WHERE day=?', (day,)).fetchone()
     kcal, protein = (row[0] or 0) + delta_kcal, (row[1] or 0) + delta_protein
@@ -105,6 +109,10 @@ def apply_meal(db, event, previous=None):
         raise ValueError('Correction would make the independent daily total negative')
     # A blank day becomes the sum of reported intake, never a claim the day is complete.
     db.execute('UPDATE daily_metrics SET calories=?,protein_g=? WHERE day=?', (kcal, protein, day))
+    totals = {'calories':kcal,'protein_g':protein,'semantics':'reported cumulative; completeness unknown'}
+    if not event['eaten']:
+        db.execute('DELETE FROM nutrition_entries WHERE id=?', ('meal:'+eid,))
+        return totals
     recipe_row = db.execute('SELECT id FROM recipe_cards WHERE card_number=?', (int(event['recipe_id']),)).fetchone()
     recipe_id = recipe_row[0] if recipe_row else None
     db.execute('''INSERT INTO nutrition_entries
@@ -112,7 +120,7 @@ def apply_meal(db, event, previous=None):
         VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
         quantity_text=excluded.quantity_text, calories=excluded.calories,
         protein_g=excluded.protein_g, revision=excluded.revision''',
-        ('meal:'+eid, day, event['recipe_snapshot']['name'], f"{event['eaten']:g} whole recipe serving(s)",
+        ('meal:'+eid, day, event['recipe_snapshot']['name'], f"{event['eaten']:g} serving" + ("" if event["eaten"] == 1 else "s"),
          event['calories'],event['protein'],'Recipe estimate; recorded in independent database',
          recipe_id,eid,'app',event['revision']))
-    return {'calories':kcal,'protein_g':protein,'semantics':'reported cumulative; completeness unknown'}
+    return totals

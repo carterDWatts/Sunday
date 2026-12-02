@@ -16,6 +16,16 @@ class MealVariationTest(unittest.TestCase):
  def save_variant(self):
   self.s.dispatch('plan_slot',{'request_id':'variation','date':'2026-11-18','slot':'dinner','recipe_id':'1','recipe_override':self.variant})
   with self.s.connection() as db:return self.s.get(db,'plan','2026-11-15')['meals'][0]
+ def test_cook_saved_variation_without_another_planned_slot(self):
+  slot=self.save_variant()
+  event=self.s.dispatch('meal',{'request_id':'cook','event_id':'pot','variation_id':slot['variation_id'],'prepared':6,'eaten':1,'date':'2026-11-18'})
+  self.assertEqual((event['recipe_snapshot']['name'],event['calories'],event['variation_id']),(self.variant['name'],220,slot['variation_id']))
+  batch=self.s.dispatch('inventory',{'prepared_only':True})[0]
+  self.assertEqual((batch['quantity'],batch['servings_made']),(5,6))
+  with self.assertRaises(Invalid):
+   self.s.dispatch('meal',{'request_id':'wrong-plan','event_id':'wrong','mode':'leftover','batch_id':batch['item_id'],'eaten':1,'date':'2026-11-19','plan_slot':'dinner'})
+  self.assertEqual(self.s.dispatch('recipes',{'recipe_id':'1'}),self.r)
+
  def test_snapshot_projection_cooking_retry_undo_and_recipe_isolation(self):
   m=self.save_variant();self.assertEqual(self.s.dispatch('recipes',{'recipe_id':'1'}),self.r)
   self.assertEqual(self.s.dispatch('day_plan',{'date':'2026-11-18'})['projected_calories'],220)
