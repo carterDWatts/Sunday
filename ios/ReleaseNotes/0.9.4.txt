@@ -1,0 +1,1 @@
+Menus fit their contents and the space above the keyboard. Exercise search shrinks with its results, and longer lists scroll in one place.
