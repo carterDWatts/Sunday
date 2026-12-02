@@ -1257,3 +1257,13 @@ svg.interval-track{width:100%;display:block}.interval-track rect{fill:var(--line
 
 button.day-stat-target{appearance:none;display:block;align-content:start;text-align:left;font:inherit;color:inherit;background:transparent;border:0;border-right:1px solid var(--line);border-radius:0;cursor:pointer}
 .day-stat-chevron{display:inline-block;margin-inline-start:4px;color:var(--muted)}
+
+.prepared-batch-row{appearance:none;display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:44px;padding:10px 0;border:0;background:none;color:var(--ink);font:inherit;text-align:left}
+.prepared-batch-row+.prepared-batch-row{border-top:1px solid var(--quiet-rule)}
+.prepared-batch-row small,.portion-result{display:block;color:var(--muted);font-size:13px;font-weight:var(--weight-body)}
+.prepared-batch-row small{margin-top:3px}
+.prepared-batch-row>span:last-child{color:var(--muted)}
+.portion-result{margin:10px 0;min-height:1.4em;font-variant-numeric:tabular-nums}
+
+.batch-recipe{margin:10px 0 14px;color:var(--muted);font-size:13px}
+.batch-recipe summary{cursor:pointer}

@@ -482,6 +482,32 @@ final class SundayUITests: XCTestCase {
     }
 
     @MainActor
+    func testLogServingFromPreparedBatch() {
+        continueAfterFailure = false
+        for theme in ["sunday", "evil-winter"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["SUNDAY_TEST_URL"] = "http://localhost:18769/__test/start?batch=1&theme=\(theme)&case=\(UUID().uuidString)"
+            app.launch()
+            XCTAssertTrue(app.buttons["Today"].waitForExistence(timeout: 20))
+            app.buttons["Today"].tap()
+            let batch = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "5 of 6 servings left")).firstMatch
+            XCTAssertTrue(batch.waitForExistence(timeout: 5))
+            batch.tap()
+            let save = app.buttons["Log serving"]
+            XCTAssertTrue(save.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Batch recipe")).firstMatch.exists)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "Prepared batch "+theme
+            shot.lifetime = .keepAlways
+            add(shot)
+            save.tap()
+            let remaining = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "4 of 6 servings left")).firstMatch
+            XCTAssertTrue(remaining.waitForExistence(timeout: 10))
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testTemporaryNutritionTargetsOnToday() {
         continueAfterFailure = false
         for theme in ["sunday", "evil-winter"] {

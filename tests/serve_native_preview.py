@@ -32,6 +32,10 @@ class Preview(Base):
     routines=[call('routine_save',id=rid,name=name,sets=rows) for rid,name in [('push',push_name),('pull','Pull day'),('legs','Leg day')]]
     call('training_library',expected_revision=0,folders=[{'id':'main','name':'Training','routine_ids':['push','pull']},{'id':'other','name':'Legs','routine_ids':['legs']}])
     with account.connection() as db:today=account.current_day(db)
+    if 'batch' in query:
+     recipe=call('recipe_save',recipe_id='88',name='Bean soup',**{'yield':6},calories=320,protein=18,ingredients=[{'name':'Beans','quantity':6,'unit':'cup'}],instructions='Simmer.')
+     yesterday=(date.fromisoformat(today)-timedelta(days=1)).isoformat()
+     call('meal',event_id='pot',recipe_id=recipe['recipe_id'],prepared=6,eaten=1,date=yesterday)
     if 'targets' in query:
      tomorrow=(date.fromisoformat(today)+timedelta(days=1)).isoformat()
      call('nutrition_target_plan',id='weekend',days=[{'date':today,'calorie_goal':1725,'protein_goal_g':145},
@@ -53,7 +57,7 @@ class Preview(Base):
      account.put(db,'chat_turn','welcome',{'id':'welcome','seq':1,'user':'Hello','assistant':'Ready when you are.','status':'complete','attachment_ids':[]});db.commit()
     if query.get('watch')==['1']:
      call('training_session', mode='start', routine_id='push')
-   if 'watch' in query or 'targets' in query:return self.redirect('/',[self.cookie(token)])
+   if 'watch' in query or 'targets' in query or 'batch' in query:return self.redirect('/',[self.cookie(token)])
    return self.send(200,{'ok':True},cookie=self.cookie(token))
   return super().do_GET()
  def do_POST(self):
