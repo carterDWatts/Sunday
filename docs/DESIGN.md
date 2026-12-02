@@ -68,7 +68,7 @@ Program branches use the shared `programRouteMap` renderer: a thin accent fork, 
 
 Use the existing shared corner tokens: `--radius-control` (10px), `--radius-action` (22px), and `--radius-surface` (16px). Form fields use a quiet fill and regular text; selects share a chevron and a 44px control height. Avoid introducing another per-screen radius or native-looking outlined select.
 
-Generic details, folders, calendar and program lists use centered overlays with exposed backdrop: `--overlay-width` is 360px, `--overlay-height` is 78dvh, and `--overlay-radius` is 22px. Long recipe/goal/program editors can use 420px and 82dvh. Exercise browsing caps at 640px/78dvh; exercise information and custom-movement forms shrink to their content. Active workouts and template editing retain their dedicated large work surfaces. A context menu still uses `actionMenu()` near its source control.
+Size menus and pickers to their content and the space between the safe areas and keyboard. Keep a visible margin for backdrop taps. Only scroll when the content exceeds that space, with one scrolling region per overlay. The calendar and exercise browser keep their headers accessible as the list scrolls. Generic details use a 360px width and 22px corners. Long recipe, goal and program editors can use 420px. Active workouts and template editing retain their dedicated work surfaces. Context menus use `actionMenu()` near the tapped control.
 
 Recipe details share `recipeDetails()` across Today, saved variations and recipe logging. Show nutrition first; Ingredients and Make it start collapsed and expand in place. Keep servings, units, optional ingredients, instructions, and the meal action intact. A long recipe must not force a nearly full-screen initial popup.
 

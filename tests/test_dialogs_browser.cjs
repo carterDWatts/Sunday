@@ -36,7 +36,7 @@ async function checkPopup(page,id){
    await disclosures.nth(1).locator('summary').click();assert.ok((await disclosures.nth(1).locator('p').innerText()).length>20);
    assert.equal(await mealDialog.evaluate(d=>d.open),true,'Expanding details does not dismiss the overlay');
    await checkPopup(page,'#modal');
-   await page.locator('.today-workout-entry').tap();await checkPopup(page,'#modal');
+   await page.locator('.today-workout-entry[data-program]').tap();await checkPopup(page,'#modal');
    await page.evaluate(()=>modal('Calendar',workoutCalendarView()));await checkPopup(page,'#modal');
    await page.evaluate(()=>programList());await checkPopup(page,'#program-sheet');
    await page.locator('.today-workout .program-more').tap();await checkPopup(page,'#action-sheet');
@@ -61,7 +61,7 @@ async function checkPopup(page,id){
    await page.setViewportSize({width:393,height:852});await page.evaluate(()=>navigate('today'));
    // Dismissing a running workout minimizes it; never finishes or discards it.
    const historyCount=await page.evaluate(()=>data.workouts.length);
-   await page.locator('.today-workout-entry').tap();await page.locator('.preview-start').tap();
+   await page.locator('.today-workout-entry[data-program]').tap();await page.locator('.preview-start').tap();
    await page.waitForSelector('#workout-sheet[open]');await page.waitForTimeout(250);
    const workoutId=await page.evaluate(()=>liveWorkout().id);
    await checkPopup(page,'#workout-sheet');

@@ -1127,7 +1127,7 @@ final class SundayUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Today"].waitForExistence(timeout: 25))
         app.buttons["Today"].tap()
-        let meal = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Seasoned chicken thighs")).firstMatch
+        let meal = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test meal 1")).firstMatch
         XCTAssertTrue(meal.waitForExistence(timeout: 5))
         meal.tap()
         XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
@@ -1138,7 +1138,7 @@ final class SundayUITests: XCTestCase {
         let ingredients = app.descendants(matching: .any).matching(identifier: "Ingredients").firstMatch
         XCTAssertTrue(ingredients.waitForExistence(timeout: 5))
         ingredients.tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Chicken thighs")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Test protein 1")).firstMatch.waitForExistence(timeout: 5))
         app.webViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["Close"].waitForNonExistence(timeout: 5))
         app.buttons["Stats"].tap()

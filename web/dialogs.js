@@ -61,17 +61,35 @@ document.addEventListener('cancel',event=>{
 let contextMenuAnchor=null;
 document.addEventListener('click',event=>{
  const control=event.target.closest('button,summary');
- if(control&&!control.closest('#action-sheet'))contextMenuAnchor=control.getBoundingClientRect();
+ if(control&&!control.closest('#action-sheet'))contextMenuAnchor={control,rect:control.getBoundingClientRect()};
 },true);
-function positionContextMenu(dialog,anchor=contextMenuAnchor){
- const viewport=window.visualViewport,left=viewport?.offsetLeft||0,top=viewport?.offsetTop||0,width=viewport?.width||innerWidth,height=viewport?.height||innerHeight;
- const box=dialog.getBoundingClientRect(),pad=12;
- const x=anchor?Math.min(anchor.left,left+width-box.width-pad):left+(width-box.width)/2;
- let y=anchor?anchor.bottom+6:top+(height-box.height)/2;
- if(anchor&&y+box.height>top+height-pad)y=anchor.top-box.height-6;
- dialog.style.left=Math.max(left+pad,Math.min(x,left+width-box.width-pad))+'px';
- dialog.style.top=Math.max(top+pad,Math.min(y,top+height-box.height-pad))+'px';
+function positionContextMenu(dialog){
+ const source=contextMenuAnchor?.control;
+ const anchor=source?.getClientRects().length?source.getBoundingClientRect():contextMenuAnchor?.rect;
+ const bounds=getComputedStyle(dialog),box=dialog.getBoundingClientRect();
+ const left=parseFloat(bounds.left),top=parseFloat(bounds.top);
+ const right=innerWidth-parseFloat(bounds.right),bottom=innerHeight-parseFloat(bounds.bottom);
+ const x=anchor?anchor.left:(left+right-box.width)/2;
+ let y=anchor?anchor.bottom+6:(top+bottom-box.height)/2;
+ if(anchor&&y+box.height>bottom)y=anchor.top-box.height-6;
+ dialog.style.setProperty('--menu-x',Math.max(0,Math.min(x,right-box.width)-left)+'px');
+ dialog.style.setProperty('--menu-y',Math.max(0,Math.min(y,bottom-box.height)-top)+'px');
 }
-function repositionContextMenu(){const d=document.getElementById('action-sheet');if(d?.open)positionContextMenu(d)}
-window.addEventListener('resize',repositionContextMenu);
-window.visualViewport?.addEventListener('resize',repositionContextMenu);
+
+// The iOS keyboard reduces the visual viewport without resizing the layout viewport.
+function updateDialogViewport(){
+ const viewport=window.visualViewport;
+ if(viewport){
+  const {offsetLeft,offsetTop,width,height}=viewport;
+  const covers={left:offsetLeft,top:offsetTop,right:innerWidth-offsetLeft-width,bottom:innerHeight-offsetTop-height};
+  for(const [edge,cover] of Object.entries(covers)){
+   document.documentElement.style.setProperty('--viewport-cover-'+edge,Math.max(0,cover)+'px');
+  }
+ }
+ const menu=document.getElementById('action-sheet');
+ if(menu?.open)positionContextMenu(menu);
+}
+updateDialogViewport();
+window.addEventListener('resize',updateDialogViewport);
+window.visualViewport?.addEventListener('resize',updateDialogViewport);
+window.visualViewport?.addEventListener('scroll',updateDialogViewport);
