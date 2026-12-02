@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from grocery import Store, require
 from chat import Chat
+from chat_intents import FOOD_PREFIX, checked_context, is_old_watch_send
 
 
 class Cancelled(Exception):
@@ -79,6 +80,11 @@ class ChatJobs:
         rid, msg, photos = body.get('request_id'), body.get('message'), body.get('attachment_ids') or []
         require(isinstance(rid, str) and 0 < len(rid) <= 100, 'Invalid message ID')
         require(isinstance(msg, str) and len(msg) <= 8000 and (bool(msg.strip()) or bool(photos)), 'Write a message or attach a file (up to 8,000 characters)')
+        context = checked_context(body.get('chat_context'))
+        if is_old_watch_send(body):
+            msg = msg[len(FOOD_PREFIX):]
+            require(msg.strip(), 'Enter a food first')
+            context = {'kind': 'food_log'}
         require(Chat(store, account).enabled, 'Assistant not connected')
         from attachments import get
         get(store, photos)
@@ -89,6 +95,18 @@ class ChatJobs:
                     return {'id': rid, 'accepted': False, 'status': 'cancelled'}
                 job = store.get(db, 'chat_job', rid)
                 if job:
+                    # A Watch delivery can be retried across a client or server update.
+                    if (context == {'kind': 'food_log'} and 'account_id' in body and not job.get('chat_context')
+                            and is_old_watch_send({'account_id': account, 'request_id': rid, 'message': job['message']})
+                            and job['message'] == FOOD_PREFIX + msg and not photos and not job['attachment_ids']
+                            and not job.get('edit_of') and not body.get('edit_of')):
+                        job.update(message=msg, chat_context=context)
+                        store.put(db, 'chat_job', rid, job)
+                        previous = store.get(db, 'chat_turn', rid)
+                        if previous:
+                            previous['user'] = msg
+                            store.put(db, 'chat_turn', rid, previous)
+                    require(context is None or context == job.get('chat_context'), 'Message ID already used')
                     require(job['message'] == msg and job['attachment_ids'] == photos and job.get('edit_of') == body.get('edit_of'), 'Message ID already used')
                     if job['status'] == 'failed':
                         job['status'] = 'queued'
@@ -96,11 +114,17 @@ class ChatJobs:
                 else:
                     if body.get('edit_of'):
                         require(isinstance(body['edit_of'], str) and 0<len(body['edit_of'])<=100, 'Invalid original message ID')
-                        require(store.get(db, 'chat_turn', body['edit_of']) or store.get(db, 'chat_job', body['edit_of']) or store.get(db, 'chat_cancel', body['edit_of']), 'Original message unavailable')
+                        original = store.get(db, 'chat_job', body['edit_of'])
+                        require(original or store.get(db, 'chat_turn', body['edit_of']) or store.get(db, 'chat_cancel', body['edit_of']), 'Original message unavailable')
+                        if original:
+                            require(context is None or context == original.get('chat_context'), 'Original message context changed')
+                            context = original.get('chat_context')
                     jobs = store.all(db, 'chat_job')
                     require(sum(j['status'] in ('queued', 'running') for j in jobs) < 25, 'The message queue is full')
                     seq = max([t.get('seq', 0) for t in store.all(db, 'chat_turn')] + [j.get('seq', 0) for j in jobs] + [0]) + 1
                     job = {'id': rid, 'seq': seq, 'message': msg, 'attachment_ids': photos, 'edit_of': body.get('edit_of'), 'status': 'queued', 'started_at': int(time.time()*1000), 'notify': True}
+                    if context:
+                        job['chat_context'] = context
                     store.put(db, 'chat_job', rid, job)
                 db.commit()
         self.start(store, account)

@@ -71,7 +71,7 @@ class WebTest(unittest.TestCase):
         self.assertEqual(code,200)
         self.assertEqual(json.loads(history)['account_id'],state['account']['id'])
         self.assertEqual(self.call('/api/chat')[0],401)
-        status,_,raw=self.call('/api/chat/send',{'account_id':a.account(owner)['id'],'request_id':'watch-food','message':'Log this food: an apple'},cookie)
+        status,_,raw=self.call('/api/chat/send',{'account_id':a.account(owner)['id'],'request_id':'watch-food','message':'an apple','chat_context':{'kind':'food_log'}},cookie)
         self.assertEqual(status,400)
         self.assertIn('Account changed',json.loads(raw)['error'])
         other=a.user_store(new)

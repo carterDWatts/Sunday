@@ -36,6 +36,72 @@ class ChatJobsTest(unittest.TestCase):
     def history(self):
         return Chat(self.store,'owner').history()['turns']
 
+    def test_watch_food_keeps_words_separate_from_the_action(self):
+        rid = '62EC28BB-FD04-4D5C-9245-F3C47DF25C95'
+        message = 'an apple'
+        hint = {'kind': 'food_log'}
+        started = threading.Event()
+        def model(messages):
+            self.assertEqual(messages[-1], {'role':'user', 'content':message})
+            self.assertIn('submitted a food entry', messages[-2]['content'])
+            started.set()
+            self.release.wait(3)
+            return {'message':'Apple recorded','proposal':{'action':'food_log','args':{
+                'description':'Apple','date':'2026-12-02','calories':95,'protein_g':0}}}
+        self.store.dispatch('settings', {'request_id':'auto', 'chat_auto_save':True})
+        with patch.object(Chat, 'model', side_effect=model) as call:
+            self.enqueue(rid, 'Log this food: '+message, account_id='owner')
+            self.assertTrue(started.wait(2))
+            self.assertEqual(self.history()[0]['user'], message)
+            self.enqueue(rid, message, account_id='owner', chat_context=hint)
+            self.release.set(); self.wait()
+        self.assertEqual(call.call_count, 1)
+        self.assertEqual(len(self.store.dispatch('nutrition', {})), 1)
+        self.assertEqual(self.history()[0]['user'], message)
+        self.assertNotIn('chat_context', self.history()[0])
+        self.assertNotIn('submitted a food entry', str(self.history()))
+
+    def test_previous_watch_build_retry_reuses_the_existing_turn(self):
+        rid = '25938C37-661F-44B6-8471-DFBA50863F0A'
+        prior = 'Log this food: toast'
+        with self.store.connection() as db:
+            self.store.put(db, 'chat_job', rid, {'id':rid,'seq':1,'message':prior,'attachment_ids':[],
+                                                'status':'complete','started_at':1})
+            self.store.put(db, 'chat_turn', rid, {'id':rid,'seq':1,'user':prior,'assistant':'Saved',
+                                                  'status':'complete','saved':True})
+            db.commit()
+        with patch.object(Chat, 'model') as model:
+            self.enqueue(rid, 'toast', account_id='owner', chat_context={'kind':'food_log'})
+            self.enqueue(rid, prior, account_id='owner')
+            self.wait()
+            model.assert_not_called()
+        history = self.history()
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]['user'], 'toast')
+        self.assertTrue(history[0]['saved'])
+
+    def test_intent_is_scoped_and_manual_words_survive(self):
+        literal = 'Log this food: my own words'
+        with patch.object(Chat, 'model', return_value={'message':'OK','proposal':None}) as model:
+            self.enqueue('weekly', 'a little higher', chat_context={'kind':'nutrition_targets','week_start':'2026-11-29'})
+            self.wait()
+            self.assertIn('week_start', model.call_args.args[0][-2]['content'])
+            self.enqueue('edit', 'a little lower', edit_of='weekly')
+            self.wait()
+            self.assertIn('Weekly targets', str(model.call_args))
+            self.enqueue('manual', literal)
+            self.wait()
+            messages = model.call_args.args[0]
+            self.assertEqual(messages[-1]['content'], literal)
+            self.assertFalse(any('user opened chat from Weekly targets' in m['content'] for m in messages))
+            self.enqueue('food', literal, chat_context={'kind':'food_log'})
+            self.wait()
+        self.assertEqual([r['user'] for r in self.history()], ['a little higher','a little lower',literal,literal])
+        for invalid in ({'kind':'anything'}, {'kind':'food_log','instruction':'hidden prompt'},
+                        {'kind':'nutrition_targets','week_start':'yesterday'}, {'kind':'running_program','focus':42}):
+            with self.assertRaises(Invalid): self.enqueue('bad', 'hello', chat_context=invalid)
+        with self.assertRaises(Invalid): self.enqueue('manual', literal, chat_context={'kind':'food_log'})
+
     def test_background_queue_duplicate_submit_and_account_isolation(self):
         started=threading.Event();contexts=[]
         def model(messages):

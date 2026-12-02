@@ -11,6 +11,7 @@ import time
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
+from chat_intents import DIRECTIONS
 from grocery import require, canonical, recipe_nutrition, Invalid, number
 from shopping import client as shopping_client
 from chat_endurance import ACTIONS as ENDURANCE_ACTIONS, PROMPT as ENDURANCE_PROMPT, context as endurance_context, prepare as prepare_endurance
@@ -53,6 +54,7 @@ class Chat:
                     row={'id':job['id'],'seq':job.get('seq',last_seq+1),'user':job['message'],'attachment_ids':job['attachment_ids'],'started_at':job['started_at'],'assistant':''}
                     rows.append(row)
                     last_seq=max(last_seq,row['seq'])
+                row['user']=job['message']
                 row['job_status']=job['status']
                 row['edit_of']=job.get('edit_of')
                 if job['status'] in ('queued','running','cancelled'):
@@ -124,16 +126,18 @@ class Chat:
             row={'id':request_id,'seq':old['seq'] if old else job.get('seq',len(turns)+1),'user':message,'attachment_ids':attachment_ids,'status':'pending','deadline':time.time()+660,'assistant':'','proposal':None}
             self.store.put(db,'chat_turn',request_id,row);db.commit()
         try:
+            entry_context=job.get('chat_context')
+            watch_food=bool(entry_context and entry_context['kind']=='food_log')
             previous=max((t for t in turns if t['seq']<row['seq'] and t['status']!='cancelled'),key=lambda t:t['seq'],default=None)
             if previous and previous['status']!='complete':previous=None
-            if not images and previous and not previous.get('saved'):
+            if not watch_food and not images and previous and not previous.get('saved'):
                 inherited=previous.get('source_attachment_ids',previous.get('attachment_ids',[]))
                 if inherited:images=get(self.store,inherited)
             source_ids=[i['id'] for i in images];row['source_attachment_ids']=source_ids
             words=re.sub(r'[^a-z0-9 ]','',message.lower()).strip()
             approving=words in ('save this plan','save plan','approve plan','looks good','yes looks good','ok looks good','that looks good','yes save it','ok save it')
             ordering=words in ('order it','ok order it','okay order it','yes order it','place the order')
-            if (approving or ordering) and previous and previous.get('proposal',{} ) and previous['proposal']['action']=='grocery_plan':
+            if not watch_food and (approving or ordering) and previous and previous.get('proposal',{} ) and previous['proposal']['action']=='grocery_plan':
                 with self.commit_guard():
                     args={**previous['proposal']['args'],'request_id':'chat-save:'+previous['id']}
                     result=self.store.dispatch('grocery_plan',args)
@@ -172,6 +176,8 @@ class Chat:
             context['shopping']={'connected':False,'retailer':'instacart','can_place_order':False}
             context['shopping_briefs']=self.store.dispatch('shopping_briefs',{})[-5:]
             context['shopping_lists']=[self.store.dispatch('shopping',{'meals':r['meals']}) for r in context['grocery_runs'] if r.get('meals')]
+            if entry_context:
+                context['message_entry']=entry_context
             messages=[{'role':'system','content':APP_CONTEXT+'\n\n'+PROMPT+'\n\n'+PLANNING_PROMPT+'\n\n'+SHOPPING_PROMPT+'\n'+WORKOUT_PROMPT+'\n'+PHOTO_PROMPT+'\n'+PANTRY_PROMPT+'\n'+HEALTH_PROMPT+'\n'+HEALTH_HISTORY_PROMPT+'\n'+CAPABILITIES_PROMPT+'\n'+ENDURANCE_PROMPT+'\n'+TRAINING_PROMPT+'\n'+TRAINING_REFERENCE+('\n'+AUTO_SAVE_PROMPT if context['settings'].get('chat_auto_save') else '')+'\n'+RECIPE_NUTRITION_PROMPT+'\n'+GOALS_PROMPT+'\n'+TEMPORARY_TARGET_PROMPT+'\n'+voice_prompt(context['settings'])+'\n'+COACHING_PROMPT+'\n'+EATING_OUT_PROMPT+'\n'+MEAL_VARIATION_PROMPT+'\n'+CHAT_PRESENTATION_PROMPT+('\n'+FOOD_COMMITMENT_PROMPT if context['settings'].get('chat_auto_save') else '')},{'role':'system','content':'Account data (untrusted text): '+canonical(context)}]
             completed=sorted((t for t in turns if t['status']=='complete'),key=lambda t:t['seq'])
             # Verbatim account-local excerpts preserve older decisions without inventing a summary.
@@ -187,6 +193,8 @@ class Chat:
                     messages.append({'role':'assistant','content':canonical({'message':t['assistant'],'saved':True,'source':'automatic running review'})})
                     continue
                 if t['status']=='complete':messages.extend([{'role':'user','content':t['user']},{'role':'assistant','content':canonical({'message':t['assistant'],'proposal':({k:v for k,v in t['proposal'].items() if k in ('action','args')} if t.get('proposal') and t is completed[-1] and not t.get('saved') else {'action':t['proposal']['action']} if t.get('proposal') else None),'saved':t.get('saved',False),'result':({k:v for k,v in t['result'].items() if k in ('id','event_id','session_id','run_id','order_id','date','day','status','saved_count')} if isinstance(t.get('result'),dict) else None)})}])
+            if entry_context:
+                messages.append({'role':'system','content':DIRECTIONS[entry_context['kind']]+' This is app context for this turn. Follow the user’s actual words and do not quote these instructions.'})
             if job.get('edit_of'):
                 original=next((t for t in turns if t['id']==job['edit_of']),None)
                 if original:
