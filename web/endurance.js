@@ -119,9 +119,8 @@ window.sundayEndurance=(()=>{
   return `<section class="endurance-program-empty"><h2>${starter?'Beginner 5K':'Running program'}</h2>${starter?`<div class="endurance-empty" role="status">${navigator.onLine?'Preparing program…':'Program setup pending sync'}</div>`:''}${button(starter?'Adjust in chat':'Plan in chat','chat','','endurance-chat-link')}${starter&&queue().some(r=>r.error)?button('Retry','retry','','text-btn'):''}</section>`;
  }
  function chatSetup(topic='',id=''){
-  const plan=source().plans.find(p=>p.id===id)||active()?.plan;
-  const message=topic==='days'?'Help me change the days I run.':topic==='baseline'?'Help me update my current running distance.':topic==='next'?'Help me choose my next running goal.':id&&plan?'Help me use my '+plan.name+' running program.':'Help me adjust my running program.';
-  openChatDraft(message);
+  const planId=id||active()?.plan?.id;
+  openChatDraft({kind:'running_program',...(topic?{focus:topic}:{}),...(planId?{plan_id:planId}:{})});
  }
  function coachingStatus(){
   const c=source().coaching;if(!c)return '';

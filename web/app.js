@@ -11,7 +11,7 @@ function kitchenFraction(value){const n=Number(value),eighths=Math.round(n*8);if
 function kitchenVolume(value,unit){const n=Number(value),u=unit==='cups'?'cup':unit;if(u==='cup'&&Math.abs(n*4-Math.round(n*4))<1e-6)return kitchenFraction(n)+' cup';const teaspoons=n*({cup:48,tbsp:3,tsp:1}[u]),eighths=Math.round(teaspoons*8);if(Math.abs(teaspoons*8-eighths)>1e-6)return kitchenFraction(n)+' '+u;const tbsp=Math.floor(eighths/24),tsp=(eighths%24)/8;return [tbsp?tbsp+' tbsp':'',tsp?kitchenFraction(tsp)+' tsp':''].filter(Boolean).join(' + ')||'0 '+u}
 
 const uid=()=>crypto.randomUUID();
-let chatState={enabled:false,turns:[]},chatDraft='',chatSending=false,chatEditing=null;
+let chatState={enabled:false,turns:[]},chatDraft='',chatDraftContext=null,chatSending=false,chatEditing=null;
 let chatReadSequence=0,chatAppliedSequence=0;
 let chatStateNeedsRefresh=false;
 let pendingChatOpen=null,openingChat=null;
@@ -160,14 +160,16 @@ async function refreshNavigation(){
 }
 function navigate(id){
  if(id==='training')id='train';
- captureChatDraft();rememberPagePosition();dismissChatKeyboard();closeDialog($('#modal'));view=id;sessionStorage.setItem('sunday-view',id);render();restorePagePosition();
+ captureChatDraft();
+ if(view==='chat'&&id!=='chat'&&chatDraftContext&&!chatDraft.trim()&&!chatPhotos.length&&!chatEditing){chatDraftContext=null;persistChatDraft()}
+ rememberPagePosition();dismissChatKeyboard();closeDialog($('#modal'));view=id;sessionStorage.setItem('sunday-view',id);render();restorePagePosition();
  void refreshNavigation();void syncChat();
 }
 
-function openChatDraft(message){
+function openChatDraft(context){
  captureChatDraft();
  const empty=!chatDraft.trim()&&!chatPhotos.length&&!chatEditing;
- if(empty){chatDraft=message;persistChatDraft()}
+ if(empty){chatDraftContext=context;persistChatDraft()}
  navigate('chat');
  const input=$('#chat-message');
  if(input){input.focus({preventScroll:true});if(empty)input.setSelectionRange(input.value.length,input.value.length);sizeComposer()}
@@ -548,8 +550,28 @@ function chatMarkdown(text,mealCards=[],recipes=chatRecipeIndex()){
  return fragment.innerHTML;
 }
 let draftAccount=null,mealReferenceOpen=false;
-function persistChatDraft(){if(!data?.account?.id)return;try{localStorage.setItem('sunday-chat-edit:'+data.account.id,JSON.stringify(chatEditing));localStorage.setItem('sunday-chat-photos:'+data.account.id,JSON.stringify(chatPhotos));const key='sunday-chat-draft:'+data.account.id;if(chatDraft)localStorage.setItem(key,chatDraft);else localStorage.removeItem(key)}catch{}}
-function restoreChatDraft(){if(draftAccount===data.account.id)return;draftAccount=data.account.id;chatPhotos=[];chatEditing=null;try{chatEditing=JSON.parse(localStorage.getItem('sunday-chat-edit:'+draftAccount)||'null');chatPhotos=JSON.parse(localStorage.getItem('sunday-chat-photos:'+draftAccount)||'[]');chatDraft=localStorage.getItem('sunday-chat-draft:'+draftAccount)||''}catch{chatDraft=''}mealReferenceOpen=false}
+function persistChatDraft(){
+ const account=data?.account?.id;
+ if(!account)return;
+ try{
+  const key='sunday-chat-draft:'+account,contextKey='sunday-chat-context:'+account;
+  if(chatDraft)localStorage.setItem(key,chatDraft);else localStorage.removeItem(key);
+  if(chatDraftContext)localStorage.setItem(contextKey,JSON.stringify(chatDraftContext));else localStorage.removeItem(contextKey);
+  localStorage.setItem('sunday-chat-edit:'+account,JSON.stringify(chatEditing));
+  localStorage.setItem('sunday-chat-photos:'+account,JSON.stringify(chatPhotos));
+ }catch{}
+}
+function restoreChatDraft(){
+ if(draftAccount===data.account.id)return;
+ draftAccount=data.account.id;chatDraft='';chatPhotos=[];chatEditing=null;chatDraftContext=null;
+ try{
+  chatDraft=localStorage.getItem('sunday-chat-draft:'+draftAccount)||'';
+  chatEditing=JSON.parse(localStorage.getItem('sunday-chat-edit:'+draftAccount)||'null');
+  chatPhotos=JSON.parse(localStorage.getItem('sunday-chat-photos:'+draftAccount)||'[]');
+  chatDraftContext=JSON.parse(localStorage.getItem('sunday-chat-context:'+draftAccount)||'null');
+ }catch{}
+ mealReferenceOpen=false;
+}
 function mealReferenceView(){return `<aside class="meal-reference" ${mealReferenceOpen?'':'hidden'} aria-label="Meal reference"><header><h2>Meals</h2><button type="button" class="btn secondary small" data-action="meal-reference" aria-label="Close meal reference">×</button></header><input id="meal-reference-search" type="search" placeholder="Search meals" aria-label="Search meal reference"><div class="meal-reference-list">${!mealReferenceOpen?'':data.recipes.map(r=>`<div data-ref-search="${E((r.recipe_id+' '+r.name).toLowerCase())}">${mealCard(r)}</div>`).join('')||'<p>No recipes yet.</p>'}</div></aside>`}
 function showChatProposal(t){if(!t.proposal||t.save_error)return false;if(t.saved)return ['grocery_plan','workout_save'].includes(t.proposal.action);return !data.settings.chat_auto_save||t.proposal.action==='grocery_plan'}
 function chatMessageTools(t){return `<div class="chat-message-tools">${['pending','queued'].includes(t.status)?`<span class="chat-message-status">${t.local&&!t.accepted?'Sending…':t.status==='queued'?'Queued':''}</span><button type="button" data-chat-control="stop" data-id="${E(t.id)}" aria-label="Stop reply"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>`:t.status==='cancelled'?'<span class="chat-message-status">Stopped</span>':''}<button type="button" data-chat-control="edit" data-id="${E(t.id)}" aria-label="Edit message"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5M4 20l5-1L20 8a2 2 0 0 0-4-4L5 15Z"/></svg></button></div>`}
@@ -616,9 +638,9 @@ document.addEventListener('input',e=>{if(e.target.name==='message'){chatDraft=e.
 document.addEventListener('click',async e=>{const el=e.target.closest('[data-action]');if(!el||busy)return;const a=el.dataset.action,id=el.dataset.id,mealSwipeRow=['planned-eat','planned-remove'].includes(el.dataset.action)?el.closest('[data-swipe-commit]'):null;if(el.tagName==='A')e.preventDefault();busy=true;try{
  if(a==='target-plan'){targetPlanDialog()}
  else if(a==='target-week'){showTargetWeek(shiftDay($('#target-week').dataset.start,Number(id)))}
- else if(a==='target-chat'){closeDialog($('#modal'));openChatDraft('Adjust my nutrition targets for '+weekRangeLabel(id)+'. ')}
+ else if(a==='target-chat'){closeDialog($('#modal'));openChatDraft({kind:'nutrition_targets',week_start:id})}
  else if(a==='stats-tab'){statsTab=id;render()}else if(a==='native-login'){window.webkit?.messageHandlers?.sunday.postMessage({action:'signIn'})}else if(a==='variation-detail'){variationDetail(id)}else if(a==='variation-log'){const v=data.meal_variations.find(v=>v.id===id);openPortions(v.recipe,{variation:id})}else if(a==='plan-batch'){const plan=findPlannedMeal(id);openPortions(plan.recipe_override||data.recipes.find(r=>r.recipe_id===plan.recipe_id),{plan})}else if(a==='planned-detail'){plannedMealDetail(id)}else if(a==='planned-remove'){await commitPlannedMeal(id,false,mealSwipeRow)}else if(a==='undo-plan-remove'){const m=removedPlans.get(id);if(!m)throw new Error('This change is no longer available.');await action('plan_slot',{date:m.date,slot:m.slot,status:'planned',expected_slot:m});removedPlans.delete(id);await refresh();toast('Meal restored.')}else if(a==='planned-batch-eat'){await commitPlannedMeal(el.dataset.slotId,true,null,id)}else if(a==='planned-eat'){await commitPlannedMeal(id,true,mealSwipeRow)}else if(a==='goal-new'){goalForm()}else if(a==='goal-detail'){goalDetail(id)}else if(a==='goal-edit'){goalForm((data.goals||[]).find(g=>g.id===id))}else if(a==='goal-status'){const g=(data.goals||[]).find(g=>g.id===id);await action('goal_save',{id,expected_revision:g.revision,status:el.dataset.status});closeDialog($('#modal'));await refresh()}else if(a==='workout-calendar'){calendarProgramDay=null;modal('Calendar',workoutCalendarView());const sc=$('.scroll-calendar');sc.scrollTop=sc.scrollHeight-sc.clientHeight}else if(a==='log-tab'){logTab=id;render()}else if(a==='workout-month'){workoutMonth=shiftMonth(workoutMonth||data.today.slice(0,7),Number(id));workoutDay=null;modal('Calendar',workoutCalendarView())}else if(a==='workout-current'){workoutMonth=data.today.slice(0,7);workoutDay=null;modal('Calendar',workoutCalendarView())}else if(a==='program-calendar-day'){const scroll=$('.scroll-calendar')?.scrollTop||0;calendarProgramDay=id;modal('Calendar',workoutCalendarView());$('.scroll-calendar').scrollTop=scroll}else if(a==='workout-day'){workoutDay=workoutDay===id?null:id;closeDialog($('#modal'));render()}else if(a==='photo-remove'){chatPhotos=chatPhotos.filter(x=>x!==id);persistChatDraft();render()}else if(a==='meal-reference'){mealReferenceOpen=!mealReferenceOpen;render();if(mealReferenceOpen)$('#meal-reference-search').focus();else $('.header-tools [data-action=meal-reference]')?.focus()}else if(a==='trend-step'||a==='trend-current'){const slider=$('.weekly-slider');slider.scrollTo({left:a==='trend-current'?slider.scrollWidth:slider.scrollLeft+Number(id)*slider.clientWidth,behavior:'smooth'})}else if(a==='meal-date'){el.closest('form').querySelector('[name=date]').value=id;}else if(a==='copy-handoff'){const h=chatState.turns.map(t=>t.handoff).find(h=>h?.id===id);if(!h)throw new Error('Message unavailable. Refresh and try again.');try{await navigator.clipboard.writeText(h.message);toast('Shopping message copied.')}catch{modal('Shopping message',`<textarea readonly rows="14">${E(h.message)}</textarea>`);}}else if(a==='menu'){captureChatDraft();dismissChatKeyboard();modal('Sunday',`<nav class="menu-links" aria-label="More sections">${[['chat','Assistant',''],['today','Today',''],['training','Workouts',''],['goals','Goals',''],['more','Account','']].map(([k,l,d])=>`<button data-action="nav" data-id="${k}" ${(view===k||(k==='more'&&['log','groceries','meals'].includes(view)))?'aria-current="page"':''}>${l}</button>`).join('')}</nav>`);$('#modal').classList.add('navigation-drawer')}else if(a==='chat-suggest'){chatDraft=id;persistChatDraft();render();$('#chat-message').focus()}else if(a==='goals'){modal('Daily goals',`<form data-form="goals">${nutritionGoalFields()}<button class="btn">Save goals</button></form>`)}else if(a==='google'||a==='google-link'){const r=await request('/auth/google/start',{setup_token:authMode==='setup'?authToken:'',link:a==='google-link'});location.assign(r.url)}else if(a==='auth-switch'){authMode=authMode==='signup'?'login':'signup';login()}else if(a==='close')closeDialog($('#modal'));else if(a==='nav'){navigate(id)}else if(a==='tab'){tab=id;render()}
- else if(a==='chat-retry'){const t=chatState.turns.find(t=>t.id===id);if(!t||(t.status!=='failed'&&!t.save_error))return;queueChatRequest({request_id:t.id,message:t.user,attachment_ids:t.attachment_ids||[],...(t.edit_of?{edit_of:t.edit_of}:{})});t.status='queued';delete t.delivery_error;render();void flushChatOutbox().then(syncChat).catch(e=>toast(e.message,true))}
+ else if(a==='chat-retry'){const t=chatState.turns.find(t=>t.id===id);if(!t||(t.status!=='failed'&&!t.save_error))return;queueChatRequest({request_id:t.id,message:t.user,attachment_ids:t.attachment_ids||[],...(t.chat_context?{chat_context:t.chat_context}:{}),...(t.edit_of?{edit_of:t.edit_of}:{})});t.status='queued';delete t.delivery_error;render();void flushChatOutbox().then(syncChat).catch(e=>toast(e.message,true))}
  else if(a==='chat-save'){await request('/api/chat/accept',{turn_id:id});await refresh();toast('Saved to your records.')}else if(a==='new-recipe')newRecipe();else if(a==='ingredient')$('#ingredient-fields').insertAdjacentHTML('beforeend',ingredientFields());else if(a==='quick-meal'){await logOneServing(id)}
  else if(a==='undo-meal'){const event=quickLogs.get(id);if(!event)throw new Error('Open Health to correct this meal.');await action('meal',{event_id:id,expected_revision:event.revision,recipe_id:event.recipe_id,...(event.mode==='leftover'?{mode:'leftover',batch_id:event.batch_id}:{}),prepared:0,eaten:0,date:event.date});quickLogs.delete(id);await refresh();toast('Meal undone.')}
  else if(a==='cook-recipe'){openPortions(data.recipes.find(r=>r.recipe_id===id))}
@@ -764,7 +786,7 @@ function saveChatOutbox(rows,account=data?.account.id){const key='sunday-chat-ou
 function queueChatRequest(req,account=data.account.id){const rows=chatOutbox(account);if(!rows.some(r=>r.request_id===req.request_id))rows.push(req);saveChatOutbox(rows,account)}
 function addQueuedChatTurn(req){
  if(chatState.turns.some(t=>t.id===req.request_id))return;
- chatState.turns.push({id:req.request_id,seq:Math.max(0,...chatState.turns.map(t=>t.seq||0))+1,user:req.message,attachment_ids:req.attachment_ids||[],status:req.cancelRequested?'cancelled':'queued',started_at:req.started_at||Date.now(),edit_of:req.edit_of,local:true,accepted:!!req.accepted});
+ chatState.turns.push({id:req.request_id,seq:Math.max(0,...chatState.turns.map(t=>t.seq||0))+1,user:req.message,chat_context:req.chat_context,attachment_ids:req.attachment_ids||[],status:req.cancelRequested?'cancelled':'queued',started_at:req.started_at||Date.now(),edit_of:req.edit_of,local:true,accepted:!!req.accepted});
 }
 function adoptChatHistory(fresh,sequence,checkSaved=true){
  if(sequence<chatAppliedSequence)return false;chatAppliedSequence=sequence;
@@ -782,7 +804,7 @@ async function sendQueuedChat(req,account){
  if(req.accepted&&!req.cancelRequested)return;
  if(chatSends.has(sendKey))return chatSends.get(sendKey);
  const sending=(async()=>{
-  const result=await request(req.cancelRequested?'/api/chat/cancel':'/api/chat/send',req.cancelRequested?{request_id:req.request_id}:{request_id:req.request_id,message:req.message,attachment_ids:req.attachment_ids||[],...(req.edit_of?{edit_of:req.edit_of}:{})});
+  const result=await request(req.cancelRequested?'/api/chat/cancel':'/api/chat/send',req.cancelRequested?{request_id:req.request_id}:{request_id:req.request_id,message:req.message,attachment_ids:req.attachment_ids||[],...(req.chat_context?{chat_context:req.chat_context}:{}),...(req.edit_of?{edit_of:req.edit_of}:{})});
   const rows=chatOutbox(account),entry=rows.find(r=>r.request_id===req.request_id);
   if(entry){if(req.cancelRequested||result.status==='cancelled')saveChatOutbox(rows.filter(r=>r!==entry),account);else{entry.accepted=true;saveChatOutbox(rows,account)}}
   if(data?.account.id===account){const turn=chatState.turns.find(t=>t.id===req.request_id);if(turn){turn.accepted=true;if(result.status==='cancelled')turn.status='cancelled'}}
@@ -800,9 +822,9 @@ async function submitChatMessage(form){
  if(!chatState.enabled||chatUploading)return;
  const account=data.account.id,message=new FormData(form).get('message')||'';
  if(!message.trim()&&!chatPhotos.length)return;
- const req={request_id:uid(),message,attachment_ids:[...chatPhotos],started_at:Date.now(),...(chatEditing?.id?{edit_of:chatEditing.id}:{})};
+ const req={request_id:uid(),message,attachment_ids:[...chatPhotos],started_at:Date.now(),...(chatDraftContext?{chat_context:chatDraftContext}:{}),...(chatEditing?.id?{edit_of:chatEditing.id}:{})};
  queueChatRequest(req,account);addQueuedChatTurn(req);chatNotificationCommand('sent');
- chatDraft=chatEditing?.draft||'';chatPhotos=chatEditing?.photos||[];chatEditing=null;persistChatDraft();render({chatEnd:true});
+ chatDraft=chatEditing?.draft||'';chatPhotos=chatEditing?.photos||[];chatDraftContext=chatEditing?.draftContext||null;chatEditing=null;persistChatDraft();render({chatEnd:true});
  try{await flushChatOutbox(account);if(data?.account.id===account){render();await syncChat()}}
  catch(error){if(data?.account.id===account){render();toast(error.confirmed?error.message:'Message waiting for connection.',true)}}
 }
@@ -824,15 +846,16 @@ async function stopChatTurn(turn){
 document.addEventListener('click',async event=>{
  const button=event.target.closest('[data-chat-control]');if(!button)return;event.preventDefault();
  const action=button.dataset.chatControl,account=data?.account.id;
- if(action==='cancel-edit'){chatDraft=chatEditing?.draft||'';chatPhotos=chatEditing?.photos||[];chatEditing=null;persistChatDraft();render();return}
+ if(action==='cancel-edit'){chatDraft=chatEditing?.draft||'';chatPhotos=chatEditing?.photos||[];chatDraftContext=chatEditing?.draftContext||null;chatEditing=null;persistChatDraft();render();return}
  const turn=chatState.turns.find(t=>t.id===button.dataset.id);if(!turn)return;
  button.disabled=true;
  try{
   if(action==='stop')await stopChatTurn(turn);
   if(action==='edit'){
+   const editContext=chatOutbox(account).find(req=>req.request_id===turn.id)?.chat_context||turn.chat_context;
    await stopChatTurn(turn);if(data?.account.id!==account)return;
-   chatEditing={id:turn.id,draft:chatEditing?.draft??chatDraft,photos:chatEditing?.photos??[...chatPhotos]};
-   chatDraft=turn.user;chatPhotos=[...(turn.attachment_ids||[])];persistChatDraft();render();
+   chatEditing={id:turn.id,draftContext:chatEditing?chatEditing.draftContext:chatDraftContext,draft:chatEditing?.draft??chatDraft,photos:chatEditing?.photos??[...chatPhotos]};
+   chatDraftContext=editContext||null;chatDraft=turn.user;chatPhotos=[...(turn.attachment_ids||[])];persistChatDraft();render();
    $('#chat-message')?.focus({preventScroll:true});$('#chat-message')?.select();
   }
  }catch(error){toast(error.confirmed?error.message:'Couldn’t confirm the stop. Reconnecting…',true)}finally{button.disabled=false}

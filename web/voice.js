@@ -43,7 +43,11 @@ window.SundayVoice=(()=>{
    const text=String(event.text||'').trim().slice(0,8000);if(!text)return;
    interrupt();command('silence');transcript='';
    if(['stop','quiet','stop talking','wait','hold on'].includes(text.toLowerCase().replace(/[^a-z ]/g,'').trim())){command('finished');paint();return}
-   queued.push({request_id:uid(),message:text,attachment_ids:[],started_at:Date.now()});
+   const req={request_id:uid(),message:text,attachment_ids:[],started_at:Date.now()};
+   if(chatDraftContext&&!chatDraft.trim()&&!chatPhotos.length&&!chatEditing){
+    req.chat_context=chatDraftContext;chatDraftContext=null;persistChatDraft();
+   }
+   queued.push(req);
    void pump();
   }
   paint();

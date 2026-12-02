@@ -17,13 +17,13 @@ const {webkit} = require('playwright');
     '2027-01-01':{food_budget_cal:1675,calorie_goal:null,shared_allowance:allowance,plan_id:'a'},
     '2027-01-02':{food_budget_cal:1400,calorie_goal:1900,plan_id:'b'},
     '2027-01-03':{food_budget_cal:1750,calorie_goal:null,shared_allowance:allowance,plan_id:'a'}}};`});
-  await page.route('http://sunday.test/**',async route=>{
+  await page.route('https://sunday.test/**',async route=>{
    const name=new URL(route.request().url()).pathname.slice(1)||'index.html';
    const file=path.join('web',name);
    if(!fs.existsSync(file))return route.abort();
    await route.fulfill({path:file});
   });
-  await page.goto('http://sunday.test/');
+  await page.goto('https://sunday.test/');
   await page.getByRole('button',{name:'Today',exact:true}).click();
   const calorieSection=page.locator('.day-stats').getByRole('button',{name:/Calories.*weekly targets/i});
   assert.equal(await page.locator('[data-action="target-plan"]:visible').count(),1);
@@ -60,7 +60,28 @@ const {webkit} = require('playwright');
   await dialog.getByRole('button',{name:'Next week'}).click();
   assert.equal(await dialog.locator('[data-target-legend]').isVisible(),false);
   await dialog.getByRole('button',{name:'Set dates in chat'}).click();
-  assert.match(await page.locator('#chat-message').inputValue(),/Jan 10.*16, 2027/);
+  const input=page.getByRole('textbox',{name:'Message Sunday'});
+  assert.equal(await input.inputValue(),'');
+  const context={kind:'nutrition_targets',week_start:'2027-01-10'};
+  assert.deepEqual(await page.evaluate(()=>chatDraftContext),context);
+  await page.evaluate(()=>{
+   chatState.enabled=true;render();
+   const original=window.fetch;
+   window.fetch=async(url,options)=>{
+    if(String(url).endsWith('/api/chat/send')){
+     window.sentChat=JSON.parse(options.body);
+     return new Response(JSON.stringify({id:sentChat.request_id,accepted:true,status:'queued'}));
+    }
+    return original(url,options);
+   };
+  });
+  await input.fill('Make Saturday 2,000.');
+  await page.getByRole('button',{name:'Send message'}).click();
+  await page.waitForFunction(()=>window.sentChat);
+  assert.equal(await page.evaluate(()=>sentChat.message),'Make Saturday 2,000.');
+  assert.deepEqual(await page.evaluate(()=>sentChat.chat_context),context);
+  assert.equal(await page.locator('.chat-user .chat-text').last().innerText(),'Make Saturday 2,000.');
+  assert.equal(await page.evaluate(()=>chatDraftContext),null);
   // Older offline snapshots contain only the usual targets.
   await page.evaluate(()=>{delete weeklyTargetFixture.nutrition_targets;weeklyTargetFixture.settings.protein_goal_g=null;adoptState(weeklyTargetFixture,true);navigate('more')});
   await page.getByText('Daily targets',{exact:true}).click();

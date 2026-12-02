@@ -15,7 +15,7 @@ const base=process.env.SUNDAY_TEST_ORIGIN||'http://127.0.0.1:18803';
    assert.equal(await page.getByRole('button',{name:'Set goal',exact:true}).count(),0);
    const oldId=a.id;
    await page.getByRole('button',{name:'Adjust in chat',exact:true}).tap();
-   const input=page.getByLabel('Message Sunday',{exact:true});assert.equal(await input.inputValue(),'Help me adjust my running program.');assert.equal(await input.evaluate(el=>document.activeElement===el),true);
+   const input=page.getByLabel('Message Sunday',{exact:true});assert.equal(await input.inputValue(),'');assert.equal(await page.evaluate(()=>chatDraftContext.kind),'running_program');assert.equal(await input.evaluate(el=>document.activeElement===el),true);
    await input.fill('I can run two miles comfortably and want to work toward a 10K.');await cardio();await page.getByRole('button',{name:'Adjust in chat',exact:true}).tap();
    assert.equal(await input.inputValue(),'I can run two miles comfortably and want to work toward a 10K.');assert.deepEqual(sends,[],'Opening chat never sends on the user’s behalf');
    // A saved agent plan is immediately reflected without reopening an onboarding flow.

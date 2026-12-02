@@ -48,9 +48,9 @@ final class EnduranceFlowUITests: XCTestCase {
             XCTAssertTrue(adjust.waitForExistence(timeout: 10)); adjust.tap()
             let message = app.textViews["Message Sunday"]
             XCTAssertTrue(message.waitForExistence(timeout: 10))
-            XCTAssertEqual(message.value as? String, "Help me adjust my running program.")
+            XCTAssertTrue(["", "Message Sunday…"].contains(message.value as? String ?? ""))
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
-            message.typeText(" I run two miles.")
+            message.typeText("I run two miles.")
             let handoff = XCTAttachment(screenshot: app.screenshot())
             handoff.name = "Cardio chat \(theme)"; handoff.lifetime = .keepAlways; add(handoff)
             // Backgrounding retains the unsent message; the handoff never sends it.
@@ -59,7 +59,7 @@ final class EnduranceFlowUITests: XCTestCase {
             app.buttons["Cardio"].tap()
             if !adjust.isHittable { app.swipeUp() }
             adjust.tap()
-            XCTAssertEqual(message.value as? String, "Help me adjust my running program. I run two miles.")
+            XCTAssertEqual(message.value as? String, "I run two miles.")
             app.terminate()
         }
     }
