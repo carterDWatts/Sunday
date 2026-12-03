@@ -1274,6 +1274,7 @@ svg.interval-track{width:100%;display:block}.interval-track rect{fill:var(--line
 .target-week-footer{display:flex;justify-content:space-between;gap:10px}
 .target-week-footer{margin-top:12px;align-items:center}
 .target-week-footer button{margin-left:auto}
+.target-week-footer [hidden]{display:none}
 
 button.day-stat-target{appearance:none;display:block;align-content:start;text-align:left;font:inherit;color:inherit;background:transparent;border:0;border-right:1px solid var(--line);border-radius:0;cursor:pointer}
 .day-stat-chevron{display:inline-block;margin-inline-start:4px;color:var(--muted)}
