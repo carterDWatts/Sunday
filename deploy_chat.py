@@ -24,11 +24,17 @@ def main():
     mounts={m['Destination']:m['Source'] for m in info['Mounts'] if m['Type']=='bind'}
     for path in ('/usr/local/bin/codex','/usr/local/bin/codex-code-mode-host','/codex-home','/socket'):
         if path not in mounts:raise SystemExit('Existing adapter mount missing: '+path)
+    if bin_dir := os.getenv('SUNDAY_CODEX_BIN_DIR'):
+        for name in ('codex', 'codex-code-mode-host'):
+            executable = Path(bin_dir).resolve() / name
+            if not executable.is_file() or not os.access(executable, os.X_OK):
+                raise SystemExit('Missing Codex executable: '+str(executable))
+            mounts['/usr/local/bin/'+name] = str(executable)
     stamp=time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())
     release=runtime/'adapter-releases'/(stamp+'-'+revision[:12])
     manifest=export_source(root,revision,release/'source');source=release/'source'
     verify_source(source,manifest)
-    # Preserve existing credentials and isolation; only committed adapter code changes.
+    # Preserve the existing subscription and socket when switching client versions.
     args=['docker','run','-d','--name','sunday-codex','--init','--restart','unless-stopped',
           '--label','org.opencontainers.image.revision='+revision,'--user','1000:1000','--read-only',
           '--cap-drop','ALL','--security-opt','no-new-privileges','--memory','768m','--cpus','1',
@@ -63,10 +69,11 @@ def main():
         expected=manifest['files']['codex_bridge.py']
         actual=run('docker','exec','sunday-codex','python','-c',"import hashlib;print(hashlib.sha256(open('/bridge.py','rb').read()).hexdigest())")
         if actual!=expected:raise RuntimeError('Adapter source mismatch')
+        client_version=run('docker','exec','sunday-codex','/usr/local/bin/codex','--version')
     except BaseException:
         subprocess.run(['docker','rm','-f','sunday-codex'],capture_output=True)
         run('docker','rename',previous,'sunday-codex');run('docker','start','sunday-codex');raise
-    record={'revision':revision,'source':str(source),'rollback_container':previous,'verified_sha256':expected}
+    record={'revision':revision,'source':str(source),'rollback_container':previous,'verified_sha256':expected,'codex_version':client_version}
     (release/'deployment.json').write_text(json.dumps(record,indent=2)+'\n')
     (runtime/'current-adapter-release.json').write_text(json.dumps(record,indent=2)+'\n')
     print(json.dumps(record))

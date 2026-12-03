@@ -32,7 +32,7 @@ def answer(messages,images=None,cancel=None):
         output=Path(folder)/'reply.json'
         command=['/usr/local/bin/codex','exec','--ignore-user-config','--ignore-rules',
                  '--ephemeral','--skip-git-repo-check','--sandbox','read-only',
-                 '--model','gpt-6-astra','-c','model_reasoning_effort="medium"',
+                 '--model','gpt-6.2-astra','-c','model_reasoning_effort="medium"',
                  '-c','web_search="live"','--output-last-message',str(output),'-']
         import base64
         def decode(v):

@@ -1,6 +1,8 @@
 # Owner's ChatGPT connection
 
-Sunday can use subscription-authenticated Codex for an explicitly configured account. This deployment uses gpt-6-astra and does not fall back to a different model. Other users do not inherit the owner's subscription connection.
+Sunday uses `gpt-6.2-astra` with medium reasoning effort for subscription-connected chat. Each account needs its own configured connection.
+
+The Linux adapter uses the official Codex CLI 0.170.0. Version 0.162.1 cannot access this model. To upgrade the adapter client, install the matching `codex` and `codex-code-mode-host` executables together in a versioned directory and set `SUNDAY_CODEX_BIN_DIR` to that directory when running `deploy_chat.py`. Later deployments reuse those mounts. The release receipt records the client version.
 
 On the deployment server, complete `codex login --device-auth` using the installed executable referenced in deploy_chat.py. Then run `python3 deploy_chat.py` and `python3 deploy.py`. The first script verifies login and a real inference before writing the account connection configuration. Credentials stay in Codex's managed credential store; do not copy them into service.env or application data.
 
