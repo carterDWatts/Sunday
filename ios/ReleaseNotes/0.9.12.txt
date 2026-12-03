@@ -1,0 +1,1 @@
+The Today graph aligns your usual calorie goal and today's protein goal on one line.

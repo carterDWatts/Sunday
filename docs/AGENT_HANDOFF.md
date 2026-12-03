@@ -1,6 +1,6 @@
 # Sunday development handoff
 
-Updated December 3, 2026, for source version 0.9.11 (37), web shell v231.
+Updated December 3, 2026, for source version 0.9.12 (38), web shell v232.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
@@ -12,6 +12,8 @@ on branches, brought into main, and tested in the iOS WebView here before the
 coordinated server/iPhone release. See the cross-machine rules in `AGENTS.md`.
 
 Chat can save, edit or remove dated calorie and protein limits. Today → Calories and Account → Daily targets open the same week view. Each date resolves to its temporary limit or the account’s usual target. Today, weekly comparisons, meal planning and Watch all use that dated limit.
+
+The Today progress graph aligns the general calorie goal and today's protein goal on a shared horizontal line. The Calories summary above the graph uses the dated limit.
 
 Chat can create a seven-day rolling calorie budget using a daily average or a signed offset from maintenance. The server reserves unlogged days, uses actual intake from past logged days or an explicitly finished today, and allocates the balance equally or to a priority day. The week view shows logged calories for past dates and targets for remaining days. Finishing today's log switches its row to logged calories. Reopening it restores the target. Fixed protein targets still apply.
 
