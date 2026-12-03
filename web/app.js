@@ -458,13 +458,44 @@ function progressDays(source){
 function lifetimeView(days){
  days=days.map(d=>({...d,weight:weightValue(d.weight),unit:weightUnit()}));
  if(!days.length)return '<section class="lifetime wide-gap"><h2>Progress</h2><p class="muted">No progress recorded yet.</p></section>';
- const metrics=[{key:'weight',label:'Weight',unit:weightUnit(),color:'var(--progress-weight)'},{key:'calories',label:'Calories',unit:'cal/day',color:'var(--progress-calories)'},{key:'protein',label:'Protein',unit:'g',color:'var(--progress-protein)'}];
- const x=i=>55+(days.length===1?125:i/(days.length-1)*250),y=(v,m)=>250-(v-m.low)/(m.high-m.low)*195;
- metrics.forEach(m=>{const vals=days.filter(w=>w.logged&&w[m.key]!=null).map(w=>w[m.key]);const unit=m.key==='weight'?5:m.key==='protein'?50:500;m.low=m.key==='weight'&&vals.length?Math.max(0,Math.floor(Math.min(...vals)/5)*5-5):0;const top=Math.max(m.low+unit,...vals);m.step=Math.max(unit,Math.ceil((top-m.low)/(4*unit))*unit);m.high=m.low+4*m.step});
- const axes=metrics.map((m,k)=>{const axisX=[48,317,413][k],anchor=k===1?'start':'end';return `<g class="progress-axis" data-metric="${m.key}" aria-label="${m.label}, ${m.unit}">${[0,.25,.5,.75,1].map(t=>{const yy=250-t*195;return `<text x="${axisX}" y="${yy+4}" text-anchor="${anchor}" fill="${m.color}">${m.key==='weight'?num(m.low+t*(m.high-m.low)):foodNumber(m.low+t*(m.high-m.low),m.key)}</text>`}).join('')}<text x="${axisX}" y="35" text-anchor="${anchor}" fill="${m.color}">${k===1?'cal':m.unit}</text></g>`}).join('');
+ const metrics=[
+  {key:'weight',label:'Weight',unit:weightUnit(),color:'var(--progress-weight)'},
+  {key:'calories',label:'Calories',unit:'cal/day',color:'var(--progress-calories)',goal:data.settings.calorie_goal},
+  {key:'protein',label:'Protein',unit:'g',color:'var(--progress-protein)',goal:targetsOn(data,data.today).protein_goal_g}
+ ];
+ const ticks=[0,.25,.5,.75,1],plotHeight=195,plotY=fraction=>250-fraction*plotHeight;
+ const x=i=>55+(days.length===1?125:i/(days.length-1)*250),y=(v,m)=>plotY((v-m.low)/(m.high-m.low));
+ let peakGoalRatio=1;
+ for(const m of metrics){
+  const values=days.filter(d=>d.logged&&d[m.key]!=null).map(d=>d[m.key]);
+  const unit=m.key==='weight'?5:m.key==='protein'?50:500;
+  m.low=m.key==='weight'&&values.length?Math.max(0,Math.floor(Math.min(...values)/5)*5-5):0;
+  const top=Math.max(m.low,...values);
+  m.high=m.low+4*Math.max(unit,Math.ceil((top-m.low)/(4*unit))*unit);
+  if(m.goal>0)peakGoalRatio=Math.max(peakGoalRatio,top/m.goal);
+ }
+ const withGoals=metrics.filter(m=>m.goal>0);
+ const ceiling=Math.ceil(peakGoalRatio*4)/4;
+ for(const m of withGoals)m.high=m.goal*ceiling;
+ const goalFraction=1/ceiling,goalY=plotY(goalFraction);
+ const goalDescription=withGoals.map(m=>foodNumber(m.goal,m.key)+(m.key==='calories'?' cal':' g protein')).join(' and ');
+ const chartLabel='Daily weight, calories and protein.'+(goalDescription?' Targets: '+goalDescription+'.':'');
+ const grid=ticks.filter(t=>!withGoals.length||Math.abs(plotY(t)-goalY)>1).map(t=>
+  `<line x1="55" x2="305" y1="${plotY(t)}" y2="${plotY(t)}" stroke="var(--line)"/>`).join('');
+ const goalLine=withGoals.length?`<g class="progress-goal"><line x1="55" x2="305" y1="${goalY}" y2="${goalY}" stroke="var(--muted)" stroke-dasharray="3 4"/><text x="58" y="${goalY-5}">Goal</text></g>`:'';
+ const axes=metrics.map((m,k)=>{
+  const axisX=[48,317,413][k],anchor=k===1?'start':'end';
+  // Keep the target label legible when it falls close to an ordinary tick.
+  const positions=m.goal>0?[...ticks.filter(t=>Math.abs(plotY(t)-goalY)>=18),goalFraction]:ticks;
+  const labels=positions.map(t=>{
+   const value=m.goal>0&&t===goalFraction?m.goal:m.low+t*(m.high-m.low);
+   return `<text x="${axisX}" y="${plotY(t)+4}" text-anchor="${anchor}" fill="${m.color}">${m.key==='weight'?num(value):foodNumber(value,m.key)}</text>`;
+  }).join('');
+  return `<g class="progress-axis" data-metric="${m.key}" aria-label="${m.label}, ${m.unit}">${labels}<text x="${axisX}" y="35" text-anchor="${anchor}" fill="${m.color}">${k===1?'cal':m.unit}</text></g>`;
+ }).join('');
  const lines=metrics.map(m=>{let path='',active=false;days.forEach((w,i)=>{if(w[m.key]==null||!w.logged){active=false;return}path+=`${active?'L':'M'}${x(i)},${y(w[m.key],m)} `;active=true});return `<path d="${path}" fill="none" stroke="${m.color}" stroke-width="2.5"/>`+days.map((w,i)=>w[m.key]==null||!w.logged?'':`<circle data-day="${w.start}" cx="${x(i)}" cy="${y(w[m.key],m)}" r="4" fill="${m.color}"><title>${w.start}: ${m.key==='weight'?num(w[m.key]):foodNumber(w[m.key],m.key)} ${m.unit}</title></circle>`).join('')}).join('');
  const labels=[...new Set([0,Math.round((days.length-1)/2),days.length-1])].map(i=>`<text x="${x(i)}" y="282" text-anchor="middle">${days[i].start.slice(5).replace('-','/')}</text>`).join('');
- return `<section class="lifetime wide-gap"><h2>Progress</h2><output class="progress-readout" aria-live="polite">${progressReadout(days.filter(d=>d.logged).at(-1))}</output><div class="lifetime-scroll"><svg class="interactive-progress" data-chart="progress" data-points="${E(JSON.stringify(days.map((d,i)=>({...d,x:x(i)})).filter(d=>d.logged&&(d.weight!=null||d.calories!=null||d.protein!=null))))}" tabindex="0" viewBox="0 0 420 300" role="img" aria-label="Daily weight, calories and protein.">${[55,103.75,152.5,201.25,250].map(y=>`<line x1="55" x2="305" y1="${y}" y2="${y}" stroke="var(--line)"/>`).join('')}${axes}${lines}<line class="progress-cursor" x1="0" x2="0" y1="55" y2="250" stroke="var(--muted)" stroke-dasharray="3 4" visibility="hidden" pointer-events="none"/>${labels}</svg></div></section>`;
+ return `<section class="lifetime wide-gap"><h2>Progress</h2><output class="progress-readout" aria-live="polite">${progressReadout(days.filter(d=>d.logged).at(-1))}</output><div class="lifetime-scroll"><svg class="interactive-progress" data-chart="progress" data-points="${E(JSON.stringify(days.map((d,i)=>({...d,x:x(i)})).filter(d=>d.logged&&(d.weight!=null||d.calories!=null||d.protein!=null))))}" tabindex="0" viewBox="0 0 420 300" role="img" aria-label="${E(chartLabel)}">${grid}${goalLine}${axes}${lines}<line class="progress-cursor" x1="0" x2="0" y1="55" y2="250" stroke="var(--muted)" stroke-dasharray="3 4" visibility="hidden" pointer-events="none"/>${labels}</svg></div></section>`;
 }
 function trainingView(){return `<header class="page-head"><h1>Start workout</h1></header><div class="training-content">${templateHome()}</div>`}
 function enduranceView(){return `<header class="page-head"><h1>Cardio</h1></header>${window.sundayEndurance?.home()||''}`}

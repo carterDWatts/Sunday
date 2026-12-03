@@ -933,6 +933,7 @@ dialog::backdrop{background:var(--sheet-backdrop);backdrop-filter:none}
 
 /* Yellow identifies weight; neutral axis text stays readable on white. */
 .progress-axis[data-metric="weight"] text{fill:var(--muted)}
+.progress-goal text{font-size:12px;fill:var(--muted);paint-order:stroke;stroke:var(--paper);stroke-width:3px;stroke-linejoin:round}
 
 .scan-readout{display:block;min-height:20px;margin-top:4px;color:var(--muted);font-size:12px;line-height:20px;font-variant-numeric:tabular-nums}
 

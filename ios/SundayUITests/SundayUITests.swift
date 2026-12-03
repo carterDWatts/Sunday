@@ -555,10 +555,14 @@ final class SundayUITests: XCTestCase {
             let targets = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] %@ AND label CONTAINS[c] %@", "Calories", "weekly targets")).firstMatch
             XCTAssertTrue(targets.waitForExistence(timeout: 5))
             XCTAssertTrue(targets.label.contains("1,725"))
+            let progress = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Daily weight, calories and protein. Targets: 2,000 cal and 145 g protein.")).firstMatch
+            if !progress.exists { app.swipeUp() }
+            XCTAssertTrue(progress.waitForExistence(timeout: 5), app.debugDescription)
             let stats = XCTAttachment(screenshot: app.screenshot())
             stats.name = "Calories section "+theme
             stats.lifetime = .keepAlways
             add(stats)
+            if !targets.isHittable { app.swipeDown() }
             targets.tap()
             XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "1,725")).firstMatch.waitForExistence(timeout: 5))
             let attachment = XCTAttachment(screenshot: app.screenshot())

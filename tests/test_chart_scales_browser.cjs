@@ -1,5 +1,51 @@
 const {webkit}=require('playwright');
 const assert=require('node:assert/strict');
+async function checkTodayTargets(page,theme){
+ const render=opts=>page.evaluate(opts=>{
+  const {calorieGoal=2000,proteinGoal=140,overrideCalories=1650,overrideProtein=150,peakCalories=2600,peakProtein=160}=opts;
+  data.settings.calorie_goal=calorieGoal;
+  data.settings.protein_goal_g=proteinGoal;
+  data.nutrition_targets={days:{[data.today]:{calorie_goal:overrideCalories,protein_goal_g:overrideProtein}}};
+  data.daily=[[1000,75],[2000,150],[peakCalories,peakProtein]].map(([calories,protein_g],i)=>({
+   day:shiftDay(data.today,i-2),weight_lb:150+i,calories,protein_g
+  }));
+  navigate('today');
+  const chart=document.querySelector('.today-page svg[data-chart=progress]');
+  const axis=name=>[...chart.querySelectorAll(`[data-metric="${name}"] text`)].map(t=>[t.textContent,Number(t.getAttribute('y'))]);
+  return {
+   calories:axis('calories'),protein:axis('protein'),weight:axis('weight'),
+   guide:chart.querySelector('.progress-goal line')?.getAttribute('y1')??null,
+   points:data.daily.map(d=>[...chart.querySelectorAll(`circle[data-day="${d.day}"]`)].map(c=>Number(c.getAttribute('cy')))),
+   label:chart.getAttribute('aria-label')
+  };
+ },opts);
+ const base=await render({});
+ assert.equal(base.label,'Daily weight, calories and protein. Targets: 2,000 cal and 150 g protein.');
+ const guide=Number(base.guide);
+ assert.equal(base.calories.find(([text])=>text==='2,000')[1],guide+4);
+ assert.equal(base.protein.find(([text])=>text==='150')[1],guide+4);
+ assert.equal(base.points[0][1],base.points[0][2],'half of either target plots at the same height');
+ assert.equal(base.points[1][1],guide);
+ assert.equal(base.points[1][2],guide);
+ assert.ok(base.points[2][1]<guide);
+ assert.deepEqual(await render({overrideCalories:3000}),base);
+ await page.locator('.today-page .lifetime').screenshot({path:`/tmp/today-targets-${theme}.png`});
+ for(const opts of [{peakCalories:12500},{peakProtein:980}]){
+  const outlier=await render(opts);
+  assert.deepEqual(outlier.weight,base.weight);
+  assert.deepEqual(outlier.points.map(p=>p[0]),base.points.map(p=>p[0]));
+  assert.equal(outlier.points[1][1],outlier.points[1][2]);
+  assert.ok(outlier.points.flat().every(y=>Number.isFinite(y)&&y>=55&&y<=250));
+ }
+ const noCalories=await render({calorieGoal:null});
+ assert.ok(noCalories.label.includes('Targets: 150 g protein.'));
+ assert.equal(noCalories.points[1][2],Number(noCalories.guide));
+ const noProtein=await render({proteinGoal:null,overrideProtein:null});
+ assert.ok(noProtein.label.includes('Targets: 2,000 cal.'));
+ const noGoals=await render({calorieGoal:null,proteinGoal:null,overrideProtein:null});
+ assert.equal(noGoals.guide,null);
+ assert.ok(noGoals.points.flat().every(Number.isFinite));
+}
 (async()=>{
  const browser=await webkit.launch();
  try{
@@ -21,8 +67,9 @@ const assert=require('node:assert/strict');
      const color=getComputedStyle(svg.querySelector('polyline')).stroke;
      const overflow=document.documentElement.scrollWidth>innerWidth;
      const probe=document.createElement('div');probe.innerHTML=strengthChart({name:'Bench press',points:[{day:'2026-11-01',value:120,weight:100,reps:6},{day:'2026-11-19',value:125,weight:105,reps:6}]});document.body.append(probe);
-     inspectStrength(probe.querySelector('svg'),0,1);
-     const selectedColor=getComputedStyle(probe.querySelectorAll('circle')[1]).fill;probe.remove();
+     const strength=probe.querySelector('svg[data-chart="strength"]');
+     inspectStrength(strength,0,1);
+     const selectedColor=getComputedStyle(strength.querySelectorAll('circle')[1]).fill;probe.remove();
      return {ranges,color,selectedColor,overflow};
     },units);
     for(const scale of result.ranges){
@@ -35,7 +82,8 @@ const assert=require('node:assert/strict');
     assert.equal(result.selectedColor,result.color);
     await page.screenshot({path:`/tmp/charts-${theme}-${units}.png`,fullPage:true});
    }
-   assert.deepEqual(errors,[]);await page.close();console.log(theme+': ranges, units, colors and selected points passed');
+   await checkTodayTargets(page,theme);
+   assert.deepEqual(errors,[]);await page.close();console.log(theme+': chart scales, Today targets and selected points passed');
   }
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});
