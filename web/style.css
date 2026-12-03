@@ -1258,6 +1258,10 @@ svg.interval-track{width:100%;display:block}.interval-track rect{fill:var(--line
 
 .target-week-nav{margin:0;color:var(--ink);font-size:14px}
 .target-week-nav button{color:var(--ink);font-family:inherit}
+.target-week-budget>div{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:2px 0 10px;font-size:13px}
+.target-week-budget small{display:block;font-size:12px;color:var(--muted)}
+.target-week-budget span{font-variant-numeric:tabular-nums}
+.target-week-footer [data-action=target-day-status]{margin-left:0}
 .target-week-table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
 .target-week-table th,.target-week-table td{text-align:right;padding:7px 0;vertical-align:middle;font-weight:var(--weight-body)}
 .target-week-table th:first-child{text-align:left}

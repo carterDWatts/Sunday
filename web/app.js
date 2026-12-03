@@ -249,6 +249,17 @@ function targetAmounts(row){
 }
 function targetPlanRows(plan){
  if(plan.remove)return '<p>Remove temporary targets</p>';
+ if(plan.rolling||plan.day_status){
+  const rule=plan.rolling,lines=[];
+  if(rule){
+   lines.push(weekRangeLabel(rule.week_start));
+   lines.push(rule.daily_offset!=null?foodNumber(rule.daily_offset,'calories')+' cal/day vs maintenance':foodNumber(rule.average_calories,'calories')+' cal/day');
+   if(rule.daily_calories!=null)lines.push(foodNumber(rule.daily_calories,'calories')+' cal on other days'+(rule.from_date?' from '+targetDate(rule.from_date):''));
+   lines.push(rule.priority_date?'Rollover to '+targetDate(rule.priority_date):'Rollover across remaining days');
+  }
+  if(plan.day_status)lines.push((plan.day_status.finished?'Finish calorie log · ':'Reopen calorie log · ')+targetDate(plan.day_status.date));
+  return lines.map(line=>'<p>'+E(line)+'</p>').join('');
+ }
  const groups=[];
  for(const row of [...plan.days].sort((a,b)=>a.date.localeCompare(b.date))){
   const amounts=targetAmounts(dateTarget(row,plan.shared_allowance)),last=groups.at(-1);
@@ -269,7 +280,10 @@ function weekTargetValue(value,kind,temporary,unit=''){
 function targetWeekRow(day){
  const override=data.nutrition_targets?.days?.[day]||{},targets=targetsOn(data,day);
  const custom=dateTarget({...override,date:day},override.shared_allowance);
- const calories=weekTargetValue(targets.calorie_goal,'calories',custom.calorie_goal!=null);
+ const plan=override.rolling_plan_id&&data.nutrition_targets.plans.find(p=>p.id===override.rolling_plan_id);
+ const carry=Math.round((override.carry_calories||0)/5)*5;
+ const rollover=carry?(carry>0?'+':'−')+foodNumber(Math.abs(carry),'calories')+' rollover':plan?.rolling?.priority_date===day?'Rollover':'';
+ const calories=weekTargetValue(targets.calorie_goal,'calories',custom.calorie_goal!=null)+(rollover?'<small>'+E(rollover)+'</small>':'');
  const date=new Date(day+'T12:00:00Z'),label=date.toLocaleDateString('en-US',{weekday:'short',timeZone:'UTC'})+' '+date.getUTCDate();
  const today=day===data.today,protein=weekTargetValue(targets.protein_goal_g,'protein',override.protein_goal_g!=null,' g');
  return `<tr><th scope="row"${today?' aria-current="date"':''}>${label}${today?' <small>Today</small>':''}</th><td>${calories}</td><td>${protein}</td></tr>`;
@@ -281,32 +295,49 @@ function showTargetWeek(start){
  week.querySelector('[data-week-range]').textContent=weekRangeLabel(start);
  week.querySelector('tbody').innerHTML=days.map(targetWeekRow).join('');
  const hasOverrides=days.some(d=>data.nutrition_targets?.days?.[d]);
- week.querySelector('[data-target-legend]').hidden=!hasOverrides;
+ const rolling=(data.nutrition_targets?.plans||[]).filter(p=>p.rolling&&days.some(day=>data.nutrition_targets.days[day]?.rolling_plan_id===p.id));
+ week.querySelector('[data-rolling-budget]').innerHTML=rolling.map(p=>{
+  const offset=p.rolling.daily_offset;
+  const average=offset==null?foodNumber(p.weekly_calories/7,'calories')+' cal/day':offset===0?'Maintenance':foodNumber(Math.abs(offset),'calories')+' cal/day '+(offset<0?'below':'above')+' maintenance';
+  return '<div><span>Weekly budget<small>'+average+'</small></span><span>'+foodNumber(p.weekly_calories,'calories')+' cal</span></div>';
+ }).join('');
+ const current=days.includes(data.today)&&rolling.find(p=>data.nutrition_targets.days[data.today]?.rolling_plan_id===p.id);
+ const finish=week.querySelector('[data-action="target-day-status"]');
+ finish.hidden=!current;
+ if(current){
+  finish.dataset.id=current.id;
+  finish.dataset.day=data.today;
+  const finished=current.finished_date===data.today;
+  finish.textContent=finished?'Reopen calorie log':'Finish calorie log';
+  finish.disabled=!finished&&data.daily.find(d=>d.day===data.today)?.calories==null;
+ }
+ week.querySelector('[data-target-legend]').hidden=!hasOverrides||Boolean(current);
  const chat=week.querySelector('[data-action="target-chat"]');
  chat.textContent=hasOverrides?'Adjust in chat':'Set dates in chat';
  chat.dataset.id=start;
 }
 function targetPlanDialog(){
- modal('Weekly targets',`<section id="target-week"><nav class="target-week-nav" aria-label="Target weeks"><button type="button" data-action="target-week" data-id="-7" aria-label="Previous week">‹</button><span data-week-range aria-live="polite"></span><button type="button" data-action="target-week" data-id="7" aria-label="Next week">›</button></nav><table class="target-week-table" aria-label="Daily nutrition targets"><thead><tr><th scope="col">Day</th><th scope="col">Calories</th><th scope="col">Protein</th></tr></thead><tbody></tbody></table><footer class="target-week-footer"><small data-target-legend>Temporary target</small>${btn('Adjust in chat','target-chat','','small secondary')}</footer></section>`);
+ modal('Weekly targets',`<section id="target-week"><nav class="target-week-nav" aria-label="Target weeks"><button type="button" data-action="target-week" data-id="-7" aria-label="Previous week">‹</button><span data-week-range aria-live="polite"></span><button type="button" data-action="target-week" data-id="7" aria-label="Next week">›</button></nav><div class="target-week-budget" data-rolling-budget></div><table class="target-week-table" aria-label="Daily nutrition targets"><thead><tr><th scope="col">Day</th><th scope="col">Calories</th><th scope="col">Protein</th></tr></thead><tbody></tbody></table><footer class="target-week-footer"><small data-target-legend>Temporary target</small><button type="button" data-action="target-day-status" class="small secondary" hidden>Finish calorie log</button>${btn('Adjust in chat','target-chat','','small secondary')}</footer></section>`);
  showTargetWeek(weekStart(data.today));
 }
 function todayStat(label,key,goalKey,unit,daily,projection){
  const isCalories=key==='calories',isProtein=key==='protein_g';
  const display=key==='sleep_hours'?num:v=>foodNumber(v,key);
  const targets=targetsOn(data,data.today),goal=Number(targets[goalKey])||0;
+ const hasGoal=goal>0||(isCalories&&targets[goalKey]===0);
  const actual=daily[key],total=projection?.[key],forecast=total!=null&&key!=='sleep_hours';
  const width=v=>Math.max(0,Math.min(100,v/goal*100));
  const bar=goal>0?`<svg class="stat-projection-bar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="${label}: ${display(actual??0)}${forecast?` eaten, ${display(total)} including planned meals`:''}, goal ${display(goal)}"><rect class="stat-bar-track" width="100" height="4"/>${forecast?`<rect class="stat-planned-fill" width="${width(total)}" height="4"/>`:''}<rect class="stat-eaten-fill" width="${width(actual??0)}" height="4"/></svg>`:'';
  const difference=goal-total;
  let status='';
- if(forecast&&goal>0){
+ if(forecast&&hasGoal){
   if(isProtein)status=difference>0?`${difference<0.5?'&lt;1':display(difference)} g short`:'Goal met';
   else{
    const amount=Math.abs(difference),text=amount>0&&amount<2.5?'&lt;5':display(amount);
    status=`${text} cal ${difference>=0?'left':'over'}`;
   }
  }
- const goalText=goal>0?' / '+display(goal)+(isProtein?'+':''):'';
+ const goalText=hasGoal?' / '+display(goal)+(isProtein?'+':''):'';
  const value=actual==null?'':`${display(actual)}<small>${unit}${goalText}</small>`;
  const projected=forecast?`<span class="stat-forecast"><span>${display(total)}${isProtein?' g':''} projected</span>${status?`<span class="stat-forecast-status${isCalories&&difference<0?' over-goal':''}">${status}</span>`:''}</span>`:'';
  const chevron=isCalories?'<span class="day-stat-chevron" aria-hidden="true">›</span><span class="sr-only">, view weekly targets</span>':'';
@@ -333,7 +364,7 @@ function publishWatchToday(signedOut=false){
   snapshot={timeZone:data.settings.timezone||'UTC',sleepGoal:data.settings.sleep_goal_hours>0?num(data.settings.sleep_goal_hours):null,calorieProgress:progress('calories','calorie_goal'),proteinProgress:progress('protein_g','protein_goal_g'),sleepProgress:progress('sleep_hours','sleep_goal_hours'),
    suggestedRoutine:training?.status==='workout'?training.routine_id:null,account:data.account.id,day:data.today,dark:data.settings.theme==='evil-winter',
    calories:foodNumber(daily.calories,'calories'),protein:foodNumber(daily.protein_g),sleep:daily.sleep_hours==null?null:num(daily.sleep_hours),
-   calorieGoal:targets.calorie_goal>0?foodNumber(targets.calorie_goal,'calories'):null,
+   calorieGoal:targets.calorie_goal!=null?foodNumber(targets.calorie_goal,'calories'):null,
    proteinGoal:targets.protein_goal_g>0?foodNumber(targets.protein_goal_g):null,
    meals:planned.map(r=>r.name),lifting:training?(training.status==='upcoming'?'Starts '+dateLabel(training.start_date):training.name):null,
    run:run?[run.label,run.detail].filter(Boolean).join(' · '):null};
@@ -376,8 +407,9 @@ function weeklyCalorieDifference(source,start,setting){
  const used=[];
  let difference=0;
  for(const row of rows){
-  const reference=targetsOn(source,row.day)[setting];
-  if(!Number.isFinite(reference)||reference<=0)continue;
+  const base=setting==='calorie_goal'?source.nutrition_targets?.days?.[row.day]?.base_calorie_goal:null;
+  const reference=base??targetsOn(source,row.day)[setting];
+  if(!Number.isFinite(reference)||(base==null&&reference<=0))continue;
   difference+=row.calories-reference;
   used.push(row.day);
  }
@@ -639,6 +671,12 @@ document.addEventListener('input',e=>{if(e.target.name==='message'){chatDraft=e.
 document.addEventListener('click',async e=>{const el=e.target.closest('[data-action]');if(!el||busy)return;const a=el.dataset.action,id=el.dataset.id,mealSwipeRow=['planned-eat','planned-remove'].includes(el.dataset.action)?el.closest('[data-swipe-commit]'):null;if(el.tagName==='A')e.preventDefault();busy=true;try{
  if(a==='target-plan'){targetPlanDialog()}
  else if(a==='target-week'){showTargetWeek(shiftDay($('#target-week').dataset.start,Number(id)))}
+ else if(a==='target-day-status'){
+  const plan=data.nutrition_targets?.plans.find(p=>p.id===id),day=el.dataset.day;
+  if(!plan?.rolling||day!==data.today)return;
+  await action('nutrition_target_plan',{id,expected_revision:plan.revision,day_status:{date:day,finished:plan.finished_date!==day}});
+  await refresh();
+ }
  else if(a==='target-chat'){closeDialog($('#modal'));openChatDraft({kind:'nutrition_targets',week_start:id})}
  else if(a==='stats-tab'){statsTab=id;render()}else if(a==='native-login'){window.webkit?.messageHandlers?.sunday.postMessage({action:'signIn'})}else if(a==='variation-detail'){variationDetail(id)}else if(a==='variation-log'){const v=data.meal_variations.find(v=>v.id===id);openPortions(v.recipe,{variation:id})}else if(a==='plan-batch'){const plan=findPlannedMeal(id);openPortions(plan.recipe_override||data.recipes.find(r=>r.recipe_id===plan.recipe_id),{plan})}else if(a==='planned-detail'){plannedMealDetail(id)}else if(a==='planned-remove'){await commitPlannedMeal(id,false,mealSwipeRow)}else if(a==='undo-plan-remove'){const m=removedPlans.get(id);if(!m)throw new Error('This change is no longer available.');await action('plan_slot',{date:m.date,slot:m.slot,status:'planned',expected_slot:m});removedPlans.delete(id);await refresh();toast('Meal restored.')}else if(a==='planned-batch-eat'){await commitPlannedMeal(el.dataset.slotId,true,null,id)}else if(a==='planned-eat'){await commitPlannedMeal(id,true,mealSwipeRow)}else if(a==='goal-new'){goalForm()}else if(a==='goal-detail'){goalDetail(id)}else if(a==='goal-edit'){goalForm((data.goals||[]).find(g=>g.id===id))}else if(a==='goal-status'){const g=(data.goals||[]).find(g=>g.id===id);await action('goal_save',{id,expected_revision:g.revision,status:el.dataset.status});closeDialog($('#modal'));await refresh()}else if(a==='workout-calendar'){calendarProgramDay=null;modal('Calendar',workoutCalendarView());const sc=$('.scroll-calendar');sc.scrollTop=sc.scrollHeight-sc.clientHeight}else if(a==='log-tab'){logTab=id;render()}else if(a==='workout-month'){workoutMonth=shiftMonth(workoutMonth||data.today.slice(0,7),Number(id));workoutDay=null;modal('Calendar',workoutCalendarView())}else if(a==='workout-current'){workoutMonth=data.today.slice(0,7);workoutDay=null;modal('Calendar',workoutCalendarView())}else if(a==='program-calendar-day'){const scroll=$('.scroll-calendar')?.scrollTop||0;calendarProgramDay=id;modal('Calendar',workoutCalendarView());$('.scroll-calendar').scrollTop=scroll}else if(a==='workout-day'){workoutDay=workoutDay===id?null:id;closeDialog($('#modal'));render()}else if(a==='photo-remove'){chatPhotos=chatPhotos.filter(x=>x!==id);persistChatDraft();render()}else if(a==='meal-reference'){mealReferenceOpen=!mealReferenceOpen;render();if(mealReferenceOpen)$('#meal-reference-search').focus();else $('.header-tools [data-action=meal-reference]')?.focus()}else if(a==='trend-step'||a==='trend-current'){const slider=$('.weekly-slider');slider.scrollTo({left:a==='trend-current'?slider.scrollWidth:slider.scrollLeft+Number(id)*slider.clientWidth,behavior:'smooth'})}else if(a==='meal-date'){el.closest('form').querySelector('[name=date]').value=id;}else if(a==='copy-handoff'){const h=chatState.turns.map(t=>t.handoff).find(h=>h?.id===id);if(!h)throw new Error('Message unavailable. Refresh and try again.');try{await navigator.clipboard.writeText(h.message);toast('Shopping message copied.')}catch{modal('Shopping message',`<textarea readonly rows="14">${E(h.message)}</textarea>`);}}else if(a==='menu'){captureChatDraft();dismissChatKeyboard();modal('Sunday',`<nav class="menu-links" aria-label="More sections">${[['chat','Assistant',''],['today','Today',''],['training','Workouts',''],['goals','Goals',''],['more','Account','']].map(([k,l,d])=>`<button data-action="nav" data-id="${k}" ${(view===k||(k==='more'&&['log','groceries','meals'].includes(view)))?'aria-current="page"':''}>${l}</button>`).join('')}</nav>`);$('#modal').classList.add('navigation-drawer')}else if(a==='chat-suggest'){chatDraft=id;persistChatDraft();render();$('#chat-message').focus()}else if(a==='goals'){modal('Daily goals',`<form data-form="goals">${nutritionGoalFields()}<button class="btn">Save goals</button></form>`)}else if(a==='google'||a==='google-link'){const r=await request('/auth/google/start',{setup_token:authMode==='setup'?authToken:'',link:a==='google-link'});location.assign(r.url)}else if(a==='auth-switch'){authMode=authMode==='signup'?'login':'signup';login()}else if(a==='close')closeDialog($('#modal'));else if(a==='nav'){navigate(id)}else if(a==='tab'){tab=id;render()}
  else if(a==='chat-retry'){const t=chatState.turns.find(t=>t.id===id);if(!t||(t.status!=='failed'&&!t.save_error))return;queueChatRequest({request_id:t.id,message:t.user,attachment_ids:t.attachment_ids||[],...(t.chat_context?{chat_context:t.chat_context}:{}),...(t.edit_of?{edit_of:t.edit_of}:{})});t.status='queued';delete t.delivery_error;render();void flushChatOutbox().then(syncChat).catch(e=>toast(e.message,true))}
@@ -1154,7 +1192,20 @@ function applyTheme(theme){setSundayTheme(theme)}
 document.addEventListener('change',async e=>{if(e.target.id!=='theme-choice')return;const select=e.target,previous=data.settings.theme||'sunday',theme=select.value;select.disabled=true;applyTheme(theme);try{await action('settings',{theme});data.settings.theme=theme;toast('Appearance saved.')}catch(err){select.value=previous;applyTheme(previous);toast(err.message,true)}finally{select.disabled=false}});
 
 let todaySyncBusy=false;
-async function syncToday(){if(!data||view!=='today'||document.hidden||todaySyncBusy||busy||$('#modal')?.open)return;todaySyncBusy=true;const account=data.account.id,epoch=stateEpoch;try{const fresh=await request('/api/state');if(epoch!==stateEpoch||data?.account.id!==account||fresh.account.id!==account||view!=='today'||document.hidden||busy||$('#modal')?.open)return;if(JSON.stringify(fresh)!==JSON.stringify(data)){rememberPagePosition();adoptState(fresh);render();restorePagePosition()}}catch{}finally{todaySyncBusy=false}}
+function canSyncToday(){
+ const dialog=$('#modal');
+ return !document.hidden&&!busy&&(dialog?.open?!!dialog.querySelector('#target-week'):view==='today');
+}
+async function syncToday(){
+ if(!data||todaySyncBusy||!canSyncToday())return;
+ const account=data.account.id,epoch=stateEpoch;
+ todaySyncBusy=true;
+ try{
+  const fresh=await request('/api/state');
+  if(epoch!==stateEpoch||data?.account.id!==account||fresh.account.id!==account||!canSyncToday())return;
+  if(JSON.stringify(fresh)!==JSON.stringify(data)){rememberPagePosition();adoptState(fresh);render();restorePagePosition()}
+ }catch{}finally{todaySyncBusy=false}
+}
 setInterval(syncToday,5000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncToday()});window.addEventListener('pageshow',syncToday);window.addEventListener('focus',syncToday);
 
 

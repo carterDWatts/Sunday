@@ -54,6 +54,22 @@ const {webkit} = require('playwright');
   });
   assert.match(await text(5),/450/);
   assert.doesNotMatch(await text(5),/1,675|2,200/);
+  await page.evaluate(()=>{
+   const plan={id:'rolling',revision:1,weekly_calories:14350,rolling:{week_start:'2026-12-27',daily_offset:-350,priority_date:'2027-01-02'}};
+   weeklyTargetFixture.nutrition_targets.plans.push(plan);
+   weeklyTargetFixture.nutrition_targets.days['2026-12-30']={rolling_plan_id:'rolling',calorie_goal:1650};
+   weeklyTargetFixture.nutrition_targets.days['2027-01-02']={rolling_plan_id:'rolling',calorie_goal:3450,carry_calories:150};
+   adoptState(weeklyTargetFixture);
+  });
+  assert.match(await text(6),/3,450/);
+  assert.match(await text(6),/\+150 rollover/);
+  assert.match(await dialog.innerText(),/350 cal\/day below maintenance/);
+  assert.match(await dialog.innerText(),/14,350 cal/);
+  assert.equal(await dialog.getByRole('button',{name:'Finish calorie log'}).isVisible(),true);
+  const preview=await page.evaluate(()=>targetPlanRows({rolling:weeklyTargetFixture.nutrition_targets.plans.at(-1).rolling,
+   day_status:{date:'2026-12-30',finished:true}}));
+  assert.match(preview,/Rollover to Sat/);
+  assert.match(preview,/Finish calorie log/);
   await dialog.getByRole('button',{name:'Next week'}).click();
   assert.match(await text(0),/Sun 3/);
   assert.match(await text(0),/2,200/);

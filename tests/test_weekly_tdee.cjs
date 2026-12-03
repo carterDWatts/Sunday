@@ -25,3 +25,10 @@ assert.equal(c.weeklyCalorieDifference(budget,'2026-11-15','tdee').difference,-1
 budget.daily.pop();
 const partial=c.weeklyCalorieDifference(budget,'2026-11-15','calorie_goal');
 assert.equal(partial.days,2);assert.equal(partial.difference,-150);
+
+// Rollover changes when calories can be spent, not the total weekly budget.
+const rollingWeek={today:'2026-12-05',settings:{calorie_goal:2100},nutrition_targets:{days:{
+ '2026-12-02':{calorie_goal:1650,base_calorie_goal:1650},
+ '2026-12-05':{calorie_goal:3600,base_calorie_goal:3450}
+}},daily:[{day:'2026-12-02',calories:1500},{day:'2026-12-05',calories:3600}]};
+assert.equal(c.weeklyCalorieDifference(rollingWeek,'2026-11-29','calorie_goal').difference,0);

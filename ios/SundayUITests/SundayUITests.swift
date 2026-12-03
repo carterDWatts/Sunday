@@ -508,6 +508,34 @@ final class SundayUITests: XCTestCase {
     }
 
     @MainActor
+    func testCloseAndReopenRollingCalorieLog() {
+        continueAfterFailure = false
+        for theme in ["sunday", "evil-winter"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18769/__test/start?rolling=1&theme=\(theme)&case=\(UUID().uuidString)"
+            app.launch()
+            let today = app.buttons["Today"]
+            XCTAssertTrue(today.waitForExistence(timeout: 15))
+            today.tap()
+            let calories = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] %@ AND label CONTAINS[c] %@", "Calories", "weekly targets")).firstMatch
+            XCTAssertTrue(calories.waitForExistence(timeout: 5))
+            calories.tap()
+            let finish = app.buttons["Finish calorie log"]
+            let reopen = app.buttons["Reopen calorie log"]
+            XCTAssertTrue(finish.waitForExistence(timeout: 5))
+            finish.tap()
+            XCTAssertTrue(reopen.waitForExistence(timeout: 5))
+            let image = XCTAttachment(screenshot: app.screenshot())
+            image.name = "Rolling weekly targets " + theme
+            image.lifetime = .keepAlways
+            add(image)
+            reopen.tap()
+            XCTAssertTrue(finish.waitForExistence(timeout: 5))
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testTemporaryNutritionTargetsOnToday() {
         continueAfterFailure = false
         for theme in ["sunday", "evil-winter"] {
