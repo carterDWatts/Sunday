@@ -1,6 +1,6 @@
 # Sunday development handoff
 
-Updated December 2, 2026, for source version 0.9.5 (31), web shell v227.
+Updated December 2, 2026, for source version 0.9.6 (32), web shell v228.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
@@ -12,6 +12,8 @@ on branches, brought into main, and tested in the iOS WebView here before the
 coordinated server/iPhone release. See the cross-machine rules in `AGENTS.md`.
 
 Chat can save, edit or remove dated calorie and protein limits. Today → Calories and Account → Daily targets open the same week view. Each date resolves to its temporary limit or the account’s usual target. Today, weekly comparisons, meal planning and Watch all use that dated limit.
+
+The Watch face shows calories and protein against the effective targets for the account’s current day. Phone updates and periodic WidgetKit reads use the same daily records. The widget’s read-only key is bound to the originating login and becomes invalid on sign-out.
 
 The Apple Watch caches workout templates after the first iPhone sync. It can start, edit and finish a workout offline. The Watch keeps unacknowledged edits on disk and the phone merges them by workout and set when it next runs. Rest alerts run on the Watch. The Watch workout library opens a movement preview. Active lifting shows the current set and its editable values, with a countdown below the last completed set. Today and the nutrition complication use the same phone totals. The rectangular complication also works in the Smart Stack. Reviewed food entries go to the account’s chat using the paired phone’s session. See the paired simulator check in `ios/README.md`.
 

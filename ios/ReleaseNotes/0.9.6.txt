@@ -1,0 +1,1 @@
+The Watch face shows today’s calories and protein alongside their targets, including temporary targets. It picks up food logs and target changes from the iPhone and can refresh directly from Sunday while the phone app is closed.
