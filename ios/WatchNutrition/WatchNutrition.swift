@@ -10,6 +10,18 @@ struct WatchNutrition: Codable, Equatable {
     let calorieFraction: Double?
     let proteinFraction: Double?
     let dark: Bool
+    var calorieGoal: String?
+    var proteinGoal: String?
+
+    func pair(_ value: String, goal: String?) -> String {
+        goal.map { value + "/" + $0 } ?? value
+    }
+
+    var spoken: String {
+        let cal = calories + (calorieGoal.map { " of " + $0 } ?? "")
+        let pro = protein + (proteinGoal.map { " of " + $0 } ?? "")
+        return cal + " calories, " + pro + " grams of protein"
+    }
 
     func endOfDay(containing date: Date) -> Date? {
         var calendar = Calendar(identifier: .gregorian)
@@ -28,6 +40,8 @@ struct WatchNutritionRecord: Codable {
     static let destination = URL(string: "sunday-watch://today")!
     let revision: Double
     let nutrition: WatchNutrition?
+    private(set) var contentRevision: Double? = nil
+    var generation: Double { contentRevision ?? revision }
 
     static func read(from defaults: UserDefaults?) -> Self? {
         defaults?.data(forKey: key).flatMap { try? JSONDecoder().decode(Self.self, from: $0) }
@@ -37,9 +51,19 @@ struct WatchNutritionRecord: Codable {
     func store(in defaults: UserDefaults?) -> Bool {
         guard let defaults else { return false }
         let previous = Self.read(from: defaults)
-        guard previous.map({ $0.revision < revision }) ?? true,
-              let bytes = try? JSONEncoder().encode(self) else { return false }
+        if let previous, previous.revision >= revision {
+            // Existing installations can already have this very snapshot without its targets.
+            guard previous.revision == revision, var old = previous.nutrition, let nutrition,
+                  old.calorieGoal == nil && old.proteinGoal == nil else { return false }
+            old.calorieGoal = nutrition.calorieGoal
+            old.proteinGoal = nutrition.proteinGoal
+            guard old == nutrition, old != previous.nutrition else { return false }
+        }
+        let changed = previous?.nutrition != nutrition
+        var saved = self
+        saved.contentRevision = changed ? revision : previous?.generation
+        guard let bytes = try? JSONEncoder().encode(saved) else { return false }
         defaults.set(bytes, forKey: Self.key)
-        return previous?.nutrition != nutrition
+        return changed
     }
 }

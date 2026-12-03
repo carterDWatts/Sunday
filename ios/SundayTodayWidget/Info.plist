@@ -25,6 +25,8 @@
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.widgetkit-extension</string>
 	</dict>
+	<key>SundayOrigin</key>
+	<string>$(SUNDAY_ORIGIN)</string>
 	<key>SundaySourceRevision</key>
 	<string>$(SUNDAY_SOURCE_REVISION)</string>
 </dict>

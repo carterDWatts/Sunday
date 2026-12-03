@@ -39,10 +39,23 @@ final class WatchConnection: NSObject, ObservableObject, WCSessionDelegate {
         alerts.update(dashboard.workout)
     }
 
-    private func cacheNutrition(_ record: WatchNutritionRecord) {
-        if record.store(in: UserDefaults(suiteName: WatchNutritionRecord.group)) {
-            WidgetCenter.shared.reloadTimelines(ofKind: WatchNutritionRecord.kind)
+    private func cacheNutrition(_ record: WatchNutritionRecord, access: String? = nil) {
+        let defaults = UserDefaults(suiteName: WatchNutritionRecord.group)
+        let previous = WatchNutritionRecord.read(from: defaults)
+        guard record.revision >= (previous?.revision ?? 0) else { return }
+        if previous?.nutrition?.account != record.nutrition?.account { WatchNutritionAccess.clear() }
+        let changed = record.store(in: defaults)
+        var keyChanged = false
+        if let account = record.nutrition?.account, let access {
+            keyChanged = WatchNutritionAccess.save(access, account: account)
         }
+        if changed || keyChanged { WidgetCenter.shared.reloadTimelines(ofKind: WatchNutritionRecord.kind) }
+    }
+
+    private func receiveNutrition(_ packet: [String: Any]) {
+        guard let bytes = packet[WatchNutritionRecord.key] as? Data,
+              let record = try? JSONDecoder().decode(WatchNutritionRecord.self, from: bytes) else { return }
+        cacheNutrition(record, access: packet[WatchNutritionAccess.packetKey] as? String)
     }
 
     func finishBackgroundTransfer() async {
@@ -56,9 +69,7 @@ final class WatchConnection: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String:Any]) {
-        guard let bytes = userInfo[WatchNutritionRecord.key] as? Data,
-              let record = try? JSONDecoder().decode(WatchNutritionRecord.self, from: bytes) else { return }
-        Task { @MainActor in cacheNutrition(record) }
+        Task { @MainActor in receiveNutrition(userInfo) }
     }
 
     private func adopt(_ incoming: WatchDashboard) {
@@ -73,6 +84,7 @@ final class WatchConnection: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     private func receive(_ packet: [String:Any]) {
+        receiveNutrition(packet)
         if let bytes = packet["workoutState"] as? Data, let state = try? WatchTransport.unpack(WatchDashboard.self, bytes) {
             adopt(state)
         } else if let bytes = packet["dashboard"] as? Data, let old = try? JSONDecoder().decode(WatchDashboard.self, from: bytes),

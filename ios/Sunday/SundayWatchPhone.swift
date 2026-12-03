@@ -37,6 +37,7 @@ final class SundayWatchPhone: NSObject, WCSessionDelegate {
             today = decoded
         }
         update(today: today)
+        requestNutritionAccess()
         deliver()
     }
 
@@ -53,6 +54,9 @@ final class SundayWatchPhone: NSObject, WCSessionDelegate {
         }
         guard dashboard.today != today || dashboard.workout != lift else { return }
         if dashboard.today?.account != today?.account {
+            nutritionKey = nil
+            accessRequest = nil
+            nextAccessAttempt = .distantPast
             dashboard.library = nil
             dashboard.catalogID = nil
             dashboard.receipt = nil
@@ -78,21 +82,47 @@ final class SundayWatchPhone: NSObject, WCSessionDelegate {
         publish()
     }
 
+    private var nutritionKey: String?
+    private var accessRequest: UUID?
+    private var nextAccessAttempt = Date.distantPast
     private var lastComplication: WatchNutritionRecord?
+    private var lastComplicationKey: String?
 
-    private func publishComplication(_ session: WCSession) {
-        guard session.isComplicationEnabled, !session.isReachable,
-              session.remainingComplicationUserInfoTransfers > 0 else { return }
-        let record = dashboard.nutritionRecord
-        if let previous = lastComplication, previous.nutrition == record.nutrition { return }
-        guard let data = try? JSONEncoder().encode(record) else { return }
-        session.transferCurrentComplicationUserInfo([WatchNutritionRecord.key: data])
+    private func requestNutritionAccess() {
+        guard nutritionKey == nil, accessRequest == nil, Date() >= nextAccessAttempt,
+              session?.activationState == .activated, session?.isWatchAppInstalled == true,
+              let account = dashboard.today?.account, let webView else { return }
+        let id = UUID()
+        accessRequest = id
+        nextAccessAttempt = Date().addingTimeInterval(15)
+        webView.callAsyncJavaScript("return await request('/api/watch/access', {account_id: account})",
+                                    arguments: ["account": account], in: nil, in: .page) { [weak self] result in
+            guard let self, self.accessRequest == id else { return }
+            self.accessRequest = nil
+            guard self.dashboard.today?.account == account,
+                  case .success(let value) = result, let grant = value as? [String: String],
+                  grant["account"] == account, let key = grant["key"], !key.isEmpty else { return }
+            self.nutritionKey = key
+            self.changed()
+        }
+    }
+
+    private func publishComplication(_ packet: [String: Any], record: WatchNutritionRecord, session: WCSession) {
+        guard session.isComplicationEnabled, session.remainingComplicationUserInfoTransfers > 0 else { return }
+        if let previous = lastComplication, previous.nutrition == record.nutrition, lastComplicationKey == nutritionKey { return }
+        session.transferCurrentComplicationUserInfo(packet)
         lastComplication = record
+        lastComplicationKey = nutritionKey
     }
 
     private func publish() {
         guard let session, session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
-        if session.isReachable { lastComplication = nil } else { publishComplication(session) }
+        requestNutritionAccess()
+        let record = dashboard.nutritionRecord
+        guard let bytes = try? JSONEncoder().encode(record) else { return }
+        var face: [String: Any] = [WatchNutritionRecord.key: bytes]
+        face[WatchNutritionAccess.packetKey] = nutritionKey
+        publishComplication(face, record: record, session: session)
         do {
             let full = try WatchTransport.pack(dashboard)
             var light = dashboard
@@ -100,7 +130,8 @@ final class SundayWatchPhone: NSObject, WCSessionDelegate {
             var legacy = light
             legacy.workout?.rows = nil
             let old = try JSONEncoder().encode(legacy)
-            var fallback: [String:Any] = old.count < 8_000 ? ["dashboard": old] : [:]
+            var fallback = face
+            if old.count < 8_000 { fallback["dashboard"] = old }
             if full.count > 48_000 {
                 let state = try WatchTransport.pack(light)
                 if state.count < 38_000 { fallback["workoutState"] = state }

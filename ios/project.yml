@@ -103,6 +103,7 @@ targets:
       path: SundayTodayWidget/Info.plist
       properties:
         CFBundleDisplayName: Sunday Nutrition
+        SundayOrigin: $(SUNDAY_ORIGIN)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         SundaySourceRevision: $(SUNDAY_SOURCE_REVISION)
