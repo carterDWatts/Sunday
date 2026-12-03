@@ -1,0 +1,1 @@
+Fixed a chat timeout that could prevent Sunday from replying when the server had just restarted.
