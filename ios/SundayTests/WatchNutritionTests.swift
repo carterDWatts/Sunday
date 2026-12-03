@@ -90,6 +90,13 @@ final class WatchNutritionTests: XCTestCase {
         XCTAssertEqual(WatchNutritionRefresh.cached(in:defaults), other)
     }
 
+    func testSpentWeeklyBudgetKeepsZeroTargetWithoutDividingByZero() {
+        let response = WatchNutritionResponse(account: "fixture", day: "2026-12-05", timeZone: "UTC", dark: false,
+                                             calories: 1500, protein: 90, calorieGoal: 0, proteinGoal: 120)
+        XCTAssertEqual(response.nutrition.calorieGoal, "0")
+        XCTAssertNil(response.nutrition.calorieFraction)
+    }
+
     func testTimelineClearsOnAccountMidnightIncludingDST() throws {
         let iso = ISO8601DateFormatter()
         let today = nutrition("2026-03-08")

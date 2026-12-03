@@ -51,11 +51,11 @@ struct WatchNutritionResponse: Decodable {
         func display(_ value: Double, step: Double) -> String {
             ((value / step).rounded() * step).formatted(.number.precision(.fractionLength(0)))
         }
-        let calGoal = calorieGoal.flatMap { $0 > 0 ? $0 : nil }
+        let calGoal = calorieGoal.flatMap { $0 >= 0 ? $0 : nil }
         let proGoal = proteinGoal.flatMap { $0 > 0 ? $0 : nil }
         return WatchNutrition(account: account, day: day, timeZone: timeZone,
                               calories: display(calories, step: 5), protein: display(protein, step: 1),
-                              calorieFraction: calGoal.map { calories / $0 }, proteinFraction: proGoal.map { protein / $0 },
+                              calorieFraction: calGoal.flatMap { $0 > 0 ? calories / $0 : nil }, proteinFraction: proGoal.map { protein / $0 },
                               dark: dark, calorieGoal: calGoal.map { display($0, step: 5) },
                               proteinGoal: proGoal.map { display($0, step: 1) })
     }
