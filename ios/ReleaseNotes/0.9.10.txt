@@ -1,0 +1,1 @@
+Opening a chat reply keeps the header, message field and tabs in place. Returning to Sunday after typing restores the full chat layout.
