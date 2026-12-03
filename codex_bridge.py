@@ -47,19 +47,22 @@ def answer(messages,images=None,cancel=None):
                         'multi_agent','view_image','skill_search','workspace_dependencies','sleep_tool'):
             command.extend(['--disable',feature])
         if cancel.is_set():raise RuntimeError('Cancelled')
-        process=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL,text=True,start_new_session=True)
+        # Give the child the complete prompt even when startup takes several cancellation polls.
+        with tempfile.TemporaryFile(mode='w+', encoding='utf-8') as prompt_file:
+            prompt_file.write(prompt)
+            prompt_file.seek(0)
+            process=subprocess.Popen(command,stdin=prompt_file,stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL,start_new_session=True)
         deadline=time.monotonic()+150
         try:
-            first=True
             while True:
-                if cancel.is_set() or time.monotonic()>deadline:
-                    raise RuntimeError('Cancelled or timed out')
+                if cancel.is_set():raise RuntimeError('Cancelled')
+                if time.monotonic()>deadline:raise TimeoutError('Assistant reply timed out')
                 try:
-                    process.communicate(input=prompt if first else None,timeout=.2)
+                    process.wait(timeout=.2)
                     break
                 except subprocess.TimeoutExpired:
-                    first=False
+                    continue
             if process.returncode or not output.exists():
                 raise RuntimeError('Subscription assistant could not complete the request')
         finally:

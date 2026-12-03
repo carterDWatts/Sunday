@@ -12,6 +12,27 @@ from unittest.mock import patch
 import codex_bridge as bridge
 
 class BridgeTests(unittest.TestCase):
+    def test_slow_starting_process_receives_the_entire_conversation(self):
+        content = 'synthetic history ' * 16384 + 'last message'
+        reader = '''
+import json, signal, sys, time
+from pathlib import Path
+signal.alarm(4)
+time.sleep(.45)
+prompt = sys.stdin.read()
+messages = json.loads(prompt.split('\\n', 1)[1])
+Path(sys.argv[1]).write_text(json.dumps({'message': messages[-1]['content']}))
+'''
+        native = subprocess.Popen
+
+        def spawn(command, **kwargs):
+            output = command[command.index('--output-last-message') + 1]
+            return native([sys.executable, '-c', reader, output], **kwargs)
+
+        with patch.object(bridge.subprocess, 'Popen', side_effect=spawn):
+            reply = bridge.answer([{'role': 'user', 'content': content}])
+        self.assertEqual(reply['message'], content)
+
     def test_cancel_interrupts_the_actual_inference_process(self):
         cancelled=threading.Event();started=threading.Event();processes=[];native=subprocess.Popen
         def spawn(command,**kwargs):
