@@ -46,6 +46,12 @@ def main():
                 else:token=server.auth.login({'token':server.auth.issue('pair')},'pair')
                 account_store=server.auth.user_store(token)
                 account_store.dispatch('settings',{'request_id':str(time.time()),'theme':q.get('theme',['sunday'])[0]})
+                if fixture=='native-push':
+                    with account_store.connection() as db:
+                        for i in range(20):
+                            turn_id='history-'+str(i)
+                            account_store.put(db,'chat_turn',turn_id,{'id':turn_id,'seq':i+1,'user':'Earlier question','assistant':'Earlier reply. '*24,'status':'complete','attachment_ids':[]})
+                        db.commit()
                 if fixture and fixture.startswith('native-photos'):
                     import attachments
                     width,height=600,900

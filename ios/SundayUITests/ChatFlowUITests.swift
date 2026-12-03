@@ -1,6 +1,38 @@
 import XCTest
 
 final class ChatFlowUITests: XCTestCase {
+    @MainActor func testChatLayoutOnLaunchAndResume() {
+        continueAfterFailure = false
+        for theme in ["sunday", "evil-winter"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18768/__test/start?theme=\(theme)&history=long"
+            app.launch()
+            let input = app.webViews.textViews.firstMatch
+            let tabs = app.buttons["Today"]
+            let header = app.links["Sunday"]
+            XCTAssertTrue(input.waitForExistence(timeout: 20))
+            XCTAssertTrue(header.isHittable)
+            XCTAssertGreaterThan(tabs.frame.midY, app.frame.maxY - 110)
+            let tabY = tabs.frame.midY
+            let inputY = input.frame.midY
+            input.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+            input.typeText("Keep this draft")
+            XCUIDevice.shared.press(.home)
+            app.activate()
+            XCTAssertTrue(tabs.waitForExistence(timeout: 5))
+            XCTAssertTrue(header.isHittable)
+            XCTAssertEqual(tabs.frame.midY, tabY, accuracy: 2)
+            XCTAssertEqual(input.frame.midY, inputY, accuracy: 2)
+            XCTAssertEqual(input.value as? String, "Keep this draft")
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "Resumed chat \(theme)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            app.terminate()
+        }
+    }
+
     @MainActor func testPhotoOverlayDismissal() {
         continueAfterFailure = false
         for theme in ["sunday", "evil-winter"] {
@@ -103,6 +135,9 @@ final class ChatFlowUITests: XCTestCase {
         let input = app.webViews.textViews.firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 20))
         let prefix = terminateBeforeReply ? "Background terminated push" : "Background push"
+        let tabs = app.buttons["Today"]
+        let restingTabY = tabs.frame.midY
+        XCTAssertGreaterThan(restingTabY, app.frame.maxY - 110)
         let message = "\(prefix) \(UUID().uuidString.prefix(6))"
         input.tap(); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5)); input.typeText(message)
         app.buttons["Send message"].tap()
@@ -118,6 +153,13 @@ final class ChatFlowUITests: XCTestCase {
         notification.tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
         XCTAssertTrue(app.staticTexts["Reply: \(message)"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(tabs.waitForExistence(timeout: 5))
+        XCTAssertEqual(tabs.frame.midY, restingTabY, accuracy: 2)
+        XCTAssertTrue(app.links["Sunday"].isHittable)
+        let layout = XCTAttachment(screenshot: app.screenshot())
+        layout.name = "Opened reply in full-height chat"
+        layout.lifetime = .keepAlways
+        add(layout)
     }
 
 }

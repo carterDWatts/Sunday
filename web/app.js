@@ -1242,10 +1242,22 @@ function dismissChatKeyboard(){captureChatDraft();$('#chat-message')?.blur()}
 // caret placement/selection when the textarea itself is tapped.
 document.addEventListener('click',e=>{if(e.target.matches('.chat-compose'))$('#chat-message')?.focus({preventScroll:true})});
 let chatViewportBaseline={width:0,height:0};
-function updateChatViewport(){const shell=$('.chat-shell');if(!shell)return;const viewport=window.visualViewport,mobile=matchMedia('(max-width:700px), (pointer: coarse)').matches;if(!mobile||!viewport){shell.style.height='';shell.style.top='';delete shell.dataset.keyboardOpen;return}if(Math.abs(viewport.scale-1)>.01)return;
+function updateChatViewport(){
+ const shell=$('.chat-shell');if(!shell)return;
+ const viewport=window.visualViewport,mobile=matchMedia('(max-width:700px), (pointer: coarse)').matches;
+ const layoutHeight=Math.max(window.innerHeight,document.documentElement.clientHeight);
+ const editing=shell.contains(document.activeElement)&&document.activeElement.matches('textarea,input:not([type=file]),[contenteditable=true]');
+ if(!mobile||!viewport||!editing||document.hidden){
+  // WebKit can report the previous keyboard frame as the app reopens.
+  // Outside text entry, let the full-screen CSS layout own the shell.
+  shell.style.height='';shell.style.top='';delete shell.dataset.keyboardOpen;
+  chatViewportBaseline={width:window.innerWidth,height:layoutHeight};
+  return;
+ }
+ if(Math.abs(viewport.scale-1)>.01)return;
  // Focus can exist without a software keyboard. Wait for a real viewport reduction
  // before hiding navigation; moving the field during the initial tap disrupts iOS focus.
- const width=viewport.width,height=viewport.height,layoutHeight=Math.max(window.innerHeight,document.documentElement.clientHeight);
+ const width=viewport.width,height=viewport.height;
  if(Math.abs(width-chatViewportBaseline.width)>40)chatViewportBaseline={width,height:Math.max(height,layoutHeight)};
  chatViewportBaseline.height=Math.max(chatViewportBaseline.height,height,layoutHeight);
  const open=String(chatViewportBaseline.height-height>100),heightStyle=height+'px',top=viewport.offsetTop+'px';
@@ -1258,9 +1270,9 @@ document.addEventListener('click',e=>{if(e.target.closest('.chat-jump-bottom'))r
 document.addEventListener('pointerdown',e=>{if(e.target.closest('.keyboard-dismiss')){e.preventDefault();dismissChatKeyboard()}});
 document.addEventListener('click',e=>{if(e.target.closest('.keyboard-dismiss'))dismissChatKeyboard();});
 document.addEventListener('keydown',e=>{if(e.target.id==='chat-message'&&e.key==='Escape'){e.preventDefault();dismissChatKeyboard()}});
-document.addEventListener('focusin',e=>{if(e.target.id==='chat-message')updateChatViewport()});
+document.addEventListener('focusin',updateChatViewport);
 window.visualViewport?.addEventListener('resize',updateChatViewport);window.visualViewport?.addEventListener('scroll',updateChatViewport);window.addEventListener('resize',updateChatViewport);window.addEventListener('pageshow',updateChatViewport);document.addEventListener('focusout',()=>requestAnimationFrame(updateChatViewport));
-window.addEventListener('pagehide',captureChatDraft);document.addEventListener('visibilitychange',()=>{if(document.hidden)dismissChatKeyboard()});
+window.addEventListener('pagehide',captureChatDraft);document.addEventListener('visibilitychange',()=>{if(document.hidden)dismissChatKeyboard();updateChatViewport()});
 
 // Only a deliberate tap that starts in the conversation dismisses the keyboard.
 // Selection drags and releases from the composer keep native text editing intact.
@@ -1480,12 +1492,14 @@ function selectNotificationChat(){
 }
 function focusNotificationReply(){
  if(!pendingChatOpen||pendingChatOpen.account!==data?.account.id||view!=='chat'||document.hidden)return false;
- const turn=document.querySelector('.chat-turn[data-status="complete"][data-turn-id="'+CSS.escape(pendingChatOpen.turn_id)+'"]');
- if(!turn)return false;
+ const thread=chatScroll.thread;
+ const reply=thread?.querySelector('.chat-turn[data-status="complete"][data-turn-id="'+CSS.escape(pendingChatOpen.turn_id)+'"] .chat-assistant');
+ if(!reply)return false;
  pendingChatOpen=null;
- turn.querySelector('.chat-assistant').scrollIntoView({block:'start'});
- chatScroll.position=readChatPosition(chatScroll.thread);
- chatScroll.top=chatScroll.thread.scrollTop;
+ thread.scrollTop+=reply.getBoundingClientRect().top-thread.getBoundingClientRect().top;
+ chatScroll.position=readChatPosition(thread);
+ chatScroll.top=thread.scrollTop;
+ updateChatJumpButton();
  chatNotificationCommand('ack');void markChatRead();
  return true;
 }
