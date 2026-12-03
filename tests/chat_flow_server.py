@@ -25,7 +25,10 @@ def main():
     gates={};sessions={}
     def model(self,messages,images=None):
         message=messages[-1]['content']
-        if message.startswith('Hold'):
+        if message.startswith('Hold until closed '):
+            if not gates.setdefault(message,threading.Event()).wait(180):
+                raise TimeoutError('Test did not release the reply after closing the app')
+        elif message.startswith('Hold'):
             event=gates.setdefault(message,threading.Event())
             for _ in range(600):
                 self.check_cancelled()
@@ -65,7 +68,18 @@ def main():
 
                 return self.redirect('/',[self.cookie(token)])
             if parsed.path=='/__test/release':
-                gates.setdefault(q.get('message',[''])[0],threading.Event()).set()
+                message=q.get('message',[''])[0]
+                gates.setdefault(message,threading.Event()).set()
+                if q.get('fixture')==['native-terminated']:
+                    fixture_store=server.auth.user_store(sessions['native-terminated'])
+                    deadline=time.monotonic()+10
+                    while time.monotonic()<deadline:
+                        with fixture_store.connection() as db:
+                            if any(t.get('user')==message and t.get('status')=='complete'
+                                   for t in fixture_store.all(db,'chat_turn')):
+                                break
+                        time.sleep(.05)
+                    else:return self.send(504,{'error':'Reply did not finish while the app was closed'})
                 return self.send(200,{'ok':True})
             if parsed.path=='/__test/status':
                 return self.send(200,Chat(store,'owner').history())

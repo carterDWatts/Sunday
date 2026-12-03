@@ -99,21 +99,27 @@ final class ChatFlowUITests: XCTestCase {
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "Chat queue and background reply"; shot.lifetime = .keepAlways; add(shot)
     }
 
-    @MainActor func testReplySurvivesAppTermination() {
+    @MainActor func testReplySurvivesAppTermination() async throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18800/__test/start?theme=sunday&test=native-terminated"
         app.launch()
         let input = app.webViews.textViews.firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 20))
-        let message = "Background terminated \(UUID().uuidString.prefix(6))"
+        let message = "Hold until closed \(UUID().uuidString.prefix(6))"
         input.tap(); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5)); input.typeText(message); app.buttons["Send message"].tap()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
         if allow.waitForExistence(timeout: 2) { allow.tap() }
         XCTAssertTrue(app.buttons["Stop reply"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Sending…"].waitForNonExistence(timeout: 10))
         app.terminate()
-        Thread.sleep(forTimeInterval: 14)
+        var release = URLComponents(string: "http://127.0.0.1:18800/__test/release")!
+        release.queryItems = [
+            URLQueryItem(name: "fixture", value: "native-terminated"),
+            URLQueryItem(name: "message", value: message)
+        ]
+        let (_, response) = try await URLSession.shared.data(from: XCTUnwrap(release.url))
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         app.launch()
         XCTAssertTrue(app.staticTexts["Reply: \(message)"].waitForExistence(timeout: 20),app.debugDescription)
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "Reply persisted while app terminated"; shot.lifetime = .keepAlways; add(shot)
