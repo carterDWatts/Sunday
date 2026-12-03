@@ -57,6 +57,17 @@ const { webkit } = require('playwright');
   assert.equal(budget.proteinGoal,'145');
   assert.equal(budget.proteinProgress.actual,116/145);
   assert.doesNotMatch(JSON.stringify(budget),/foodBudget|sharedAllowance|calorieBase|sharedCalories/);
+  // A background refresh on the lifting tab deliberately preserves the visible DOM.
+  // The new nutrition snapshot must still reach the native bridge.
+  await page.evaluate(async () => {
+   navigate('train');
+   if (navigationRefresh) await navigationRefresh;
+   await request('/api/action', {action:'daily_update', args:{request_id:uid(), date:data.today, calories:2033, protein_g:123.7}});
+   stateLoadedAt=0;
+   await refreshNavigation();
+  });
+  const updated = await page.evaluate(()=>watchMessages.watchToday.snapshot);
+  assert.deepEqual([updated.calories,updated.protein,updated.calorieGoal,updated.proteinGoal], ['2,035','124','1,725','145']);
   console.log('Passed Watch nutrition bars, start, live edits, stable set IDs, timer ownership, account isolation and finish replay.');
  } finally { await browser.close(); }
 })().catch(error => {console.error(error);process.exitCode=1});

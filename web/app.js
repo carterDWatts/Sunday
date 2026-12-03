@@ -51,6 +51,7 @@ function adoptState(fresh,fromCache=false){
  if(!fromCache){
   queueMicrotask(()=>{chatNotificationCommand('status');void window.sundayEndurance?.sync()});
   cacheOfflineState(data);
+  publishWatchToday();
  }
  stateLoadedAt=fromCache?0:Date.now();restoreChatDraft();run=data.runs.find(r=>r.run_id===run?.run_id)||data.runs.find(r=>r.status!=='received')||null;
 }
@@ -329,7 +330,7 @@ function publishWatchToday(signedOut=false){
   const projection=todayProjection(data,daily);
   const targets=targetsOn(data,data.today);
   const progress=(key,goal)=>targets[goal]>0?{actual:(daily[key]||0)/targets[goal],planned:projection?.[key]==null?null:projection[key]/targets[goal]}:null;
-  snapshot={timeZone:data.settings.timezone||'America/Los_Angeles',sleepGoal:data.settings.sleep_goal_hours>0?num(data.settings.sleep_goal_hours):null,calorieProgress:progress('calories','calorie_goal'),proteinProgress:progress('protein_g','protein_goal_g'),sleepProgress:progress('sleep_hours','sleep_goal_hours'),
+  snapshot={timeZone:data.settings.timezone||'UTC',sleepGoal:data.settings.sleep_goal_hours>0?num(data.settings.sleep_goal_hours):null,calorieProgress:progress('calories','calorie_goal'),proteinProgress:progress('protein_g','protein_goal_g'),sleepProgress:progress('sleep_hours','sleep_goal_hours'),
    suggestedRoutine:training?.status==='workout'?training.routine_id:null,account:data.account.id,day:data.today,dark:data.settings.theme==='evil-winter',
    calories:foodNumber(daily.calories,'calories'),protein:foodNumber(daily.protein_g),sleep:daily.sleep_hours==null?null:num(daily.sleep_hours),
    calorieGoal:targets.calorie_goal>0?foodNumber(targets.calorie_goal,'calories'):null,
