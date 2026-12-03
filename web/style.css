@@ -1269,6 +1269,7 @@ svg.interval-track{width:100%;display:block}.interval-track rect{fill:var(--line
 .target-week-table tbody tr+tr{border-top:1px solid var(--quiet-rule)}
 .target-week-table small,.target-week-footer small{color:var(--muted);font-size:12px}
 .target-week-table td small{display:block}
+.target-week-table td .target-week-logged{display:inline;margin-inline-end:2px}
 .target-week-table th small{margin-left:4px}
 .target-week-override,.target-week-footer [data-target-legend]{text-decoration:underline;text-decoration-color:var(--sun);text-decoration-thickness:2px;text-underline-offset:3px}
 .target-week-footer{display:flex;justify-content:space-between;gap:10px}

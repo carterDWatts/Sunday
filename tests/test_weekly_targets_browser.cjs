@@ -11,8 +11,12 @@ const {webkit} = require('playwright');
   await page.addInitScript({content:fixture+`
    window.weeklyTargetFixture=nativeState;
    nativeState.today='2026-12-30';
+   nativeState.daily=[
+    {day:'2026-12-27',calories:2036},{day:'2026-12-28',calories:0},{day:'2026-12-29',weight_lb:152},
+    {day:'2026-12-30',calories:1412},{day:'2027-01-01',calories:340}];
    const allowance={dates:['2027-01-01','2027-01-03'],label:'Weekend drinks',calories:900};
    nativeState.nutrition_targets={plans:[{id:'a',shared_allowance:allowance}],days:{
+    '2026-12-27':{calorie_goal:1650,plan_id:'a'},
     '2026-12-29':{protein_goal_g:137,plan_id:'a'},
     '2027-01-01':{food_budget_cal:1675,calorie_goal:null,shared_allowance:allowance,plan_id:'a'},
     '2027-01-02':{food_budget_cal:1400,calorie_goal:1900,plan_id:'b'},
@@ -31,7 +35,12 @@ const {webkit} = require('playwright');
   const dialog=page.getByRole('dialog'), rows=dialog.locator('tbody tr');
   assert.equal(await rows.count(),7);
   const text=i=>rows.nth(i).innerText();
+  const calories=i=>rows.nth(i).locator('td').first().innerText();
   assert.match(await text(0),/Sun 27/);
+  assert.equal(await calories(0),'Logged 2,035');
+  assert.equal(await calories(1),'Logged 0');
+  assert.equal(await calories(2),'No log');
+  assert.equal(await rows.nth(0).locator('.target-week-override').count(),0);
   assert.match(await text(2),/137 g/);
   assert.match(await text(3),/Today/);
   assert.match(await text(3),/2,200/);
@@ -57,10 +66,14 @@ const {webkit} = require('playwright');
   await page.evaluate(()=>{
    const plan={id:'rolling',revision:1,weekly_calories:14350,rolling:{week_start:'2026-12-27',daily_offset:-350,priority_date:'2027-01-02'}};
    weeklyTargetFixture.nutrition_targets.plans.push(plan);
+   weeklyTargetFixture.nutrition_targets.days['2026-12-27']={rolling_plan_id:'rolling',calorie_goal:1650,carry_calories:200};
+   weeklyTargetFixture.daily[0].calories=2061;
    weeklyTargetFixture.nutrition_targets.days['2026-12-30']={rolling_plan_id:'rolling',calorie_goal:1650};
    weeklyTargetFixture.nutrition_targets.days['2027-01-02']={rolling_plan_id:'rolling',calorie_goal:3450,carry_calories:150};
    adoptState(weeklyTargetFixture);
   });
+  assert.equal(await calories(0),'Logged 2,060');
+  assert.match(await calories(3),/1,650/);
   assert.match(await text(6),/3,450/);
   assert.match(await text(6),/\+150 rollover/);
   assert.match(await dialog.innerText(),/350 cal\/day below maintenance/);
@@ -70,6 +83,16 @@ const {webkit} = require('playwright');
    day_status:{date:'2026-12-30',finished:true}}));
   assert.match(preview,/Rollover to Sat/);
   assert.match(preview,/Finish calorie log/);
+  await page.evaluate(()=>{
+   weeklyTargetFixture.nutrition_targets.plans.at(-1).finished_date=weeklyTargetFixture.today;
+   adoptState(weeklyTargetFixture);
+  });
+  assert.equal(await calories(3),'Logged 1,410');
+  await page.evaluate(()=>{
+   delete weeklyTargetFixture.nutrition_targets.plans.at(-1).finished_date;
+   adoptState(weeklyTargetFixture);
+  });
+  assert.match(await calories(3),/1,650/);
   await dialog.getByRole('button',{name:'Next week'}).click();
   assert.match(await text(0),/Sun 3/);
   assert.match(await text(0),/2,200/);
@@ -102,10 +125,11 @@ const {webkit} = require('playwright');
   await page.evaluate(()=>{delete weeklyTargetFixture.nutrition_targets;weeklyTargetFixture.settings.protein_goal_g=null;adoptState(weeklyTargetFixture,true);navigate('more')});
   await page.getByText('Daily targets',{exact:true}).click();
   await page.getByRole('button',{name:'Weekly targets'}).click();
-  assert.match(await text(0),/2,200/);
+  assert.equal(await calories(0),'Logged 2,060');
   assert.match(await text(0),/—/);
   await dialog.getByRole('button',{name:'Previous week'}).click();
   assert.match(await text(0),/Sun 20/);
+  assert.equal(await calories(0),'No log');
   await page.evaluate(()=>{weeklyTargetFixture.settings.protein_goal_g=150;adoptState(weeklyTargetFixture)});
   assert.match(await text(0),/150 g/);
   assert.match(await text(0),/Sun 20/);

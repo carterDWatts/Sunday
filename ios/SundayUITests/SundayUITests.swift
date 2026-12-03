@@ -523,8 +523,15 @@ final class SundayUITests: XCTestCase {
             let finish = app.buttons["Finish calorie log"]
             let reopen = app.buttons["Reopen calorie log"]
             XCTAssertTrue(finish.waitForExistence(timeout: 5))
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+            let isSunday = calendar.component(.weekday, from: Date()) == 1
+            if isSunday { app.buttons["Previous week"].tap() }
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "1,860")).firstMatch.waitForExistence(timeout: 5))
+            if isSunday { app.buttons["Next week"].tap() }
             finish.tap()
             XCTAssertTrue(reopen.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "1,890")).firstMatch.exists)
             let image = XCTAttachment(screenshot: app.screenshot())
             image.name = "Rolling weekly targets " + theme
             image.lifetime = .keepAlways

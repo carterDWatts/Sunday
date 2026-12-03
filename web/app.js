@@ -277,13 +277,21 @@ function weekTargetValue(value,kind,temporary,unit=''){
  const text=foodNumber(value,kind)+unit;
  return temporary?`<span class="target-week-override"><span class="sr-only">Temporary target: </span>${text}</span>`:text;
 }
-function targetWeekRow(day){
- const override=data.nutrition_targets?.days?.[day]||{},targets=targetsOn(data,day);
+function weekCalories(day,override,targets){
+ const plan=override.rolling_plan_id&&data.nutrition_targets?.plans?.find(p=>p.id===override.rolling_plan_id);
+ if(day<data.today||(day===data.today&&plan?.finished_date===day)){
+  const actual=data.daily.find(row=>row.day===day)?.calories;
+  if(actual==null)return '<small>No log</small>';
+  return '<small class="target-week-logged">Logged</small> '+foodNumber(actual,'calories');
+ }
  const custom=dateTarget({...override,date:day},override.shared_allowance);
- const plan=override.rolling_plan_id&&data.nutrition_targets.plans.find(p=>p.id===override.rolling_plan_id);
  const carry=Math.round((override.carry_calories||0)/5)*5;
  const rollover=carry?(carry>0?'+':'−')+foodNumber(Math.abs(carry),'calories')+' rollover':plan?.rolling?.priority_date===day?'Rollover':'';
- const calories=weekTargetValue(targets.calorie_goal,'calories',custom.calorie_goal!=null)+(rollover?'<small>'+E(rollover)+'</small>':'');
+ return weekTargetValue(targets.calorie_goal,'calories',custom.calorie_goal!=null)+(rollover?'<small>'+E(rollover)+'</small>':'');
+}
+function targetWeekRow(day){
+ const override=data.nutrition_targets?.days?.[day]||{},targets=targetsOn(data,day);
+ const calories=weekCalories(day,override,targets);
  const date=new Date(day+'T12:00:00Z'),label=date.toLocaleDateString('en-US',{weekday:'short',timeZone:'UTC'})+' '+date.getUTCDate();
  const today=day===data.today,protein=weekTargetValue(targets.protein_goal_g,'protein',override.protein_goal_g!=null,' g');
  return `<tr><th scope="row"${today?' aria-current="date"':''}>${label}${today?' <small>Today</small>':''}</th><td>${calories}</td><td>${protein}</td></tr>`;
@@ -311,7 +319,7 @@ function showTargetWeek(start){
   finish.textContent=finished?'Reopen calorie log':'Finish calorie log';
   finish.disabled=!finished&&data.daily.find(d=>d.day===data.today)?.calories==null;
  }
- week.querySelector('[data-target-legend]').hidden=!hasOverrides||Boolean(current);
+ week.querySelector('[data-target-legend]').hidden=!week.querySelector('tbody .target-week-override')||Boolean(current);
  const chat=week.querySelector('[data-action="target-chat"]');
  chat.textContent=hasOverrides?'Adjust in chat':'Set dates in chat';
  chat.dataset.id=start;
