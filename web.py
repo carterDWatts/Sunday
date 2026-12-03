@@ -45,7 +45,26 @@ class Auth:
             for table in ('web_sessions','web_links'):
                 if 'user_id' not in [r[1] for r in db.execute('PRAGMA table_info('+table+')')]:
                     db.execute('ALTER TABLE '+table+" ADD COLUMN user_id TEXT NOT NULL DEFAULT 'owner'")
+            if 'watch_digest' not in [r[1] for r in db.execute('PRAGMA table_info(web_sessions)')]:
+                db.execute('ALTER TABLE web_sessions ADD COLUMN watch_digest TEXT')
+            db.execute('CREATE UNIQUE INDEX IF NOT EXISTS web_sessions_watch ON web_sessions(watch_digest)')
             db.commit()
+
+    def watch_access(self, session, account):
+        # A paired watch gets one read-only capability tied to this login's lifetime.
+        key = hmac.new(session.encode(), b'sunday/watch/nutrition/v1', hashlib.sha256).hexdigest()
+        with self.store.connection() as db:
+            updated = db.execute('UPDATE web_sessions SET watch_digest=? WHERE digest=? AND user_id=? AND expires>?',
+                                 (hash_token(key), hash_token(session), account, time.time()))
+            require(updated.rowcount == 1, 'Sign in to sync your Watch')
+            db.commit()
+        return {'account': account, 'key': key}
+
+    def watch_account(self, key):
+        with self.store.connection() as db:
+            row = db.execute('SELECT user_id FROM web_sessions WHERE watch_digest=? AND expires>?',
+                             (hash_token(key), time.time())).fetchone()
+        return row[0] if row else None
 
     def issue(self,scope='setup',seconds=86400):
         require(scope in ('setup','pair'),'Invalid link scope')
@@ -250,6 +269,22 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                 except Exception:
                     return self.redirect('/#google_error=1',[self.google_cookie('',0)])
             if path=='/health':return self.send(200,{'ok':True,'revision':revision})
+            if path == '/api/watch/nutrition':
+                scheme, _, key = self.headers.get('Authorization', '').partition(' ')
+                account = auth.watch_account(key) if scheme == 'Bearer' and key else None
+                if not account: return self.send(401, {'error': 'Reconnect your Watch'})
+                personal = auth.account_store(account)
+                with personal.connection() as db:
+                    db.execute('BEGIN')
+                    day = personal.current_day(db)
+                    daily = personal.do_daily(db, {'date': day}) or {}
+                    settings = personal.get(db, 'meta', 'settings', {})
+                    goals = {**settings, **personal.do_nutrition_targets(db, {})['days'].get(day, {})}
+                    summary = {'account': account, 'day': day, 'timeZone': settings.get('timezone', 'UTC'),
+                               'dark': settings.get('theme') == 'evil-winter',
+                               'calories': daily.get('calories') or 0, 'protein': daily.get('protein_g') or 0,
+                               'calorieGoal': goals.get('calorie_goal'), 'proteinGoal': goals.get('protein_goal_g')}
+                return self.send(200, summary)
             if path=='/api/chat/attachment':
                 if not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
                 from attachments import get,decode
@@ -339,6 +374,8 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                     session=auth.login(body,path.rsplit('/',1)[1])
                     return self.send(200,{'ok':True},cookie=self.cookie(session))
                 if path!='/action' and not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
+                if path == '/api/watch/access':
+                    return self.send(200, auth.watch_access(self.session(), body.get('account_id')))
                 if path=='/api/endurance/preview':
                     require(isinstance(body.get('plan'),dict),'Choose a running goal')
                     return self.send(200,auth.user_store(self.session()).dispatch('endurance_preview',body))

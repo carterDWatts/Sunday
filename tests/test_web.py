@@ -16,12 +16,39 @@ class WebTest(unittest.TestCase):
         self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start()
     def tearDown(self):
         self.server.shutdown();self.server.server_close();self.tmp.cleanup()
-    def call(self,path,body=None,cookie=None,origin='https://sunday.test'):
+    def call(self,path,body=None,cookie=None,origin='https://sunday.test',bearer=None):
         c=http.client.HTTPConnection('127.0.0.1',self.server.server_port)
         headers={'Origin':origin,'Content-Type':'application/json'}
+        if bearer:headers['Authorization']='Bearer '+bearer
         if cookie:headers['Cookie']=cookie
         c.request('GET' if body is None else 'POST',path,None if body is None else json.dumps(body),headers)
         r=c.getresponse();result=(r.status,dict(r.getheaders()),r.read());c.close();return result
+    def test_watch_reads_current_totals_and_effective_targets_until_signout(self):
+        auth = self.server.auth
+        token = auth.login({'token': auth.issue('pair')}, 'pair')
+        cookie = '__Host-sunday=' + token
+        self.assertEqual(self.call('/api/watch/access', {'account_id': 'other'}, cookie)[0], 400)
+        status, _, payload = self.call('/api/watch/access', {'account_id': 'owner'}, cookie)
+        self.assertEqual(status, 200)
+        key = json.loads(payload)['key']
+        def face():
+            status, _, data = self.call('/api/watch/nutrition', bearer=key)
+            self.assertEqual(status, 200)
+            return json.loads(data)
+        day = face()['day']
+        self.s.dispatch('settings', {'request_id': 'watch-face-0', 'calorie_goal': 2000, 'protein_goal_g': 100})
+        self.s.dispatch('nutrition_target_plan', {'request_id': 'watch-face-1', 'days': [{'date': day, 'calorie_goal': 1725}]})
+        self.s.dispatch('daily_update', {'request_id': 'watch-face-2', 'date': day, 'calories': 1234, 'protein_g': 83.4})
+        current = face()
+        self.assertEqual(set(current), {'account','day','timeZone','calories','protein','calorieGoal','proteinGoal','dark'})
+        self.assertEqual([current[k] for k in ('calories','protein','calorieGoal','proteinGoal')], [1234,83.4,1725,100])
+        self.s.dispatch('daily_update', {'request_id': 'watch-face-3', 'date': day, 'calories': 1320})
+        self.assertEqual(face()['calories'], 1320)
+        self.assertEqual(self.call('/api/state', bearer=key)[0], 401)
+        self.assertEqual(self.call('/api/watch/nutrition', bearer=token)[0], 401)
+        self.assertEqual(self.call('/auth/logout', {}, cookie)[0], 200)
+        self.assertEqual(self.call('/api/watch/nutrition', bearer=key)[0], 401)
+
     def test_auth_boundary_and_single_use_setup(self):
         self.assertEqual(self.call('/api/state')[0],401)
         self.assertEqual(self.call('/api/voice/speech',{'turn_id':'private'})[0],401)
