@@ -93,3 +93,78 @@ class TemporaryTargets(TestCase):
         self.assertEqual(self.store.dispatch('day_plan',{'date':'2026-12-04'})['calorie_goal'],2100)
         self.store.dispatch('nutrition_target_plan',{'id':'week','remove':True,'expected_revision':2,'request_id':'delete'})
         self.assertFalse(self.store.dispatch('nutrition_targets')['days'])
+
+    def test_priority_rollover_uses_closed_actuals_and_preserves_fixed_protein(self):
+        week = '2026-11-29'
+        wed, sat = '2026-12-02', '2026-12-05'
+        self.save()
+        rule = {'week_start': week, 'daily_offset': -350, 'priority_date': sat,
+                'daily_calories': 1650, 'from_date': wed}
+        with patch.object(self.store, 'current_day', return_value=wed):
+            self.store.dispatch('daily_update', {'request_id':'w', 'date':wed, 'calories':1500})
+            # Missing calorie entries (including days with weight only) keep their allocation.
+            self.store.dispatch('daily_update', {'request_id':'wt', 'date':week, 'weight_lb':150})
+            self.store.dispatch('nutrition_target_plan', {'request_id':'rolling', 'id':'roll', 'rolling':rule})
+            def days():
+                return self.store.dispatch('nutrition_targets')['days']
+            baseline = days()[sat]['calorie_goal']
+            self.assertEqual(baseline, 7*2050 - 3*2050 - 3*1650)
+            self.assertEqual(days()[wed]['protein_goal_g'],135)
+            self.assertEqual(days()[wed]['calorie_goal'],1650)
+            def finish(value,revision,request):
+                return self.store.dispatch('nutrition_target_plan', {'id':'roll','expected_revision':revision,'request_id':request,
+                    'day_status':{'date':wed,'finished':value}})
+            finish(True,1,'close')
+            self.assertEqual(days()[sat]['calorie_goal'],baseline+150)
+            finish(True,1,'close')
+            self.assertEqual(days()[sat]['carry_calories'],150)
+            self.store.dispatch('daily_update', {'request_id':'correct','date':wed,'calories':1750})
+            self.assertEqual(self.store.dispatch('day_plan',{'date':sat})['calorie_goal'],baseline-100)
+            finish(False,2,'reopen')
+            self.assertEqual(days()[sat]['calorie_goal'],baseline)
+            self.store.dispatch('settings',{'request_id':'maintenance','tdee':2500})
+            self.assertEqual(days()[sat]['calorie_goal'],baseline)
+        with patch.object(self.store, 'current_day', return_value='2026-12-03'):
+            self.assertEqual(days()[sat]['calorie_goal'],baseline-100)
+            self.store.dispatch('nutrition_target_plan',{'id':'roll','expected_revision':3,'remove':True,'request_id':'end'})
+            self.assertEqual(days()[sat]['calorie_goal'],1500)
+
+    def test_even_distribution_and_priority_midweek(self):
+        week = '2026-11-29'
+        with patch.object(self.store, 'current_day', return_value='2026-12-02'):
+            self.store.dispatch('daily_update',{'request_id':'sun','date':week,'calories':1400})
+            # Two unlogged past days hold their then-current budgets; Sunday's 600 is shared over six days.
+            rule = {'week_start':week,'average_calories':2000}
+            def put(rule, revision, key):
+                return self.store.dispatch('nutrition_target_plan',{'id':'roll','rolling':rule,'expected_revision':revision,'request_id':key})
+            put(rule,0,'even')
+            def target(day): return self.store.dispatch('day_plan',{'date':day})['calorie_goal']
+            self.assertEqual(target('2026-12-02'),2100)
+            self.assertEqual(target('2026-12-06'),2100)  # account baseline outside the week
+            for bad in ({**rule,'priority_date':'2026-12-06'},{**rule,'daily_offset':-350},{**rule,'daily_calories':1650}):
+                with self.assertRaises(Invalid): put(bad,1,'bad')
+            with self.assertRaises(Invalid):
+                self.store.dispatch('nutrition_target_plan',{'id':'roll','expected_revision':1,'request_id':'empty',
+                    'day_status':{'date':'2026-12-02','finished':True}})
+            put({**rule,'priority_date':'2026-12-01','daily_calories':1800},1,'mid')
+            self.store.dispatch('daily_update',{'request_id':'tue','date':'2026-12-01','calories':3000})
+            self.assertEqual(target('2026-12-01'),3600)
+            self.assertEqual(target('2026-12-02'),1950)
+            self.store.dispatch('daily_update',{'request_id':'overspent','date':week,'calories':18000})
+            self.assertEqual(target('2026-12-01'),0)
+            self.assertEqual(target('2026-12-02'),0)
+
+    def test_chat_saves_rolling_rule_and_finishes_today_without_relogging(self):
+        today='2026-12-02'
+        self.store.dispatch('daily_update', {'request_id':'intake','date':today,'calories':1500})
+        chat=Chat(self.store,'synthetic')
+        def reply(messages):
+            self.assertIn('daily_offset:-350',messages[0]['content'])
+            return {'message':'Saved.', 'proposal':{'action':'nutrition_target_plan','args':{
+                'rolling':{'week_start':'2026-11-29','daily_offset':-350,'priority_date':'2026-12-05','daily_calories':1650},
+                'day_status':{'date':today,'finished':True}}}}
+        with patch.object(self.store,'current_day',return_value=today), patch.object(chat,'connection',return_value={'provider':'codex'}), patch.object(chat,'model',side_effect=reply):
+            result=chat.send('budget-test','Average 350 below maintenance and put the extra on Saturday. I’m done eating today.')
+            self.assertTrue(result.get('saved'), result.get('assistant'))
+            self.assertEqual(self.store.dispatch('nutrition_targets')['days']['2026-12-05']['carry_calories'],150)
+            self.assertEqual(self.store.dispatch('daily',{'date':today})['calories'],1500)
