@@ -30,6 +30,15 @@ with tempfile.TemporaryDirectory(prefix="cardio-agent-eval-") as directory:
 '''
 
 
+def remote_model(args,messages):
+    command=['docker','exec','-i',args.container,'python','-c',REMOTE_MODEL,args.connection_account]
+    result=subprocess.run(['ssh',args.ssh_host,shlex.join(command)],input=json.dumps(messages),
+                          text=True,capture_output=True,timeout=210)
+    if result.returncode:raise RuntimeError('Model connection failed: '+result.stderr[:500])
+    reply=json.loads(result.stdout)
+    return reply
+
+
 class Conversation:
     def __init__(self,args,results,label,units='imperial'):
         self.args=args;self.results=results;self.label=label;self.today='2026-11-02'
@@ -46,11 +55,7 @@ class Conversation:
         with self.store.connection() as db:
             return [tuple(r) for r in db.execute("SELECT kind,id,body FROM documents WHERE kind NOT LIKE 'endurance_%' AND kind NOT LIKE 'chat_%' ORDER BY kind,id")]
     def model(self,messages):
-        command=['docker','exec','-i',self.args.container,'python','-c',REMOTE_MODEL,self.args.connection_account]
-        result=subprocess.run(['ssh',self.args.ssh_host,shlex.join(command)],input=json.dumps(messages),
-                              text=True,capture_output=True,timeout=210)
-        if result.returncode:raise RuntimeError('Model connection failed: '+result.stderr[:500])
-        reply=json.loads(result.stdout)
+        reply=remote_model(self.args,messages)
         self.raw_reply=copy.deepcopy(reply)
         return reply
 

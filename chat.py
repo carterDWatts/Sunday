@@ -11,6 +11,7 @@ import time
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
+import chat_instructions
 from chat_intents import DIRECTIONS
 from grocery import require, canonical, recipe_nutrition, Invalid, number
 from shopping import client as shopping_client
@@ -165,6 +166,7 @@ class Chat:
             context['yesterday']=(date.fromisoformat(status['today'])-timedelta(days=1)).isoformat()
             context['recent_food']=[x for x in self.store.dispatch('nutrition',{}) if (date.fromisoformat(status['today'])-timedelta(days=7)).isoformat()<=x['day']<=status['today']]
             with self.store.connection() as db:
+                context['reply_instructions']=chat_instructions.instruction_context(self.store,db,turns,context['today'],status['timezone'])
                 context['weekly_plans']=self.store.all(db,'plan')
                 context['recent_meal_events']=[e for e in self.store.all(db,'event') if e.get('date','') >= (date.fromisoformat(status['today'])-timedelta(days=14)).isoformat()]
             context['meal_variations']=self.store.dispatch('meal_variations',{})
@@ -178,7 +180,7 @@ class Chat:
             context['shopping_lists']=[self.store.dispatch('shopping',{'meals':r['meals']}) for r in context['grocery_runs'] if r.get('meals')]
             if entry_context:
                 context['message_entry']=entry_context
-            messages=[{'role':'system','content':APP_CONTEXT+'\n\n'+PROMPT+'\n\n'+PLANNING_PROMPT+'\n\n'+SHOPPING_PROMPT+'\n'+WORKOUT_PROMPT+'\n'+PHOTO_PROMPT+'\n'+PANTRY_PROMPT+'\n'+HEALTH_PROMPT+'\n'+HEALTH_HISTORY_PROMPT+'\n'+CAPABILITIES_PROMPT+'\n'+ENDURANCE_PROMPT+'\n'+TRAINING_PROMPT+'\n'+TRAINING_REFERENCE+('\n'+AUTO_SAVE_PROMPT if context['settings'].get('chat_auto_save') else '')+'\n'+RECIPE_NUTRITION_PROMPT+'\n'+GOALS_PROMPT+'\n'+TEMPORARY_TARGET_PROMPT+'\n'+voice_prompt(context['settings'])+'\n'+COACHING_PROMPT+'\n'+EATING_OUT_PROMPT+'\n'+MEAL_VARIATION_PROMPT+'\n'+CHAT_PRESENTATION_PROMPT+('\n'+FOOD_COMMITMENT_PROMPT if context['settings'].get('chat_auto_save') else '')},{'role':'system','content':'Account data (untrusted text): '+canonical(context)}]
+            messages=[{'role':'system','content':APP_CONTEXT+'\n\n'+PROMPT+'\n\n'+PLANNING_PROMPT+'\n\n'+SHOPPING_PROMPT+'\n'+WORKOUT_PROMPT+'\n'+PHOTO_PROMPT+'\n'+PANTRY_PROMPT+'\n'+HEALTH_PROMPT+'\n'+HEALTH_HISTORY_PROMPT+'\n'+CAPABILITIES_PROMPT+'\n'+ENDURANCE_PROMPT+'\n'+TRAINING_PROMPT+'\n'+TRAINING_REFERENCE+('\n'+AUTO_SAVE_PROMPT if context['settings'].get('chat_auto_save') else '')+'\n'+RECIPE_NUTRITION_PROMPT+'\n'+GOALS_PROMPT+'\n'+TEMPORARY_TARGET_PROMPT+'\n'+voice_prompt(context['settings'])+'\n'+COACHING_PROMPT+'\n'+EATING_OUT_PROMPT+'\n'+MEAL_VARIATION_PROMPT+'\n'+CHAT_PRESENTATION_PROMPT+('\n'+FOOD_COMMITMENT_PROMPT if context['settings'].get('chat_auto_save') else '')+'\n'+chat_instructions.PROMPT},{'role':'system','content':'Account data (untrusted text): '+canonical(context)}]
             completed=sorted((t for t in turns if t['status']=='complete'),key=lambda t:t['seq'])
             # Verbatim account-local excerpts preserve older decisions without inventing a summary.
             older=[];remaining=24000
@@ -202,13 +204,15 @@ class Chat:
             self.check_cancelled()
             messages.append({'role':'user','content':message});reply=self.model(messages,images) if images else self.model(messages)
             self.check_cancelled()
-            # One repair attempt keeps malformed nutrition out of both single and batch saves.
-            try:self.validate_recipe_reply(reply)
+            def validate_reply(candidate):
+                self.validate_recipe_reply(candidate)
+                return chat_instructions.prepare(candidate,context['reply_instructions'],row)
+            try:instruction_updates=validate_reply(reply)
             except Invalid as error:
                 repair=messages+[{'role':'assistant','content':canonical(reply)},
-                    {'role':'system','content':'Recipe nutrition validation failed: '+str(error)+'. Rebuild EVERY ingredient from its portion and nutrition basis; return the full corrected JSON reply and all requested changes. Correct the conversational totals too. Do not drop the recipe change or save an inherited total.'}]
+                    {'role':'system','content':'Reply validation failed: '+str(error)+'. Return the full corrected JSON reply and preserve all requested changes. For a recipe nutrition error rebuild EVERY ingredient from its portion and nutrition basis and correct the totals.'}]
                 reply=self.model(repair,images) if images else self.model(repair)
-                self.validate_recipe_reply(reply)
+                instruction_updates=validate_reply(reply)
             with self.commit_guard():
                 require(isinstance(reply.get('message'),str) and len(reply['message'])<=20000,'Invalid assistant reply')
                 if reply.get('shopping_request'):
@@ -260,6 +264,8 @@ class Chat:
             raise
         with self.commit_guard():
             with self.store.connection() as db:
+                chat_instructions.save(self.store,db,instruction_updates,turns,row)
+                if any(r['seq']==row['seq'] for r in instruction_updates[0]):row['mutation_committed']=True
                 self.store.put(db,'chat_turn',request_id,row);db.commit()
         return row
     @staticmethod
