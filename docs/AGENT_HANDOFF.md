@@ -1,6 +1,6 @@
 # Sunday development handoff
 
-Updated December 4, 2026, for source version 0.9.13 (39), web shell v233.
+Updated December 4, 2026, for source version 0.9.14 (40), web shell v233.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
@@ -10,6 +10,8 @@ private release receipts under `runtime/`.
 The Mac is the integration/release owner. Server work must be committed and pushed
 on branches, brought into main, and tested in the iOS WebView here before the
 coordinated server/iPhone release. See the cross-machine rules in `AGENTS.md`.
+
+Chat keeps account-specific reply instructions across conversations. The in-app agent can recover agreements from older completed exchanges, revise them, set an end date, or withdraw them. The opt-in synthetic evaluation in `tests/evaluate_reply_instructions.py` exercises this through the configured model.
 
 Chat can save, edit or remove dated calorie and protein limits. Today → Calories and Account → Daily targets open the same week view. Each date resolves to its temporary limit or the account’s usual target. Today, weekly comparisons, meal planning and Watch all use that dated limit.
 
