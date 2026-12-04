@@ -1,6 +1,6 @@
 # Sunday development handoff
 
-Updated December 4, 2026, for source version 0.9.14 (40), web shell v233.
+Updated December 4, 2026, for source version 0.9.15 (41), web shell v234.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
@@ -15,7 +15,7 @@ Chat keeps account-specific reply instructions across conversations. The in-app 
 
 Chat can save, edit or remove dated calorie and protein limits. Today → Calories and Account → Daily targets open the same week view. Each date resolves to its temporary limit or the account’s usual target. Today, weekly comparisons, meal planning and Watch all use that dated limit.
 
-The Today progress graph aligns the usual calorie and protein goals on a shared horizontal line. Daily summaries use the dated limits. Weekly nutrition bars scale to logged intake and the usual goal. A temporary target above the plotted range appears as an upward arrow with its value.
+The Today progress graph aligns the usual calorie and protein goals on a shared horizontal line. Daily summaries use the dated limits. Stats uses the usual calorie and protein targets as horizontal reference lines. Today’s partial intake appears in a lighter bar. Averages and weekly differences include dated logs through yesterday, plus today if its rolling calorie log was explicitly finished. The difference versus day targets uses the dated plan before rollover to avoid counting the same calories twice.
 
 Chat can create a seven-day rolling calorie budget using a daily average or a signed offset from maintenance. The server reserves unlogged days, uses actual intake from past logged days or an explicitly finished today, and allocates the balance equally or to a priority day. The week view shows logged calories for past dates and targets for remaining days. Finishing today's log switches its row to logged calories. Reopening it restores the target. Fixed protein targets still apply.
 
