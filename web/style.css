@@ -1298,3 +1298,14 @@ button.day-stat-target{appearance:none;display:block;align-content:start;text-al
 
 .batch-recipe{margin:10px 0 14px;color:var(--muted);font-size:13px}
 .batch-recipe summary{cursor:pointer}
+
+.weekly-guide-legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;font-variant-numeric:tabular-nums;line-height:1.5}
+.weekly-guide-legend span{display:inline-flex;align-items:center;gap:6px}
+.weekly-guide-legend i{width:14px;border-top:1px dashed currentColor}
+.weekly-guide-average{color:var(--muted)}
+.weekly-guide-target{color:var(--danger)}
+.weekly-chart line{stroke:currentColor;stroke-width:1}
+.weekly-chart .weekly-guide-average{stroke-dasharray:2 4}
+.weekly-guide-legend .weekly-guide-average i{border-top-style:dotted}
+.weekly-chart .weekly-guide-target{stroke-dasharray:6 4}
+.weekly-chart .weekly-partial{fill-opacity:.55}

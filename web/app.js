@@ -277,9 +277,14 @@ function weekTargetValue(value,kind,temporary,unit=''){
  const text=foodNumber(value,kind)+unit;
  return temporary?`<span class="target-week-override"><span class="sr-only">Temporary target: </span>${text}</span>`:text;
 }
+function nutritionDayClosed(source,day){
+ if(day!==source.today)return day<source.today;
+ const id=source.nutrition_targets?.days?.[day]?.rolling_plan_id;
+ return Boolean(id&&source.nutrition_targets.plans?.some(plan=>plan.id===id&&plan.finished_date===day));
+}
 function weekCalories(day,override,targets){
  const plan=override.rolling_plan_id&&data.nutrition_targets?.plans?.find(p=>p.id===override.rolling_plan_id);
- if(day<data.today||(day===data.today&&plan?.finished_date===day)){
+ if(nutritionDayClosed(data,day)){
   const actual=data.daily.find(row=>row.day===day)?.calories;
   if(actual==null)return '<small>No log</small>';
   return '<small class="target-week-logged">Logged</small> '+foodNumber(actual,'calories');
@@ -411,7 +416,7 @@ function progressWeeks(source){
  return weeks;
 }
 function weeklyCalorieDifference(source,start,setting){
- const end=shiftDay(start,6),rows=source.daily.filter(d=>d.day>=start&&d.day<=end&&d.day<=source.today&&Number.isFinite(d.calories));
+ const end=shiftDay(start,6),rows=source.daily.filter(d=>d.day>=start&&d.day<=end&&nutritionDayClosed(source,d.day)&&Number.isFinite(d.calories));
  const used=[];
  let difference=0;
  for(const row of rows){
@@ -421,43 +426,45 @@ function weeklyCalorieDifference(source,start,setting){
   difference+=row.calories-reference;
   used.push(row.day);
  }
- return used.length?{difference,days:used.length,includesToday:used.includes(source.today)}:null;
+ return used.length?{difference,days:used.length,through:used.sort().at(-1)}:null;
 }
 function weeklyCalorieBlurb(start){
- const comparisons=[['calorie_goal','target'],['tdee','current TDEE']].map(([key,label])=>({label,total:weeklyCalorieDifference(data,start,key)})).filter(c=>c.total);
+ const comparisons=[['calorie_goal','day targets'],['tdee','current TDEE']].map(([key,label])=>({label,total:weeklyCalorieDifference(data,start,key)})).filter(c=>c.total);
  if(!comparisons.length)return '';
  const sameDays=comparisons.every(c=>c.total.days===comparisons[0].total.days);
- const scope=t=>t.days+' logged '+(t.days===1?'day':'days')+(t.includesToday?' · so far':'');
+ const scope=t=>t.days+' logged '+(t.days===1?'day':'days')+' through '+new Date(t.through+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'short',timeZone:'UTC'});
  return '<p class="weekly-tdee">'+comparisons.map(({label,total})=>{
   const rounded=Math.round(total.difference/5)*5,signed=(rounded<0?'−':rounded>0?'+':'')+foodNumber(Math.abs(rounded),'calories');
   return `<span>${signed} cal vs ${label}${sameDays?'':' · '+scope(total)}</span>`;
  }).join('')+(sameDays?`<small>${scope(comparisons[0].total)}</small>`:'')+'</p>';
 }
+function weeklyNutritionChart(days,label,key,unit){
+ const values=days.map(day=>day<=data.today?data.daily.find(row=>row.day===day)?.[key]:null);
+ const known=values.filter(Number.isFinite);
+ const target=data.settings[key==='calories'?'calorie_goal':'protein_goal_g'];
+ const closed=values.filter((value,i)=>Number.isFinite(value)&&nutritionDayClosed(data,days[i]));
+ const average=closed.length?closed.reduce((sum,value)=>sum+value,0)/closed.length:null;
+ const guides=[];
+ if(Number.isFinite(target)&&target>0)guides.push({label:'Usual target',value:target,kind:'target'});
+ if(average!=null)guides.push({label:'Avg',value:average,kind:'average'});
+ const max=Math.max(1,...known,...guides.map(guide=>guide.value))*1.12;
+ const y=value=>132-120*value/max;
+ const legend=guides.map(({label,value,kind})=>
+  `<span class="weekly-guide-${kind}"><i aria-hidden="true"></i>${label} ${foodNumber(value,key)} ${unit}</span>`).join('');
+ const bars=days.map((day,i)=>{
+  const x=30+i*60,v=values[i],logged=Number.isFinite(v);
+  const partial=day===data.today&&logged&&!nutritionDayClosed(data,day);
+  const dateLabel=partial?'Today':day.slice(5).replace('-','/');
+  const bar=logged?`<rect x="${x-11}" y="${y(v)}" width="22" height="${132-y(v)}" rx="3" fill="var(--sun)"${partial?' class="weekly-partial"':''}><title>${day}${partial?' so far':''}: ${foodNumber(v,key)} ${unit}</title></rect>`:'';
+  return bar+`<text x="${x}" y="156" text-anchor="middle">${dateLabel}</text><text x="${x}" y="179" text-anchor="middle">${logged?foodNumber(v,key):''}</text>`;
+ }).join('');
+ const lines=guides.map(({value,kind})=>
+  `<line class="weekly-guide-${kind}" x1="0" x2="420" y1="${y(value)}" y2="${y(value)}"/>`).join('');
+ return `<div class="trend-card"><h3>${label}</h3><div class="weekly-guide-legend">${legend}</div><svg class="weekly-chart" viewBox="0 0 420 188" role="img" aria-label="${label}, week of ${days[0]}">${bars}${lines}</svg>${key==='calories'?weeklyCalorieBlurb(days[0]):''}</div>`;
+}
 function weeklyTrend(start){
  const days=Array.from({length:7},(_,i)=>shiftDay(start,i));
- return `<article class="weekly-slide" aria-label="Week of ${start}"><div class="trend-grid">${[['Calories','calories','cal'],['Protein','protein_g','g']].map(([label,key,unit])=>{
- const goalKey=key==='calories'?'calorie_goal':'protein_goal_g';
- const values=days.map(day=>data.daily.find(d=>d.day===day)?.[key]),known=values.filter(v=>v!=null);
- const targets=days.map(day=>targetsOn(data,day)[goalKey]??null);
- const goal=targets.every(t=>t===targets[0])?targets[0]:null;
- const avg=known.length?known.reduce((a,b)=>a+b,0)/known.length:null;
- const peak=Math.max(data.settings[goalKey]??0,...known);
- const max=(peak||Math.max(1,...targets))*1.2,y=v=>160-v/max*130;
- const marks=[...(goal!=null&&goal<=max?[{value:goal,label:'Target',color:'#c44840',anchor:'end',x:412}]:[]),...(avg!=null?[{value:avg,label:'Avg',color:'#68665d',anchor:'start',x:8}]:[])];
- let targetMarks='';
- if(goal!=null&&goal>max){
-  targetMarks=`<text class="chart-line-label" x="412" y="16" text-anchor="end" fill="#c44840">↑ Target ${foodNumber(goal,key)} ${unit}</text>`;
- }else if(goal==null&&targets.some(v=>v!=null)){
-  targetMarks='<text class="chart-line-label" x="412" y="16" text-anchor="end" fill="#c44840">Daily targets</text>';
-  targetMarks+=targets.map((v,i)=>{
-   if(v==null)return '';
-   const caption=`${days[i]} target: ${foodNumber(v,key)} ${unit}`;
-   if(v>max)return `<text class="chart-line-label" x="${i*60+30}" y="32" text-anchor="middle" fill="#c44840"><title>${caption}</title>↑ ${foodNumber(v,key)}</text>`;
-   return `<line x1="${i*60}" x2="${(i+1)*60}" y1="${y(v)}" y2="${y(v)}" stroke="#c44840" stroke-width="1" stroke-dasharray="5 4"><title>${caption}</title></line>`;
-  }).join('');
- }
- return `<div class="trend-card"><h3>${label}</h3><svg class="weekly-chart" viewBox="0 0 420 220" role="img" aria-label="${label}, week of ${start}">${days.map((day,i)=>{const x=30+i*60,v=values[i];return `<rect x="${x-11}" y="${v==null?158:y(v)}" width="22" height="${v==null?0:160-y(v)}" rx="3" fill="${v==null?'var(--line)':'var(--sun)'}"><title>${day}: ${v==null?'not logged':foodNumber(v,key)+' '+unit}</title></rect><text x="${x}" y="184" text-anchor="middle">${day.slice(5).replace('-','/')}</text><text x="${x}" y="207" text-anchor="middle">${v==null?'':foodNumber(v,key)}</text>`}).join('')}${targetMarks}${marks.map(m=>{const close=marks.length===2&&Math.abs(y(goal)-y(avg))<34;const labelY=close?Math.min(y(goal),y(avg))-12:y(m.value)-12;return `<line x1="0" x2="420" y1="${y(m.value)}" y2="${y(m.value)}" stroke="${m.color}" stroke-width="1" stroke-dasharray="5 4"/><text class="chart-line-label" x="${m.x}" y="${labelY}" text-anchor="${m.anchor}" fill="${m.color}">${m.label} ${foodNumber(m.value,key)}${key==='protein_g'&&m.label==='Target'?'+':''} ${unit}</text>`}).join('')}</svg>${key==='calories'?weeklyCalorieBlurb(start):''}</div>`
- }).join('')}</div></article>`;
+ return `<article class="weekly-slide" aria-label="Week of ${start}"><div class="trend-grid">${weeklyNutritionChart(days,'Calories','calories','cal')}${weeklyNutritionChart(days,'Protein','protein_g','g')}</div></article>`;
 }
 let trendWeek=null;
 function trendsView(){const weeks=progressWeeks(data),starts=weeks.length?weeks.map(w=>w.start):[weekStart(data.today)];return `<section class="trends wide-gap"><div class="weekly-slider" tabindex="0" aria-label="Weekly charts. Scroll horizontally for other weeks.">${starts.map(weeklyTrend).join('')}</div></section>`}

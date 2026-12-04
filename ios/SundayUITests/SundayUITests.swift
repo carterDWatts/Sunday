@@ -543,6 +543,27 @@ final class SundayUITests: XCTestCase {
     }
 
     @MainActor
+    func testWeeklyNutritionChartUsesUsualTarget() {
+        continueAfterFailure = false
+        for theme in ["sunday", "evil-winter"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18769/__test/start?targets=1&theme=\(theme)&case=\(UUID().uuidString)"
+            app.launch()
+            let stats = app.buttons["Stats"]
+            XCTAssertTrue(stats.waitForExistence(timeout: 20))
+            stats.tap()
+            let target = app.staticTexts["Usual target 2,000 cal"].firstMatch
+            XCTAssertTrue(target.waitForExistence(timeout: 6), app.debugDescription)
+            XCTAssertFalse(app.staticTexts["Usual target 1,725 cal"].exists)
+            let image = XCTAttachment(screenshot: app.screenshot())
+            image.name = "Weekly nutrition " + theme
+            image.lifetime = .keepAlways
+            add(image)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testTemporaryNutritionTargetsOnToday() {
         continueAfterFailure = false
         for theme in ["sunday", "evil-winter"] {
