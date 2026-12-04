@@ -6,7 +6,7 @@ async function checkTodayTargets(page,theme){
   data.settings.calorie_goal=calorieGoal;
   data.settings.protein_goal_g=proteinGoal;
   data.nutrition_targets={days:{[data.today]:{calorie_goal:overrideCalories,protein_goal_g:overrideProtein}}};
-  data.daily=[[1000,75],[2000,150],[peakCalories,peakProtein]].map(([calories,protein_g],i)=>({
+  data.daily=[[1000,70],[2000,140],[peakCalories,peakProtein]].map(([calories,protein_g],i)=>({
    day:shiftDay(data.today,i-2),weight_lb:150+i,calories,protein_g
   }));
   navigate('today');
@@ -20,15 +20,15 @@ async function checkTodayTargets(page,theme){
   };
  },opts);
  const base=await render({});
- assert.equal(base.label,'Daily weight, calories and protein. Targets: 2,000 cal and 150 g protein.');
+ assert.equal(base.label,'Daily weight, calories and protein. Targets: 2,000 cal and 140 g protein.');
  const guide=Number(base.guide);
  assert.equal(base.calories.find(([text])=>text==='2,000')[1],guide+4);
- assert.equal(base.protein.find(([text])=>text==='150')[1],guide+4);
+ assert.equal(base.protein.find(([text])=>text==='140')[1],guide+4);
  assert.equal(base.points[0][1],base.points[0][2],'half of either target plots at the same height');
  assert.equal(base.points[1][1],guide);
  assert.equal(base.points[1][2],guide);
  assert.ok(base.points[2][1]<guide);
- assert.deepEqual(await render({overrideCalories:3000}),base);
+ assert.deepEqual(await render({overrideCalories:6000,overrideProtein:15}),base);
  await page.locator('.today-page .lifetime').screenshot({path:`/tmp/today-targets-${theme}.png`});
  for(const opts of [{peakCalories:12500},{peakProtein:980}]){
   const outlier=await render(opts);
@@ -38,11 +38,11 @@ async function checkTodayTargets(page,theme){
   assert.ok(outlier.points.flat().every(y=>Number.isFinite(y)&&y>=55&&y<=250));
  }
  const noCalories=await render({calorieGoal:null});
- assert.ok(noCalories.label.includes('Targets: 150 g protein.'));
+ assert.ok(noCalories.label.includes('Targets: 140 g protein.'));
  assert.equal(noCalories.points[1][2],Number(noCalories.guide));
- const noProtein=await render({proteinGoal:null,overrideProtein:null});
+ const noProtein=await render({proteinGoal:null});
  assert.ok(noProtein.label.includes('Targets: 2,000 cal.'));
- const noGoals=await render({calorieGoal:null,proteinGoal:null,overrideProtein:null});
+ const noGoals=await render({calorieGoal:null,proteinGoal:null});
  assert.equal(noGoals.guide,null);
  assert.ok(noGoals.points.flat().every(Number.isFinite));
 }

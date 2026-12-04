@@ -19,6 +19,22 @@ const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict
   await page.screenshot({path:`/tmp/sunday-calorie-balance-${engine.name()}-${theme}.png`,fullPage:true});
   await page.evaluate(()=>{data.settings.calorie_goal=1800;render()});
   assert.ok((await page.locator('.weekly-tdee').innerText()).includes('+610 cal vs target'));
+  const bars=()=>page.locator('.weekly-chart rect').evaluateAll(rows=>rows.map(el=>[el.getAttribute('y'),el.getAttribute('height')]));
+  const before=await bars();
+  await page.evaluate(()=>{
+   data.nutrition_targets={days:{'2026-11-21':{calorie_goal:4055,protein_goal_g:500},'2026-11-20':{calorie_goal:1650}}};
+   render();
+  });
+  assert.deepEqual(await bars(),before);
+  const chart=page.locator('.weekly-chart').first();
+  assert.match(await chart.textContent(),/↑ 4,055/);
+  assert.ok((await chart.locator('line title').allTextContents()).includes('2026-11-20 target: 1,650 cal'));
+  await page.evaluate(()=>{
+   for(let i=0;i<7;i++)data.nutrition_targets.days[shiftDay('2026-11-15',i)]={calorie_goal:6000};
+   render();
+  });
+  assert.deepEqual(await bars(),before);
+  assert.match(await chart.textContent(),/↑ Target 6,000 cal/);
   assert.deepEqual(errors,[]);await page.close();
  }}finally{await browser.close()}
  console.log(engine.name()+': target and TDEE totals, goal changes, mobile layout, both themes passed');
