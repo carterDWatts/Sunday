@@ -475,6 +475,14 @@ body:has(.chat-shell[data-keyboard-open="true"]) #toast{bottom:24px}
 :root[data-theme="evil-winter"]{--sunny-cheek:#c982a1}
 .sunny{display:block;width:38px;height:38px;overflow:visible;flex:none;margin-bottom:7px}
 .pending-reply .sunny{margin-bottom:0}
+.reply-dots{display:inline-flex;align-items:center;gap:4px}
+.reply-dots i{width:5px;height:5px;border-radius:50%;background:currentColor}
+@media(prefers-reduced-motion:no-preference){
+ .reply-dots i{animation:reply-dot-hop 1.15s ease-in-out infinite}
+ .reply-dots i:nth-child(2){animation-delay:.13s}
+ .reply-dots i:nth-child(3){animation-delay:.26s}
+}
+@keyframes reply-dot-hop{0%,48%,100%{transform:translateY(0)}24%{transform:translateY(-4px)}}
 .sunny-body,.sunny-rays{transform-origin:24px 24px}
 .sunny-eyes{transform-box:fill-box;transform-origin:center}
 .sunny[data-state="thinking"] .sunny-body{animation:sunny-ponder 3.4s ease-in-out infinite}

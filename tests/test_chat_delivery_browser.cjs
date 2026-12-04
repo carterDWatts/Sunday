@@ -19,13 +19,23 @@ const gate=()=>{let release;return {promise:new Promise(r=>release=r),release:()
   await page.evaluate(()=>{window.userNode=document.querySelector('.chat-user-message');window.photoNode=userNode.querySelector('img');window.missing=0;window.watcher=new MutationObserver(()=>{if(!userNode.isConnected)missing++});watcher.observe(document.querySelector('.chat-thread'),{childList:true,subtree:true})});
   held.release();await page.waitForTimeout(100);
   assert.equal(await page.locator('.chat-turn').count(),1);assert.equal(posts.length,1,'Poll reuses in-flight send');
+  const status=page.locator('.chat-message-status'),dots=page.locator('.pending-reply .reply-dots i');
+  assert.equal(await status.innerText(),'Sending…');
+  assert.equal(await dots.count(),0);
   sendGate.release();await page.waitForFunction(()=>chatFlushes.size===0&&!chatPollBusy);sendGate=null;
   await page.evaluate(()=>syncChat());
   assert.equal(posts.length,1,'Accepted outbox is not resent');assert.equal(await page.locator('.chat-turn').count(),1);
-  const req=posts[0];history.turns=[{id:req.request_id,seq:1,user:req.message,attachment_ids:req.attachment_ids,status:'pending'}];
+  assert.equal(await status.innerText(),'');
+  assert.equal(await dots.count(),3);
+  const req=posts[0];history.turns=[{id:req.request_id,seq:1,user:req.message,attachment_ids:req.attachment_ids,status:'queued'}];
+  await page.evaluate(()=>syncChat());
+  assert.equal(await status.innerText(),'');
+  assert.equal(await dots.count(),3);
+  history.turns[0].status='pending';
   await page.evaluate(()=>syncChat());assert.equal(await page.evaluate(()=>localStorage.getItem(chatOutboxKey())),null);
   history.turns[0]={...history.turns[0],status:'complete',assistant:'Got it.'};await page.evaluate(()=>syncChat());
   assert.equal(await page.locator('.chat-markdown').innerText(),'Got it.');
+  assert.equal(await dots.count(),0);
   assert.equal(await page.evaluate(()=>userNode===document.querySelector('.chat-user-message')&&photoNode===userNode.querySelector('img')&&missing===0),true,'Bubble stays mounted throughout delivery');
   // An older refresh cannot replace a newer completed reply.
   history.turns[0].status='pending';history.turns[0].assistant='';readGate=gate();const stale=readGate;

@@ -78,6 +78,8 @@ final class ChatFlowUITests: XCTestCase {
         }
         send("Hold native \(suffix)")
         XCTAssertTrue(app.buttons["Stop reply"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Queued"].exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Sunday is thinking")).firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.buttons["Send message"].isEnabled)
         send("Hold queued \(suffix)")
         XCTAssertTrue(app.staticTexts["Queued"].waitForExistence(timeout: 5))
