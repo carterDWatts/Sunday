@@ -1,0 +1,1 @@
+Three dots beside the chat character show when Sunday is preparing a reply. Queued appears on messages waiting behind it. Temporary nutrition targets no longer stretch the scale of your progress charts.
