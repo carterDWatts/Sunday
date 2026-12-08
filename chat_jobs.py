@@ -8,6 +8,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from grocery import Store, require
+from chat_trace import ChatAttempt, failure_message, milliseconds
 from chat import Chat
 from chat_intents import FOOD_PREFIX, checked_context, is_old_watch_send
 
@@ -67,6 +68,14 @@ class ChatJobs:
                         else:last_seq+=1;job['seq']=last_seq
                         store.put(db,'chat_job',job['id'],job)
                     if job['status'] in ('queued', 'running'):
+                        if job['status']=='running' and job.get('attempt_count'):
+                            key=f"{job['id']}:{job['attempt_count']}"
+                            attempt=store.get(db,'chat_attempt',key)
+                            if attempt and attempt['status']=='running':
+                                attempt['status']='interrupted'
+                                attempt['events'].append({'stage':'interrupted','at':milliseconds()})
+                                store.put(db,'chat_attempt',key,attempt)
+                        job['queued_at']=milliseconds()
                         job['status'] = 'queued'
                         store.put(db, 'chat_job', job['id'], job)
                         turn = store.get(db, 'chat_turn', job['id'])
@@ -110,6 +119,9 @@ class ChatJobs:
                     require(job['message'] == msg and job['attachment_ids'] == photos and job.get('edit_of') == body.get('edit_of'), 'Message ID already used')
                     if job['status'] == 'failed':
                         job['status'] = 'queued'
+                        job['queued_at']=milliseconds()
+                        job.pop('failure_message',None)
+                        job.pop('failure_details',None)
                         store.put(db, 'chat_job', rid, job)
                 else:
                     if body.get('edit_of'):
@@ -174,19 +186,35 @@ class ChatJobs:
                         control = JobControl(self.lock)
                         self.active[key] = (current['id'], control)
                         current['status'] = 'running'
+                        current['attempt_count']=current.get('attempt_count',0)+1
+                        attempt=ChatAttempt(store,current)
+                        attempt.mark('context',db=db)
+                        control.attempt=attempt
                         store.put(db, 'chat_job', current['id'], current)
                         db.commit()
+                error=None
+                row=None
                 try:
                     control.check()
-                    Chat(store, account, control=control).send(current['id'], current['message'], current['attachment_ids'])
+                    row=Chat(store, account, control=control).send(current['id'], current['message'], current['attachment_ids'])
                     status = 'complete'
                 except Cancelled:
                     status = 'cancelled'
-                except Exception:
+                except Exception as exc:
+                    error=exc
                     status = 'cancelled' if control.cancelled.is_set() else 'failed'
                 with self.lock:
                     with store.connection() as db:
                         latest = store.get(db, 'chat_job', current['id'])
+                        if latest['status']=='cancelled':status='cancelled'
+                        if row and status=='complete':
+                            attempt.mark('saved' if row.get('saved') or row.get('mutation_committed') else 'review' if row.get('proposal') else 'answered',db=db)
+                        if status=='failed':
+                            turn=store.get(db,'chat_turn',current['id'],{})
+                            latest['failure_message']=turn.get('assistant') or failure_message(error,'context')
+                        details=attempt.finish(db,status,error)
+                        if details:
+                            latest['failure_details']=details
                         if latest['status'] != 'cancelled':
                             latest['status'] = status
                             latest['completed_at'] = int(time.time()*1000)

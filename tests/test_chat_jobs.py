@@ -179,6 +179,40 @@ class ChatJobsTest(unittest.TestCase):
         self.assertEqual(len(self.history()),2)
         self.assertEqual(self.history()[0]['assistant'],'Retried')
 
+    def test_failure_trace_and_older_retry_repair(self):
+        import json
+        import subprocess
+        import sys
+        from grocery import ROOT
+        self.store.dispatch('settings', {'request_id': 'auto', 'chat_auto_save': True})
+        invalid={'message':'INTERNAL_TEST_TEXT', 'proposal':{'action':'unknown_private_operation','args':{}}}
+        valid={'message':'Updated.', 'proposal':{'action':'health_log','args':{'date':'2026-11-29','weight_lb':155}}}
+        with self.assertLogs('chat_trace',level='WARNING') as logs, patch.object(Chat,'model',return_value=invalid) as model:
+            self.enqueue('one','private fixture message');self.wait()
+            self.assertEqual(model.call_count,2)
+        turn=self.history()[0]
+        self.assertEqual(turn['status'],'failed')
+        self.assertIn('No change was saved',turn['assistant'])
+        details=turn['failure_details']
+        self.assertEqual((details['stage'],details['reason'],details['attempt']),('validation','unsupported_action',1))
+        self.assertIn(details['reference'],logs.output[0])
+        self.assertNotIn('private',logs.output[0])
+        with patch.object(Chat,'model',side_effect=[{'message':'Hello','proposal':None},invalid,valid]):
+            self.enqueue('two');self.wait()
+            self.enqueue('one','private fixture message');self.wait()
+        self.assertTrue(self.history()[0]['saved'])
+        self.assertNotIn('failure_details',self.history()[0])
+        result=subprocess.check_output([sys.executable,str(ROOT/'chat_trace.py'),str(self.store.path),'--turn',details['reference']],text=True)
+        traces=json.loads(result)
+        self.assertEqual([t['status'] for t in traces],['failed','complete'])
+        self.assertEqual([e['stage'] for e in traces[1]['events']],['context','model','validation','rejected','model_repair','validation','response','save','saved','complete'])
+        self.assertIn('check',traces[0]['events'][-1])
+        summary=json.loads(subprocess.check_output([sys.executable,str(ROOT/'chat_trace.py'),str(self.store.path),'--summary']))
+        self.assertIn({'status':'failed','reason':'unsupported_action','attempts':1},summary)
+        self.assertIn({'status':'complete','reason':None,'attempts':2},summary)
+        for secret in ('private fixture','INTERNAL_TEST_TEXT','unknown_private_operation'):
+            self.assertNotIn(secret,result)
+
     def test_completed_saved_message_cannot_be_unsaved_by_stop(self):
         self.store.dispatch('settings',{'request_id':'auto','chat_auto_save':True})
         with patch.object(Chat,'model',return_value={'message':'Saved','proposal':{'action':'health_log','args':{'date':'2026-11-29','weight_lb':155}}}):
@@ -192,8 +226,8 @@ class ChatJobsTest(unittest.TestCase):
     def test_cancel_during_commit_waits_and_reports_actual_saved_result(self):
         self.store.dispatch('settings',{'request_id':'auto','chat_auto_save':True})
         committing=threading.Event();original=Chat.accept;result=[]
-        def accept(chat,rid):
-            committing.set();self.release.wait(3);return original(chat,rid)
+        def accept(chat,rid,**options):
+            committing.set();self.release.wait(3);return original(chat,rid,**options)
         with patch.object(Chat,'model',return_value={'message':'Saved','proposal':{'action':'health_log','args':{'date':'2026-11-29','weight_lb':155}}}),patch.object(Chat,'accept',accept):
             self.enqueue('one');self.assertTrue(committing.wait(1))
             stop=threading.Thread(target=lambda:result.append(self.jobs.cancel(self.store,'owner','one')));stop.start()

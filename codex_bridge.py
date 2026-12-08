@@ -109,9 +109,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if acquired:LOCK.release()
                     with REQUEST_LOCK:REQUESTS.pop(rid,None)
             body=json.dumps(reply).encode();self.send_response(200)
-        except Exception:
-            body=b'{"error":"The ChatGPT connection could not reply. Check sign-in and subscription access, then retry."}'
-            self.send_response(502)
+        except Exception as error:
+            code=('model_timeout' if isinstance(error,TimeoutError) else
+                  'model_response_invalid' if isinstance(error,ValueError) else 'model_unavailable')
+            body=json.dumps({'code':code,'error':'The model could not complete this reply.'}).encode()
+            self.send_response(504 if code=='model_timeout' else 502)
         self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(body)))
         self.end_headers()
         try:self.wfile.write(body)
