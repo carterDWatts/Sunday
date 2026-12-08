@@ -118,6 +118,9 @@ def item_id(name, state, unit):
     return re.sub('[^a-z0-9]+', '-', f'{name} {kind} {UNITS.get(unit, (unit,))[0]}'.lower()).strip('-')
 
 
+BASE_GROUPED_ACTIONS = {'goal_save','nutrition_target_plan','nutrition_edit','plan_slot','routine_save','health_log','profile_update','scan_save','count','pantry_confirm','stock_change','run_receive','workout_save','workout_preferences','recipe_save','nutrition_preferences','food_log','meal','report_order'}
+
+
 class Store:
     def __init__(self, path):
         self.path = str(path)
@@ -197,7 +200,7 @@ class Store:
     def do_batch_update(self, db, a):
         changes=a.get('changes')
         require(isinstance(changes,list) and 1<=len(changes)<=30,'Choose 1–30 changes')
-        allowed={'goal_save','nutrition_target_plan','nutrition_edit','plan_slot','routine_save','health_log','profile_update','scan_save','count','pantry_confirm','stock_change','run_receive','workout_save','workout_preferences','recipe_save','nutrition_preferences','food_log','meal','report_order'}
+        allowed=BASE_GROUPED_ACTIONS.copy()
         from chat_training import ACTIONS as training_actions
         from endurance import WRITE_ACTIONS
         allowed |= training_actions | WRITE_ACTIONS
@@ -218,7 +221,12 @@ class Store:
                 slot_key=(args.get('date',self.current_day(db)),args.get('slot'))
                 plan=self.get(db,'plan',self.week(slot_key[0]),{'meals':[]})
                 before=next((m for m in plan['meals'] if (m['date'],m['slot'])==slot_key),None)
-            result=getattr(self,'do_'+change['action'])(db,args)
+            try:
+                result=getattr(self,'do_'+change['action'])(db,args)
+            except (Invalid, KeyError) as error:
+                error.grouped_action=change['action']
+                error.grouped_position=len(results)+1
+                raise
             results.append({'action':change['action'],'result':result})
             if change['action']=='plan_slot':
                 plan=self.get(db,'plan',self.week(slot_key[0]),{'meals':[]})
@@ -480,7 +488,9 @@ class Store:
         if not item:
             require(all(a.get(k) for k in ('name', 'unit', 'state')), 'New items need name, unit, and state')
             item = {'item_id': iid, 'name': a['name'], 'unit': a['unit'], 'state': a['state'], 'quantity': None}
-        require(not str(iid).startswith('batch:'), 'Prepared stock is managed through meal events')
+        if str(iid).startswith('batch:'):
+            require(item.get('recipe_snapshot') and item.get('state')=='prepared', 'Unknown prepared batch')
+            require('quantity' in a and 'purchased_package' not in a, 'Give the remaining servings in this batch')
         if 'purchased_package' in a:
             package=a['purchased_package']
             require(isinstance(package,dict) and package.get('unit'),'Package needs quantity and unit')
@@ -499,13 +509,18 @@ class Store:
         return item
 
     def do_stock_change(self, db, a):
-        require(a.get('kind') in ('purchase', 'waste'), 'kind must be purchase or waste')
+        require(a.get('kind') in ('purchase', 'waste', 'remove'), 'Choose purchase, waste, or remove')
         item = self.get(db, 'inventory', a['item_id'])
         if 'expected_inventory' in a:require(item==a['expected_inventory'],'Pantry changed; request an updated proposal')
         require(item is not None, 'Unknown item')
-        qty = convert(number(a['quantity'], 'quantity', 0.000001), a.get('unit', item['unit']), item['unit'])
-        return self.change(db, a['item_id'], -qty if a['kind'] == 'waste' else qty,
-                           a['event_id'], a['kind'])
+        require(item.get('quantity') is not None, 'Count the stock before adjusting it')
+        if a.get('quantity')=='remaining':
+            require(a['kind'] in ('remove','waste'), 'Use remaining only when removing stock')
+            qty=item['quantity']
+        else:
+            qty=convert(number(a.get('quantity'), 'quantity', 0.000001), a.get('unit',item['unit']),item['unit'])
+        delta=qty if a['kind']=='purchase' else -qty
+        return self.change(db,a['item_id'],delta,a['event_id'],a['kind'])
 
     def do_meal(self, db, a):
         eid = a['event_id']

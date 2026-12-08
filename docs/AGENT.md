@@ -41,7 +41,7 @@ Dates use America/Los_Angeles and weeks start Sunday. Delivery timestamps must i
 
 - `count {item_id,quantity,unit?,location?,source?}`: CURRENT physical count. New custom items also need name, unit, state. A post-meal count includes that meal already; don't apply its unresolved historic deduction later.
 - `pantry_confirm {item_id,available:true}`: confirms an unmeasured/to-taste ingredient such as salt. Does not invent quantity or satisfy a measured shortage.
-- `stock_change {event_id,item_id,kind:"purchase"|"waste",quantity,unit?}`: actual in-person purchase or discard. Requires known starting quantity; otherwise ask for resulting total and count it.
+- `stock_change {event_id,item_id,kind:"purchase"|"waste"|"remove",quantity,unit?}`: Adds stock, records explicit waste or removes an item from inventory. Use a numeric amount or "remaining" for removals from known stock. For prepared food, use the batch item ID. A count can also correct its remaining servings. Chat supplies event IDs.
 - `meal {event_id,recipe_id,prepared:1,eaten:1,date?}`: fresh entire meal; prepared/eaten default to one. Returns database nutrition success and stock reconciliation status separately.
 - `meal {event_id,recipe_id,prepared:3,eaten:1}`: cook three, eat one, add two to `batch:<event_id>`.
 - `meal {event_id,mode:"leftover",batch_id:"batch:...",eaten:1}`: consume prepared inventory without raw deductions.

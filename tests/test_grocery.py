@@ -100,6 +100,15 @@ class GroceryTest(unittest.TestCase):
         jobs=self.s.dispatch('nutrition')
         self.assertEqual(sum(j['calories'] for j in jobs),1065)
 
+    def test_prepared_balance_can_be_corrected_and_removed(self):
+        self.call('meal',event_id='pot',recipe_id='7',prepared=6,eaten=2)
+        self.call('count',item_id='batch:pot',quantity=2.5)
+        self.call('stock_change',event_id='clear',item_id='batch:pot',kind='remove',quantity='remaining')
+        self.assertEqual(self.s.dispatch('inventory',{'prepared_only':True}),[])
+        self.assertEqual(len(self.s.dispatch('nutrition')),1)
+        with self.assertRaises(Invalid):
+            self.call('count',item_id='batch:missing',name='New batch',unit='serving',state='prepared',quantity=4)
+
     def test_prepared_batch_eaten_over_several_days(self):
         self.count_recipe()
         self.call('meal',event_id='pot',recipe_id='7',prepared=6,eaten=0,date='2026-11-15')
