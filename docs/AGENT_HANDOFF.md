@@ -1,6 +1,6 @@
 # Sunday development handoff
 
-Updated December 4, 2026, for source version 0.9.15 (41), web shell v234.
+Updated December 8, 2026, for source version 0.9.16 (42), web shell v235.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
@@ -10,6 +10,8 @@ private release receipts under `runtime/`.
 The Mac is the integration/release owner. Server work must be committed and pushed
 on branches, brought into main, and tested in the iOS WebView here before the
 coordinated server/iPhone release. See the cross-machine rules in `AGENTS.md`.
+
+Chat records each delivery attempt in the account database. On a failed message, Details shows its reference. Run `python3 chat_trace.py PATH_TO_ACCOUNT_DB --turn REFERENCE` for the attempts and stages, `--recent-failures` for recent incidents or `--summary` for the past 24 hours. The commands open SQLite read-only. Structured `chat_attempt_failed` service logs carry the same reference. Traces include the release revision, times, action names, validation locations and outcome. Earlier releases recorded only the exception type. Retrying a failed save reuses the request ID. The synthetic model evaluation in `tests/evaluate_prepared_food.py` covers ambiguous batches, removals and explicit waste.
 
 Chat keeps account-specific reply instructions across conversations. The in-app agent can recover agreements from older completed exchanges, revise them, set an end date, or withdraw them. The opt-in synthetic evaluation in `tests/evaluate_reply_instructions.py` exercises this through the configured model.
 

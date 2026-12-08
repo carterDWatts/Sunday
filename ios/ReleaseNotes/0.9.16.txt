@@ -1,0 +1,1 @@
+Chat can remove prepared food or correct remaining servings. Failed replies show what happened and include a reference under Details.
