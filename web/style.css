@@ -1309,3 +1309,7 @@ button.day-stat-target{appearance:none;display:block;align-content:start;text-al
 .weekly-guide-legend .weekly-guide-average i{border-top-style:dotted}
 .weekly-chart .weekly-guide-target{stroke-dasharray:6 4}
 .weekly-chart .weekly-partial{fill-opacity:.55}
+
+.chat-error-details{display:inline-block;vertical-align:middle;margin-inline-start:.75rem;color:var(--muted);font-size:.85rem}
+.chat-error-details summary{cursor:pointer}
+.chat-error-details small{display:block;margin-block:.35rem;line-height:1.5}

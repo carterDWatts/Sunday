@@ -101,6 +101,27 @@ final class ChatFlowUITests: XCTestCase {
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "Chat queue and background reply"; shot.lifetime = .keepAlways; add(shot)
     }
 
+    @MainActor func testFailedMessageShowsReasonAndCanRetry() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18800/__test/start?theme=sunday&test=native-trace"
+        app.launch()
+        let input = app.webViews.textViews.firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 20))
+        let message = "Timeout once " + UUID().uuidString.prefix(6)
+        input.tap()
+        input.typeText(String(message))
+        app.buttons["Send message"].tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if allow.waitForExistence(timeout: 2) { allow.tap() }
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Sunday timed out")).firstMatch.waitForExistence(timeout: 15))
+        app.descendants(matching: .any).matching(identifier: "Details").firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Attempt 1")).firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Retry"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Reply: " + message].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["Retry"].exists)
+    }
+
     @MainActor func testReplySurvivesAppTermination() async throws {
         continueAfterFailure = false
         let app = XCUIApplication()

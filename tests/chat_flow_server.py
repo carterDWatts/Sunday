@@ -22,9 +22,12 @@ def main():
     store=Store(Path(temp.name)/'health.sqlite')
     server=make_server(store,'127.0.0.1',args.port,'http://127.0.0.1:'+str(args.port),'test',dev=True)
     Chat.connection=lambda self:{'name':'Synthetic chat'}
-    gates={};sessions={}
+    gates={};sessions={};failed_once=set()
     def model(self,messages,images=None):
         message=messages[-1]['content']
+        if message.startswith('Timeout once ') and message not in failed_once:
+            failed_once.add(message)
+            raise TimeoutError()
         if message.startswith('Hold until closed '):
             if not gates.setdefault(message,threading.Event()).wait(180):
                 raise TimeoutError('Test did not release the reply after closing the app')
