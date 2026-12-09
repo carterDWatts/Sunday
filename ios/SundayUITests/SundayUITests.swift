@@ -192,7 +192,7 @@ final class SundayUITests: XCTestCase {
         keypad.name = "Custom rest keypad without native keyboard or zoom"
         keypad.lifetime = .keepAlways
         add(keypad)
-        app.buttons["Done"].tap()
+        app.buttons["Hide keyboard"].tap()
         XCTAssertTrue(app.buttons["Delete digit"].waitForNonExistence(timeout: 5))
         complete.tap()
         let progress = app.descendants(matching: .any).matching(identifier: "Rest time remaining").firstMatch
@@ -625,6 +625,33 @@ final class SundayUITests: XCTestCase {
                 XCTAssertEqual(app.textFields["Bench Press set \(index + 1) weight in lb"].value as? String, weight)
                 XCTAssertEqual(app.textFields["Bench Press set \(index + 1) reps"].value as? String, "12")
             }
+            let reps = app.textFields["Bench Press set 2 reps"]
+            reps.tap()
+            let keyboard = app.keyboards.firstMatch
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+            reps.typeText("9")
+            let dismiss = app.buttons["Hide keyboard"]
+            XCTAssertTrue(dismiss.waitForExistence(timeout: 5))
+            XCTAssertTrue(dismiss.isHittable)
+            XCTAssertLessThanOrEqual(dismiss.frame.maxY, keyboard.frame.minY + 2)
+            XCTAssertGreaterThan(dismiss.frame.maxY, keyboard.frame.minY - 35)
+            let editing = XCTAttachment(screenshot: app.screenshot())
+            editing.name = "Workout keyboard dismiss in \(theme)"
+            editing.lifetime = .keepAlways
+            add(editing)
+            dismiss.tap()
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(reps.value as? String, "9")
+            XCTAssertEqual(app.textFields["Bench Press set 2 weight in lb"].value as? String, "28.75")
+            XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "Complete Bench Press set 2").firstMatch.value as? String, "0")
+            let rest = app.buttons["Bench Press set 1 rest time"]
+            rest.tap()
+            XCTAssertTrue(app.buttons["Delete digit"].waitForExistence(timeout: 5))
+            app.buttons["3"].tap()
+            app.buttons["0"].tap()
+            app.buttons["Hide keyboard"].tap()
+            XCTAssertTrue(app.buttons["Delete digit"].waitForNonExistence(timeout: 5))
+            XCTAssertTrue(reps.exists)
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "Hundredths retained in \(theme)"
             shot.lifetime = .keepAlways
@@ -1129,6 +1156,10 @@ final class SundayUITests: XCTestCase {
         shot.name = "Compact rep range above the keyboard"
         shot.lifetime = .keepAlways
         add(shot)
+        app.buttons["Hide keyboard"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(maximum.value as? String, "8")
+        XCTAssertTrue(save.isHittable)
         save.tap()
         XCTAssertTrue(range.waitForExistence(timeout: 5))
         range.tap()

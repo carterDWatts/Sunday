@@ -17,6 +17,13 @@ const base=process.env.SUNDAY_TEST_BASE||'http://127.0.0.1:18794';
    await weight.focus();await page.keyboard.type('35.25');assert.equal(await weight.inputValue(),'35.25','Keyboard focus also starts replacement entry');
    // Typed characters append within the same entry; no reselection on every input event.
    await page.keyboard.type('5');assert.equal(await weight.inputValue(),'35.255');
+   const hide=page.getByRole('button',{name:'Hide keyboard',exact:true});
+   await hide.tap();
+   assert.equal(await weight.evaluate(e=>document.activeElement===e),false);
+   assert.equal(await hide.count(),0);
+   assert.equal(await weight.inputValue(),'35.255');
+   await weight.focus();await hide.focus();await page.keyboard.press('Enter');
+   assert.equal(await hide.count(),0,'Keyboard activation dismisses the control');
    const rows=await page.evaluate(scope=>(scope==='live'?liveWorkout():routineDraft).sets.map(s=>[s.weight,s.reps]),scope);
    assert.deepEqual(rows,[[35.255,10],[28.75,12],[26.25,12]],'Neighboring sets and source precision stay intact');
    const third=page.locator(`[data-${scope}-set="2"][data-key=weight]`);

@@ -170,6 +170,51 @@ document.addEventListener('click',e=>{if(performance.now()<librarySuppressClick)
 document.addEventListener('keydown',e=>{const handle=e.target.closest('[data-drag-template]');if(!handle||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();const layout=workoutLibrary(),id=handle.dataset.dragTemplate,f=layout.folders.find(f=>f.routine_ids.includes(id)),i=f.routine_ids.indexOf(id),j=i+(['ArrowUp','ArrowLeft'].includes(e.key)?-1:1);if(j>=0&&j<f.routine_ids.length){[f.routine_ids[i],f.routine_ids[j]]=[f.routine_ids[j],f.routine_ids[i]];void saveWorkoutLibrary(layout).then(()=>document.querySelector(`[data-drag-template="${CSS.escape(id)}"]`)?.focus())}});
 
 
+// Keep a single dismiss control just above the visible keyboard, inside the active dialog.
+const workoutNumberFields='input[data-live-set],input[data-template-set],#rep-range-form input[inputmode]';
+let workoutKeyboardButton;
+function syncWorkoutKeyboard(){
+ const input=document.activeElement;
+ if(workoutKeyboardButton&&input===workoutKeyboardButton)return;
+ const dialog=input?.matches(workoutNumberFields)&&input.closest('dialog[open]');
+ if(!dialog||!matchMedia('(pointer: coarse)').matches){
+  workoutKeyboardButton?.remove();
+  workoutKeyboardButton=null;
+  return;
+ }
+ const footer=input.closest('#rep-range-form')?.querySelector('footer');
+ const host=footer||dialog;
+ if(workoutKeyboardButton?.parentElement!==host){
+  workoutKeyboardButton?.remove();
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='workout-keyboard-dismiss';
+  if(!footer)button.setAttribute('popover','manual');
+  button.setAttribute('aria-label','Hide keyboard');
+  button.innerHTML=keyboardDownIcon();
+  button.addEventListener('pointerdown',event=>event.preventDefault());
+  button.addEventListener('click',()=>{
+   const field=document.activeElement;
+   if(field===button||field?.matches(workoutNumberFields))field.blur();
+   syncWorkoutKeyboard();
+  });
+  if(footer)footer.insertBefore(button,footer.querySelector('[type=submit]'));
+  else{
+   host.append(button);
+   button.showPopover?.();
+  }
+  workoutKeyboardButton=button;
+ }
+ if(footer)return;
+ const viewport=window.visualViewport;
+ const bottom=viewport?Math.max(0,document.documentElement.clientHeight-viewport.offsetTop-viewport.height):0;
+ workoutKeyboardButton.style.bottom=(bottom+6)+'px';
+}
+document.addEventListener('focusin',syncWorkoutKeyboard);
+document.addEventListener('focusout',()=>requestAnimationFrame(syncWorkoutKeyboard));
+window.visualViewport?.addEventListener('resize',syncWorkoutKeyboard);
+window.visualViewport?.addEventListener('scroll',syncWorkoutKeyboard);
+
 // Rest durations use buttons and a local keypad: no native text field, caret, or iOS focus zoom.
 function restTimeControl(kind,index,seconds,name,hidden=false){return `<div class="template-rest" ${hidden?'hidden':''}><span></span><button type="button" class="rest-time-button" data-${kind}-rest="${index}" data-rest-kind="${kind}" data-rest-index="${index}" aria-label="${E(name)} rest time" aria-expanded="false">${restLabel(seconds??120)}</button><span></span></div>`}
 let restKeypad=null;
@@ -191,7 +236,7 @@ function openRestKeypad(source){
  const kind=source.dataset.restKind,index=Number(source.dataset.restIndex),w=kind==='live'?liveWorkout():routineDraft,row=w?.sets[index];if(!row)return;
  const host=source.closest('.live-workout')||source.closest('.template-sheet'),node=document.createElement('section');
  node.className='rest-keypad';node.setAttribute('role','group');node.setAttribute('aria-label','Rest time keypad');
- node.innerHTML=`<div class="rest-keypad-head"><span>Rest time</span><output aria-label="Rest duration" aria-live="polite">${restLabel(row.rest_seconds??120)}</output><button type="button" data-rest-key="done">Done</button></div><div class="rest-keypad-grid">${['1','2','3','4','5','6','7','8','9'].map(n=>`<button type="button" data-rest-key="${n}">${n}</button>`).join('')}<span></span><button type="button" data-rest-key="0">0</button><button type="button" data-rest-key="delete" aria-label="Delete digit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11v14H9L2 12Z"/><path d="m11 9 6 6m0-6-6 6"/></svg></button></div>`;
+ node.innerHTML=`<div class="rest-keypad-head"><span>Rest time</span><output aria-label="Rest duration" aria-live="polite">${restLabel(row.rest_seconds??120)}</output><button type="button" data-rest-key="done" aria-label="Hide keyboard">${keyboardDownIcon()}</button></div><div class="rest-keypad-grid">${['1','2','3','4','5','6','7','8','9'].map(n=>`<button type="button" data-rest-key="${n}">${n}</button>`).join('')}<span></span><button type="button" data-rest-key="0">0</button><button type="button" data-rest-key="delete" aria-label="Delete digit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11v14H9L2 12Z"/><path d="m11 9 6 6m0-6-6 6"/></svg></button></div>`;
  restKeypad={node,source,kind,index,workout:w.id,draft:routineDraft,account:data.account.id,original:row.rest_seconds??120,digits:'',changed:false};
  source.setAttribute('aria-expanded','true');host.append(node);
  // Only scroll the workout's list, never the whole webview or the sheet header.

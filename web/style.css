@@ -242,7 +242,7 @@ input::placeholder,textarea::placeholder{color:var(--placeholder);opacity:1;font
 /* Eaten intake stays solid; remaining meals extend the same bar softly. */
 .stat-projection-bar{display:block;width:100%;height:4px;margin-top:14px;border-radius:8px;overflow:hidden}.stat-bar-track{fill:var(--line)}.stat-projection-bar .stat-planned-fill{fill:var(--sun);opacity:.32}.stat-projection-bar .stat-eaten-fill{fill:var(--sun)}.stat-forecast{display:block;margin-top:8px;font-size:12px;line-height:1.45;color:var(--muted);font-variant-numeric:tabular-nums}.stat-forecast>span{display:block}.stat-forecast-status{color:var(--ink)}.stat-forecast-status.over-goal{color:#b7463e}[data-theme="evil-winter"] .stat-forecast-status.over-goal{color:var(--winter-red)}
 
-.header-tools{display:flex;align-items:center;gap:2px}.header-tools .keyboard-dismiss{display:none;align-items:center;justify-content:center;width:40px;height:40px;padding:8px}.keyboard-dismiss svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}@media(pointer:coarse){body:has(#chat-message:focus) .header-tools .keyboard-dismiss{display:inline-flex}}.compose-attachments:empty{display:none}
+.header-tools{display:flex;align-items:center;gap:2px}.header-tools .keyboard-dismiss{display:none;align-items:center;justify-content:center;width:40px;height:40px;padding:8px}.keyboard-down-icon{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}@media(pointer:coarse){body:has(#chat-message:focus) .header-tools .keyboard-dismiss{display:inline-flex}}.compose-attachments:empty{display:none}
 
 /* The conversation occupies the visible viewport, including when iOS pans for input. */
 :root{--app-safe-top:env(safe-area-inset-top,0px);--app-safe-bottom:env(safe-area-inset-bottom,0px)}
@@ -1313,3 +1313,13 @@ button.day-stat-target{appearance:none;display:block;align-content:start;text-al
 .chat-error-details{display:inline-block;vertical-align:middle;margin-inline-start:.75rem;color:var(--muted);font-size:.85rem}
 .chat-error-details summary{cursor:pointer}
 .chat-error-details small{display:block;margin-block:.35rem;line-height:1.5}
+
+.workout-keyboard-dismiss{
+ position:fixed;inset:auto max(10px,env(safe-area-inset-right)) 6px auto;margin:0;
+ display:grid;place-items:center;width:44px;height:44px;padding:0;
+ color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:50%;
+ box-shadow:0 2px 8px #0001;touch-action:manipulation;
+}
+.rest-keypad-head [data-rest-key="done"]{display:grid;place-items:center;width:44px;padding:0}
+#rep-range-form .workout-keyboard-dismiss{position:static;flex:none;margin-left:auto;box-shadow:none}
+#rep-range-form .workout-keyboard-dismiss + [type=submit]{margin-left:0}
