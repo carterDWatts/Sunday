@@ -1,0 +1,1 @@
+Adding a warm-up keeps each working set matched to its own last weight, reps and personal best.
