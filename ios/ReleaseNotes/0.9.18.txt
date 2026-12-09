@@ -1,0 +1,1 @@
+Tap the keyboard-down button to keep your number and return to the workout. It also works in templates, rep ranges and rest times.
