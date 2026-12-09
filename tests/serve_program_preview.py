@@ -71,7 +71,13 @@ class Preview(Base):
    for rid,days,values in [('push',3,[(200,8),(170,7),(160,10)]),('pull',2,[(180,7),(180,9),(150,7)]),('push',1,[(120,12),(110,11),(100,10)])]:
     w=call('training_session',mode='start',routine_id=rid)
     for row,(weight,reps) in zip(w['sets'],values):row.update(weight=weight,reps=reps,completed=True)
+    # A one-off warm-up in the PR session and in the latest session never changes Push's template.
+    if rid=='push':
+     w['sets'].insert(0,{**w['sets'][0],'client_set_id':'warmup-'+str(days),'set_type':'warmup','weight':50,'reps':5,'completed':days==3})
     call('training_session',**{**w,'date':(today-timedelta(days=days)).isoformat()},mode='finish',expected_revision=w['revision'])
+   push=routines[0]
+   routines[0]=call('routine_save',id=push['id'],name=push['name'],expected_revision=push['revision'],
+                    sets=[{**row,'exercise_group':'rebuilt-bench'} for row in push['sets']])
   if parse_qs(urlsplit(self.path).query).get('order')==['1']:
    rows=[]
    for name,group,weights in [('Bench Press','bench',[90,100,110]),('Seated Row','row',[70,80]),('Lateral Raise','raise',[20])]:

@@ -41,15 +41,21 @@ async function applyEverySlot(p,target){
   await p.evaluate(()=>{data.settings.unit_system='imperial';redrawTraining()});
   await p.locator('[data-training=add-set]').click();assert.equal(await p.locator('[data-training=apply-previous][data-id="3"]').isDisabled(),true);
   await p.locator('.live-exercise [data-order-kind=set]').last().click();await p.getByRole('button',{name:'Delete set',exact:true}).click();
+  await p.locator('.live-exercise summary').first().click();
+  await p.locator('#action-sheet [data-set-tools=warmup-add]').click();
+  assert.ok(await p.locator('[data-training=apply-previous][data-id="0"]').isDisabled());
+  assert.deepEqual((await p.locator('[data-training=apply-previous]').allTextContents()).slice(1),records.map(([w,r])=>`${w} lb × ${r}`));
   await p.evaluate(async()=>{clearTimeout(trainingDebounce);await queueTrainingSave()});
   const offline=theme==='evil-winter';if(offline)await context.setOffline(true);
-  await p.locator('[data-live-set="2"][data-key=weight]').fill('190');
-  await p.locator('[data-training=complete-set][data-id="2"]').tap();
-  assert.deepEqual(await p.evaluate(()=>liveWorkout().sets.map(s=>s.completed)),[false,false,true]);
+  await p.locator('[data-live-set="3"][data-key=weight]').fill('190');
+  await p.locator('[data-training=complete-set][data-id="3"]').tap();
+  assert.deepEqual(await p.evaluate(()=>liveWorkout().sets.map(s=>s.completed)),[false,false,false,true]);
   await p.locator('[data-training=finish]').click();await p.waitForFunction(()=>!liveWorkout());
+  await p.locator('[data-workout-finish=done]').click();
+  await p.locator('[data-template-update=keep]').click();
   if(!offline)await p.waitForFunction(()=>workoutOutbox().length===0);
-  else await p.evaluate(()=>{const legacy=data.workouts.find(w=>w.pending_sync);legacy.sets[0].set_number=1;delete legacy.sets[0].exercise_set_index;overlayOfflineWorkouts(data)});
-  assert.deepEqual(await p.evaluate(()=>{const w=data.workouts.find(w=>w.day===data.today);return w.sets.map(s=>[s.exercise_set_index??s.set_number-1,s.weight,s.reps])}),[[2,190,10]],'Finishing only set 3 must not turn it into set 1');
+  else await p.evaluate(()=>{const legacy=data.workouts.find(w=>w.pending_sync);legacy.sets[0].set_number=1;delete legacy.sets[0].exercise_set_index;delete legacy.sets[0].performance_set_index;overlayOfflineWorkouts(data)});
+  assert.deepEqual(await p.evaluate(()=>{const w=data.workouts.find(w=>w.day===data.today);return w.sets.map(s=>[s.exercise_set_index??s.set_number-1,s.performance_set_index,s.weight,s.reps])}),[[3,2,190,10]],'Finishing only set 3 must not turn it into set 1');
   await p.getByRole('button',{name:'Train',exact:true}).click();await p.locator('[data-library=options][data-id=push]').click();await p.locator('[data-library=edit]').click();
   await checkPrevious(p,'template',[[200,8],[180,9],[190,10]]);
   if(offline){await context.setOffline(false);await p.evaluate(async()=>await flushOfflineWorkouts());await p.waitForFunction(()=>workoutOutbox().length===0);await p.evaluate(()=>refreshTemplatePrevious());await checkPrevious(p,'template',[[200,8],[180,9],[190,10]])}

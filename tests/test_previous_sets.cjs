@@ -20,7 +20,15 @@ assert.deepEqual(best(),[[200,8],[180,9],[160,10]],'Future entries are excluded'
 context.data.workouts=[run([set(150,8,{set_number:1}),set(140,7,{set_number:3})]),run([set(145,9,{set_number:1,exercise_set_index:1})])];
 assert.deepEqual(best(),[[150,8],[145,9],[140,7]]);
 context.data.workouts=[run([set(999,8,{set_type:'warmup'}),set(140,7),set(130,6,{set_type:'drop'})])];
-assert.deepEqual(best(),[null,[140,7],[130,6]],'Excluded warm-ups still occupy their original row');
+assert.deepEqual(best(),[[140,7],[130,6],null],'A warm-up never shifts working records');
+const mixed=group(4);mixed.sets[1].row.set_type='warmup';
+assert.deepEqual(best(mixed),[[140,7],null,[130,6],null],'Adding a warm-up to the current workout preserves its working records');
+context.data.workouts=[run([set(100,5,{set_number:1,set_type:'warmup'}),set(180,8,{set_number:2}),set(150,6,{set_number:4})]),run([set(185,9),set(165,7),set(135,6)])];
+assert.deepEqual(best(),[[185,9],[165,7],[150,6]],'Warm-ups and skipped work slots in historical and current workouts');
+context.data.workouts=[run([set(90,5,{set_number:1,set_type:'Warm-up'}),set(180,8,{set_number:1}),set(150,6,{set_number:3})])];
+assert.deepEqual(best(),[[180,8],null,[150,6]],'Imported working numbers can restart at one after a warm-up');
+context.data.workouts=[run([set(180,8,{set_number:2,performance_set_index:0}),set(150,6,{set_number:4,performance_set_index:2})])];
+assert.deepEqual(best(),[[180,8],null,[150,6]],'Unfinished warm-up recovered from the saved session layout');
 assert.deepEqual(best(group(3,{set_type:'warmup'})),[null,null,null]);
 context.data.workouts=[run([set(150,8,{completed:false}),set(140,7),set(130,6)])];
 assert.deepEqual(best(),[null,[140,7],[130,6]]);

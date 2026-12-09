@@ -12,9 +12,44 @@ function templateFrame(title,actions,body){const popup=templateScreen!=='editor'
 function openTemplateEditor(){movementTarget='template';if(routineDraft._baseline===undefined){const saved=data.training?.routines?.find(r=>r.id===routineDraft.id);routineDraft._baseline=templateSignature(saved||{name:'',sets:[]})}normaliseTemplate();templateScreen='editor';templateFrame(routineDraft.id?'Edit template':'New template',`<button class="btn small" data-template="save">Save</button>`,`<input class="template-name" id="template-name" aria-label="Template name" placeholder="New template" maxlength="200" value="${E(routineDraft.name)}">${templateGroups().map(templateExercise).join('')}<button class="template-add-exercises" data-template="picker">Add Exercise</button>`);getMovements().then(refreshTemplatePrevious).catch(()=>{})}
 const restLabel=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 function parseRest(text){const raw=text.trim();if(!/^\d{1,4}(:[0-5]\d)?$/.test(raw))return null;const parts=raw.split(':'),seconds=parts.length===2?Number(parts[0])*60+Number(parts[1]):Number(raw.padStart(3,'0').slice(0,-2))*60+Number(raw.slice(-2));return seconds<=3600&&Number(raw.slice(-2))<60?seconds:null}
-// Keep historical positions before filtering warm-ups or incomplete sets.
+// Preserve skipped positions while tracking working sets independently of warm-ups.
 const workoutExerciseKey=row=>row.exercise_group||row.movement_id||row.exercise.trim().replace(/\s+/g,' ').toLowerCase();
-function workoutSetSlots(sets){const counts=new Map();return sets.map(row=>{const key=workoutExerciseKey(row),ordinal=counts.get(key)||0,index=Number.isInteger(row.exercise_set_index)&&row.exercise_set_index>=0?row.exercise_set_index:Number.isInteger(row.set_number)&&row.set_number>0?row.set_number-1:ordinal;counts.set(key,Math.max(ordinal,index)+1);return {...row,exercise_set_index:index}})}
+const isWorkoutWarmup=row=>/warm/i.test(row.set_type||'');
+function workoutSetSlots(sets,history=true){
+ const groups=new Map();
+ return sets.map(row=>{
+  const key=workoutExerciseKey(row),counts=groups.get(key)||{physical:0,warm:0,work:0,separate:false};
+  let physical=counts.physical;
+  if(history&&Number.isInteger(row.exercise_set_index)&&row.exercise_set_index>=0)physical=row.exercise_set_index;
+  else if(history&&Number.isInteger(row.set_number)&&row.set_number>0)physical=row.set_number-1;
+  const warm=isWorkoutWarmup(row);
+  if(history&&!warm&&counts.warm&&physical<counts.physical)counts.separate=true;
+  let slot=warm?counts.warm:Math.max(counts.work,counts.separate?physical:physical-counts.warm);
+  if(history&&Number.isInteger(row.performance_set_index)&&row.performance_set_index>=0)slot=row.performance_set_index;
+  counts.physical=Math.max(counts.physical,physical+1);
+  if(warm)counts.warm=slot+1;else counts.work=slot+1;
+  groups.set(key,counts);
+  return {...row,exercise_set_index:physical,performance_set_index:slot};
+ });
+}
+function matchWorkoutGroups(rows,previous,current){
+ const movement=row=>row.movement_id||row.exercise.trim().toLowerCase();
+ function groups(sets){
+  const result=new Map();
+  for(const row of sets){
+   const id=movement(row);
+   if(!result.has(id))result.set(id,new Set());
+   result.get(id).add(workoutExerciseKey(row));
+  }
+  return result;
+ }
+ const before=groups(previous),after=groups(current);
+ return rows.map(row=>{
+  const key=movement(row),target=after.get(key);
+  if(before.get(key)?.size!==1||target?.size!==1)return row;
+  return {...row,exercise_group:[...target][0]};
+ });
+}
 function previousTemplateSets(g){
  const first=g.sets[0].row,movement=movementCatalogue.find(m=>m.id===first.movement_id),names=new Set([g.name,...(movement?.aliases||[])].map(n=>n.trim().replace(/\s+/g,' ').toLowerCase())),best=[];
  const score=s=>{const reps=Number(s.reps)||0,weight=Number(s.weight)*(s.weight_unit==='kg'?2.2046226218488:1);switch(first.tracking_type){case 'reps':return reps;case 'duration':return Number(s.duration_seconds)||0;case 'distance_duration':return Number(s.distance)*(s.distance_unit==='mi'?1609.344:s.distance_unit==='km'?1000:1)||0;case 'assisted_reps':return s.weight==null||!reps?-Infinity:-weight+reps*.00001;default:return weight>0&&reps>0?weight*(reps===1?1:1+reps/30):-Infinity}};
@@ -23,10 +58,10 @@ function previousTemplateSets(g){
   for(const row of workoutSetSlots(w.sets||[])){
    if(row.completed===false||/(warm|assist)/i.test(row.set_type||''))continue;
    if(row.movement_id&&first.movement_id?row.movement_id!==first.movement_id:!names.has(row.exercise.trim().replace(/\s+/g,' ').toLowerCase()))continue;
-   const slot=row.exercise_set_index;if(score(row)>-Infinity&&(!best[slot]||score(row)>score(best[slot])))best[slot]=row;
+   const slot=row.performance_set_index;if(score(row)>-Infinity&&(!best[slot]||score(row)>score(best[slot])))best[slot]=row;
   }
  }
- return g.sets.map(({row},i)=>/warm/i.test(row.set_type||'')?null:best[i]||null)
+ return workoutSetSlots(g.sets.map(s=>s.row),false).map(row=>isWorkoutWarmup(row)?null:best[row.performance_set_index]||null)
 }
 function previousGroupSet(g,index){return g?previousTemplateSets(g)[g.sets.findIndex(s=>s.index===index)]||null:null}
 function refreshTemplatePrevious(){if(!routineDraft||!$('#modal')?.open)return;for(const g of templateGroups()){const previous=previousTemplateSets(g);document.querySelectorAll(`[data-group="${g.id}"] .template-previous`).forEach(el=>{const i=g.sets.findIndex(s=>s.index===Number(el.dataset.id)),best=previous[i];el.textContent=previousSetText(best);el.disabled=!best;el.setAttribute('aria-label',best?'Apply '+previousSetText(best)+' to '+g.name+' set '+(i+1):'No previous set')})}}
