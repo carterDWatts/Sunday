@@ -55,6 +55,50 @@ class TrainingMemoryTest(unittest.TestCase):
   corrected=self.call('workout_save',session_id=saved['id'],expected_revision=1,date='2026-11-01',activity='Push',sets=[{**saved['sets'][0],'set_number':2}])
   self.assertEqual(2,corrected['sets'][0]['set_number']);self.assertNotIn('exercise_set_index',corrected['sets'][0])
   self.assertNotIn('exercise_set_index',self.s.dispatch('workouts')[0]['sets'][0])
+ def test_unsaved_warmup_and_skipped_set_do_not_shift_working_slots(self):
+  routine=self.routine('A')
+  live=self.call('training_session',mode='start',routine_id=routine['id'])
+  rows=live['sets']
+  for index,row in enumerate(rows):
+   row.update(client_set_id='work-'+str(index),weight=180-index*20,reps=8+index,completed=index!=1)
+  rows.insert(0,{**rows[0],'client_set_id':'warm','set_type':'warmup','weight':60,'completed':False})
+  old=self.call('training_session',**dict(live,mode='finish',expected_revision=live['revision']))
+  self.assertEqual([0,2],[r['performance_set_index'] for r in old['sets']])
+  self.assertEqual([2,4],[r['set_number'] for r in old['sets']])
+  def inputs():
+   effective=self.s.dispatch('training')['routines'][0]
+   return [(r['weight'],r['reps']) for r in effective['sets']]
+  self.assertEqual(inputs(),[(180,8),(100,8),(140,10)])
+  with self.s.connection() as db:self.assertEqual(self.s.get(db,'routine',routine['id']),routine)
+  old['sets'][-1].update(weight=145,reps=11)
+  self.call('workout_save',session_id=old['id'],activity=old['activity'],date=old['day'],sets=old['sets'],expected_revision=1)
+  self.assertEqual(inputs(),[(180,8),(100,8),(145,11)])
+  next_workout=self.call('training_session',mode='start',routine_id=routine['id'])
+  self.assertEqual([(r['weight'],r['reps']) for r in next_workout['sets']],inputs())
+  self.assertEqual([(r['performance_set_index'],r['weight']) for r in next_workout['progression_previous']],[(0,180),(2,145)])
+
+ def test_accepting_inserted_warmup_preserves_independent_working_defaults(self):
+  routine=self.call('routine_save',name='A',sets=[dict(exercise='Press',weight=w,reps=8) for w in [101,102,103]])
+  live=self.call('training_session',mode='start',routine_id=routine['id'])
+  for i,row in enumerate(live['sets']):row.update(weight=180-i*10,completed=i!=2)
+  live['sets'].insert(1,{**live['sets'][0],'set_type':'warmup','weight':80})
+  saved=self.call('training_session',**dict(live,mode='finish',expected_revision=live['revision']))
+  updated=self.call('routine_save',id=routine['id'],expected_revision=1,source_workout_id=saved['id'])
+  self.assertEqual([s['weight'] for s in updated['sets']],[101,None,102,103])
+  next_workout=self.call('training_session',mode='start',routine_id=routine['id'])
+  self.assertEqual([s['weight'] for s in next_workout['sets']],[180,80,170,103])
+
+ def test_recreated_group_uses_same_movement_only_when_unambiguous(self):
+  r=self.routine('A')
+  self.finish(r,[(180,8,True),(150,9,True),(140,10,True)],'2026-11-01')
+  new_rows=[{**row,'exercise_group':'new'} for row in r['sets']]
+  self.call('routine_save',id=r['id'],expected_revision=1,name='A',sets=new_rows)
+  view=self.s.dispatch('training')
+  self.assertEqual([s['weight'] for s in view['routines'][0]['sets']],[180,150,140])
+  self.assertTrue(all(s['exercise_key']=='new' for s in view['previous_sets'][r['id']]))
+  self.call('routine_save',id=r['id'],expected_revision=2,name='A',sets=[*new_rows,{**new_rows[0],'exercise_group':'another'}])
+  self.assertEqual([s['weight'] for s in self.s.dispatch('training')['routines'][0]['sets']],[100,100,100,100])
+
  def test_slots_restart_for_each_exercise_group(self):
   r=self.call('routine_save',name='Pairs',sets=[dict(exercise='Bench',exercise_group=group,weight=100,reps=8,weight_unit='lb') for group in ['a','b','a','b','a','b']])
   saved=self.finish(r,[(110,8,True),(60,8,True),(100,7,False),(55,7,True),(90,6,True),(50,6,False)],'2026-11-01')

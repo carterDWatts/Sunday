@@ -1,6 +1,7 @@
 """Account-scoped routines and resumable training sessions."""
 from datetime import datetime,timezone
 import uuid
+from workouts import exercise_key, set_slots, restore_set_slots
 
 def sets_clean(rows):
  from grocery import require,number
@@ -61,13 +62,20 @@ def routine_save(s,db,a):
   require(run and run.get('routine_id')==rid and run.get('template_sets'),'Finished workout not found for this template')
   require(run.get('template_revision')==old['revision'],'Template changed since this workout started. Review it before making changes.')
   # Carry structure only. Last performed values still come from training_run.
-  defaults={};counts={}
-  for row in old['sets']:
-   key=exercise_key(row);index=counts.get(key,0);counts[key]=index+1;defaults[(key,index)]=row
-  rows=[];counts={}
-  for row in run['template_sets']:
-   row=dict(row);key=exercise_key(row);index=counts.get(key,0);counts[key]=index+1
-   prior=defaults.get((key,index),{})
+  defaults=dict(zip(set_slots(old['sets']),old['sets']))
+  by_id={r['client_set_id']:r for r in old['sets'] if r.get('client_set_id')}
+  # Legacy templates without set IDs can still identify a single retyped row.
+  from collections import Counter
+  old_sizes=Counter(map(exercise_key,old['sets']))
+  new_sizes=Counter(map(exercise_key,run['template_sets']))
+  only_row={exercise_key(r):r for r in old['sets'] if old_sizes[exercise_key(r)]==1}
+  rows=[]
+  for slot,source in zip(set_slots(run['template_sets']),run['template_sets']):
+   row=dict(source)
+   prior=by_id.get(row.get('client_set_id')) or defaults.get(slot)
+   if prior is None and not row.get('client_set_id') and new_sizes[slot[0]]==1:
+    prior=only_row.get(slot[0])
+   prior=prior or {}
    for field in ('weight','reps','duration_seconds','distance'):
     row[field]=prior.get(field)
    for field in ('weight_unit','distance_unit'):
@@ -104,26 +112,50 @@ def routine_delete(s,db,a):
  s.put(db,'training_library','current',layout)
  return {'deleted':rid,'library':layout}
 
-def routine_values(s,db,routine):
- """Carry forward actual completed sets from this routine's latest run only."""
+def last_performed_sets(store,db,run,template_rows):
+ """Use corrected workout history for values and the full layout for skipped slots."""
+ meta=store.get(db,'workout_meta',run['id'],{})
+ if meta.get('revision',1)>1:
+  rows=store.do_workouts(db,{'session_id':run['id']})['sets']
+ else:
+  rows=[dict(row) for row in run['sets']]
+  restore_set_slots({'sets':rows},run)
+ # Editing a template can regenerate group IDs. Use a movement match only
+ # when exactly one group exists on each side, including uncompleted groups.
+ original=run.get('template_sets') or run['sets']
+ def movement_groups(sets):
+  result={}
+  for row in sets:
+   key=row.get('movement_id') or row['exercise'].strip().casefold()
+   result.setdefault(key,set()).add(exercise_key(row))
+  return result
+ before=movement_groups(original)
+ after=movement_groups(template_rows)
+ for row in rows:
+  key=row.get('movement_id') or row['exercise'].strip().casefold()
+  if len(before.get(key,()))==1 and len(after.get(key,()))==1:
+   row['exercise_group']=next(iter(after[key]))
+ for row,slot in zip(rows,set_slots(rows,history=True)):
+  row.update(exercise_key=slot[0],performance_set_index=slot[2],completed=True)
+ return rows
+
+
+def routine_values(s,db,routine,previous_sets=None):
+ """Carry forward actual completed values independently for warm-ups and working sets."""
  from copy import deepcopy
  result=deepcopy(routine)
- runs=[r for r in s.all(db,'training_run') if r.get('routine_id')==routine['id']]
- if not runs:return result
- last=max(runs,key=lambda r:(r['date'],r['finished_at']))
- previous={(r['exercise_key'],r['exercise_set_index']):r for r in last['sets']}
- counts={}
- for row in result['sets']:
-  key=exercise_key(row);index=counts.get(key,0);counts[key]=index+1
-  prior=previous.get((key,index))
+ if previous_sets is None:
+  runs=[r for r in s.all(db,'training_run') if r.get('routine_id')==routine['id']]
+  if not runs:return result
+  previous_sets=last_performed_sets(s,db,max(runs,key=lambda r:(r['date'],r['finished_at'])),routine['sets'])
+ previous=dict(zip(set_slots(previous_sets,history=True),previous_sets))
+ for row,slot in zip(result['sets'],set_slots(result['sets'])):
+  prior=previous.get(slot)
   if prior:
    for field in ('weight','weight_unit','reps','duration_seconds','distance','distance_unit'):
     if field in prior:row[field]=prior[field]
   row['completed']=False
  return result
-
-def exercise_key(row):
- return row.get('exercise_group') or row.get('movement_id') or row['exercise'].strip().casefold()
 
 def session(s,db,a):
  from grocery import require,checked_date
@@ -140,7 +172,7 @@ def session(s,db,a):
   result={'routine_id':routine['id'] if routine else None,'id':str(uuid.uuid4()),'activity':routine['name'] if routine else 'Workout','date':s.current_day(db),'started_at':datetime.now(timezone.utc).isoformat(),'sets':routine['sets'] if routine else [],'revision':1,'template_revision':routine['revision'] if routine else None,'template_baseline':routine}
   # Snapshot actual history separately: targets must never replace remembered inputs.
   runs=[r for r in s.all(db,'training_run') if routine and r.get('routine_id')==routine['id'] and r['date']<=result['date']]
-  result['progression_previous']=max(runs,key=lambda r:(r['date'],r['finished_at']))['sets'] if runs else []
+  result['progression_previous']=last_performed_sets(s,db,max(runs,key=lambda r:(r['date'],r['finished_at'])),routine['sets']) if runs else []
   result['progression_decisions']={}
   from programs import start_context
   result['program_context']=start_context(s,db,result['routine_id'],a.get('path_id'),commit=True)
@@ -176,7 +208,7 @@ def session(s,db,a):
  from programs import completed as program_completed
  program_completed(s,db,result,saved)
  db.execute('DELETE FROM documents WHERE kind=? AND id=?',('active_workout','current'))
- return saved
+ return s.do_workouts(db,{'session_id':saved['id']})
 
 
 def watch_completed_set(store,db,args):

@@ -1163,10 +1163,13 @@ class Store:
         return save(self,db,a)
 
     def do_training(self,db,a):
-        from training import routine_values,library
+        from training import routine_values,library,last_performed_sets
         from programs import overview,start_context
         runs=sorted(self.all(db,'training_run'),key=lambda r:(r['date'],r['finished_at']))
-        return {'previous_sets':{r['routine_id']:r['sets'] for r in runs},'routines':[routine_values(self,db,r) for r in self.all(db,'routine')],'active':self.get(db,'active_workout','current'),'offline_contexts':{r['id']:start_context(self,db,r['id']) for r in self.all(db,'routine')},'library':library(self,db),**overview(self,db)}
+        latest={r['routine_id']:r for r in runs if r.get('routine_id')}
+        routines=self.all(db,'routine')
+        previous={r['id']:last_performed_sets(self,db,latest[r['id']],r['sets']) for r in routines if r['id'] in latest}
+        return {'previous_sets':previous,'routines':[routine_values(self,db,r,previous.get(r['id'],[])) for r in routines],'active':self.get(db,'active_workout','current'),'offline_contexts':{r['id']:start_context(self,db,r['id']) for r in self.all(db,'routine')},'library':library(self,db),**overview(self,db)}
 
     def do_program_save(self,db,a):
         from programs import save

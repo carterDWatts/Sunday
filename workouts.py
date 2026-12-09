@@ -63,17 +63,52 @@ def set_record(row):
  return result
 
 
-def restore_set_slots(workout,run,revision=1):
- """Read original slots from older live runs that numbered completed sets densely.
+def exercise_key(row):
+ return row.get('exercise_group') or row.get('movement_id') or row['exercise'].strip().casefold()
 
- No stored history is changed. Corrected workouts use their explicit set numbers;
- an old snapshot must never override a later edit made to the historical record.
- """
- if not run or revision!=1:return workout
- rows=workout['sets'];remembered=run.get('sets',[])
- if len(rows)!=len(remembered):return workout
- if any(any(row.get(k)!=prior.get(k) for k in ('exercise','exercise_group','client_set_id')) for row,prior in zip(rows,remembered)):return workout
- for row,prior in zip(rows,remembered):
-  index=prior.get('exercise_set_index')
-  if isinstance(index,int) and index>=0 and row.get('set_number')!=index+1:row['exercise_set_index']=index
+
+def set_slots(rows, *, history=False):
+ """Yield (exercise, warm-up, ordinal) within each exercise and set category."""
+ counts={}
+ for row in rows:
+  group=exercise_key(row)
+  warm='warm' in (row.get('set_type') or '').lower()
+  warm_count,work_count,next_physical,separate=counts.get(group,(0,0,0,False))
+  physical=next_physical
+  if history:
+   if row.get('exercise_set_index') is not None:physical=row['exercise_set_index']
+   elif row.get('set_number') is not None:physical=int(row['set_number'])-1
+   # Some imports restart numbering at one after the warm-up rows.
+   if not warm and warm_count and physical<next_physical:separate=True
+  index=warm_count if warm else max(work_count,physical if separate else physical-warm_count)
+  if history and isinstance(row.get('performance_set_index'),int):index=row['performance_set_index']
+  if warm:warm_count=index+1
+  else:work_count=index+1
+  counts[group]=(warm_count,work_count,max(next_physical,physical+1),separate)
+  yield (group,warm,index)
+
+
+def restore_set_slots(workout,run,revision=1):
+ """Recover slot positions, including skipped warm-ups, from the full live layout."""
+ if not run:return workout
+ from collections import defaultdict
+ by_group=defaultdict(list)
+ originals=defaultdict(list)
+ layout_slots=defaultdict(list)
+ for row in workout['sets']:by_group[exercise_key(row)].append(row)
+ for prior in run.get('sets',[]):originals[exercise_key(prior)].append(prior)
+ layout=run.get('template_sets',[])
+ for row,(key,warm,slot) in zip(layout,set_slots(layout)):
+  if row.get('completed'):layout_slots[key].append(slot)
+ for group,rows in by_group.items():
+  remembered=originals[group]
+  if len(rows)!=len(remembered):continue
+  identity=('exercise','client_set_id','set_type') if revision==1 else ('exercise','client_set_id','set_type','set_number')
+  if any(any(row.get(k)!=prior.get(k) for k in identity) for row,prior in zip(rows,remembered)):continue
+  slots=layout_slots[group]
+  for i,(row,prior) in enumerate(zip(rows,remembered)):
+   index=prior.get('exercise_set_index')
+   if revision==1 and isinstance(index,int) and index>=0 and row.get('set_number')!=index+1:
+    row['exercise_set_index']=index
+   if len(slots)==len(rows):row['performance_set_index']=slots[i]
  return workout
