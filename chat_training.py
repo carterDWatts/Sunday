@@ -59,11 +59,10 @@ def prepare(store, changes, context, request_id):
                             effective = routine_values(store, db, old)
                             args.setdefault('name', old['name']); args.setdefault('sets', effective['sets'])
                             # Prescriptions belong in coaching notes, never in remembered inputs.
-                            from training import exercise_key
+                            from training import exercise_key, set_slots
                             previous = {}
                             for row in effective['sets']:
                                 previous.setdefault(exercise_key(row), []).append(row)
-                            counts = {}
                             for row in args['sets']:
                                 # Reuse identity when a model omits the UI's grouping metadata.
                                 candidates = [r for r in effective['sets'] if
@@ -74,10 +73,20 @@ def prepare(store, changes, context, request_id):
                                     if len(groups) == 1:
                                         for field in ('exercise_group', 'movement_id', 'tracking_type'):
                                             if field in candidates[0]: row.setdefault(field, candidates[0][field])
-                                key = exercise_key(row); index = counts.get(key, 0); counts[key] = index + 1
+                            # Preserve a stored type on edits that keep the existing layout.
+                            from collections import Counter
+                            sizes = Counter(map(exercise_key, args['sets']))
+                            positions = Counter()
+                            for row in args['sets']:
+                                key = exercise_key(row)
                                 prior = previous.get(key, [])
-                                if prior:
-                                    remembered = prior[min(index, len(prior)-1)]
+                                if len(prior) == sizes[key] and prior[positions[key]].get('set_type'):
+                                    row.setdefault('set_type', prior[positions[key]]['set_type'])
+                                positions[key] += 1
+                            by_slot = dict(zip(set_slots(effective['sets']), effective['sets']))
+                            for row, slot in zip(args['sets'], set_slots(args['sets'])):
+                                remembered = by_slot.get(slot)
+                                if remembered:
                                     for field in ('weight', 'weight_unit', 'reps', 'duration_seconds', 'distance', 'distance_unit'):
                                         if field in remembered: row[field] = remembered[field]
                                     for field in ('rest_seconds','rep_range','set_type','superset_id'):

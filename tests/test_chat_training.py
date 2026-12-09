@@ -80,6 +80,14 @@ class ChatTrainingTest(unittest.TestCase):
         self.send('program_save',{'id':p['id'],'reset_days':None})
         self.assertIsNone(self.s.dispatch('training')['programs'][0]['reset_days'])
 
+    def test_inserting_warmup_through_chat_keeps_working_slot_values(self):
+        original=self.r['sets']
+        proposed=[{**original[0],'set_type':'warmup'},*original]
+        self.send('routine_save',{'id':self.r['id'],'sets':proposed},message='Add a warm-up before the working sets')
+        rows=self.s.dispatch('training')['routines'][0]['sets']
+        self.assertIsNone(rows[0]['weight'])
+        self.assertEqual([(r['weight'],r['reps']) for r in rows[1:]],[(r['weight'],r['reps']) for r in original])
+
     def test_progression_never_prefills_future_weights_or_reps(self):
         w=self.call('training_session',mode='start',routine_id=self.r['id'])
         done=[{**r,'weight':105,'reps':r['reps']+1,'completed':True} for r in w['sets']]
