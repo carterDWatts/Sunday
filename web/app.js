@@ -1079,12 +1079,22 @@ function selectWorkoutValue(input){
  requestAnimationFrame(()=>{if(workoutValueSelection===selection&&document.activeElement===input)input.select()});
 }
 document.addEventListener('focusin',e=>selectWorkoutValue(e.target));
+// WebKit may place its caret after click dispatch. Restore the highlight before
+// the first edit, including digits entered before the next animation frame.
+document.addEventListener('selectionchange',()=>{
+ const input=workoutValueSelection?.input;
+ if(input&&document.activeElement===input&&(input.selectionStart!==0||input.selectionEnd!==input.value.length))input.select();
+});
 for(const event of ['input','focusout'])document.addEventListener(event,e=>{if(workoutValueSelection?.input===e.target)workoutValueSelection=null});
-document.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))workoutValueSelection=null});
-// Own only a tap: native pointer handling otherwise restores a caret after selection.
-// Dragging still reaches the existing scroll and swipe recognizers.
+document.addEventListener('keydown',e=>{
+ if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))workoutValueSelection=null;
+ else if(workoutValueSelection?.input===e.target)e.target.select();
+});
+// A touch or pen tap must activate the input natively to open the iOS keyboard.
+// For a mouse, defer focus until release so dragging a set can still reveal Delete.
 document.addEventListener('pointerdown',e=>{
- workoutValueClick=null;workoutValuePress=null;if(!e.target.matches?.(workoutValueSelector)||e.button!==0||!e.isPrimary)return;
+ workoutValueClick=null;workoutValuePress=null;
+ if(e.pointerType!=='mouse'||!e.target.matches?.(workoutValueSelector)||e.button!==0||!e.isPrimary)return;
  workoutValuePress={input:e.target,id:e.pointerId,x:e.clientX,y:e.clientY};e.preventDefault();
 },true);
 document.addEventListener('pointermove',e=>{const p=workoutValuePress;if(p?.id===e.pointerId&&Math.hypot(e.clientX-p.x,e.clientY-p.y)>8)p.cancelled=true},true);

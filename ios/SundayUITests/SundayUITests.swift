@@ -450,24 +450,42 @@ final class SundayUITests: XCTestCase {
             app.launch()
             XCTAssertTrue(app.buttons["Train"].waitForExistence(timeout: 25))
             app.buttons["Train"].tap()
+            let keyboard = app.keyboards.firstMatch
+            func tapOnce(_ field: XCUIElement) {
+                field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "A single tap must present the number pad")
+            }
+            func dismiss() {
+                app.buttons["Hide keyboard"].tap()
+                XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+            }
+            app.buttons["Options for Push"].tap()
+            app.buttons["Edit template"].tap()
+            let templateReps = app.textFields["Bench Press set 1 reps"]
+            tapOnce(templateReps)
+            app.typeText("9")
+            XCTAssertEqual(templateReps.value as? String, "9")
+            dismiss()
+            app.buttons["Close template"].tap()
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Push")).firstMatch.tap()
             app.buttons["Start workout"].tap()
             let weight = app.textFields["Bench Press set 1 weight in lb"]
             let reps = app.textFields["Bench Press set 1 reps"]
             XCTAssertTrue(weight.waitForExistence(timeout: 5))
-            weight.tap()
-            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+            tapOnce(weight)
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "Selected weight ready for replacement in \(theme)"
             shot.lifetime = .keepAlways
             add(shot)
             weight.typeText("32.75")
             XCTAssertEqual(weight.value as? String, "32.75")
-            weight.tap()
+            dismiss()
+            tapOnce(weight)
             weight.typeText("40.25")
             XCTAssertEqual(weight.value as? String, "40.25")
-            reps.tap()
-            reps.typeText("8")
+            dismiss()
+            tapOnce(reps)
+            app.typeText("8")
             XCTAssertEqual(reps.value as? String, "8")
             reps.tap()
             reps.typeText(XCUIKeyboardKey.delete.rawValue)

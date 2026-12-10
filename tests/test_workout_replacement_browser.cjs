@@ -9,7 +9,17 @@ const base=process.env.SUNDAY_TEST_BASE||'http://127.0.0.1:18794';
   async function entry(scope){
    const weight=page.locator(`[data-${scope}-set="0"][data-key=weight]`),reps=page.locator(`[data-${scope}-set="0"][data-key=reps]`);
    // Keyboard typing deliberately avoids fill(), which would select all on its own.
-   await weight.tap();assert.deepEqual(await weight.evaluate(e=>[e.selectionStart,e.selectionEnd]),[0,5]);await page.keyboard.type('32.75');assert.equal(await weight.inputValue(),'32.75');
+   const touchEvents=await weight.evaluateHandle(input=>{
+    const events=[];
+    for(const name of ['pointerdown','pointerup','click']) window.addEventListener(name,e=>{
+     if(e.target===input)events.push([name,e.defaultPrevented]);
+    },{once:true});
+    return events;
+   });
+   await weight.tap();
+   assert.deepEqual(await touchEvents.jsonValue(),[['pointerdown',false],['pointerup',false],['click',false]],'A touch tap reaches native input activation');
+   await page.waitForFunction(input=>input.selectionStart===0&&input.selectionEnd===input.value.length,await weight.elementHandle(),{timeout:1500});
+   await page.keyboard.type('32.75');assert.equal(await weight.inputValue(),'32.75');
    await weight.tap();await page.keyboard.type('40.25');assert.equal(await weight.inputValue(),'40.25','A second tap on the focused field also replaces');
    await reps.tap();await page.keyboard.type('8');assert.equal(await reps.inputValue(),'8');
    await reps.tap();await page.keyboard.press('Backspace');assert.equal(await reps.inputValue(),'');
