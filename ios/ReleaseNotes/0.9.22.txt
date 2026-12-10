@@ -1,0 +1,1 @@
+Tap a reply notification to read Sunday’s message immediately, even if you lose your connection after it arrives. The lock screen keeps the message private.
