@@ -1,6 +1,6 @@
 # Sunday development handoff
 
-Updated December 9, 2026, for source version 0.9.20 (46), web shell v239.
+Updated December 10, 2026, for source version 0.9.21 (47), web shell v239.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
@@ -12,6 +12,8 @@ on branches, brought into main, and tested in the iOS WebView here before the
 coordinated server/iPhone release. See the cross-machine rules in `AGENTS.md`.
 
 Workout history preserves physical set numbers and derives separate warm-up and working-set positions. Carry-forward uses the latest completed values for the template. Previous compares the same working-set position across sessions. Older live runs recover skipped warm-ups from the saved workout layout.
+
+The subscription chat adapter uses GPT-6.2 Astra with high reasoning effort. Chat derives its advertised actions from the same set used in proposal validation. Run `tests/evaluate_chat_reasoning.py` for a synthetic comparison, a corrected premise, a simple save, and a workout template that requires clarification.
 
 Chat records each delivery attempt in the account database. On a failed message, Details shows its reference. Run `python3 chat_trace.py PATH_TO_ACCOUNT_DB --turn REFERENCE` for the attempts and stages, `--recent-failures` for recent incidents or `--summary` for the past 24 hours. The commands open SQLite read-only. Structured `chat_attempt_failed` service logs carry the same reference. Traces include the release revision, times, action names, validation locations and outcome. Earlier releases recorded only the exception type. Retrying a failed save reuses the request ID. The synthetic model evaluation in `tests/evaluate_prepared_food.py` covers ambiguous batches, removals and explicit waste.
 
