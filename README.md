@@ -16,7 +16,7 @@ The native redesign under `ios/Sunday/Native` is retained as inactive source and
 
 ## Local development
 
-Use Python 3.12 or newer. The core server and Python tests use the standard library. PDF processing additionally requires PyMuPDF; speech-worker dependencies are in `requirements-voice.txt`.
+Use Python 3.12 or newer. The core server uses the standard library. Encrypted reply notification tests use the same cryptography dependency as APNs delivery (included in the server image). PDF processing additionally requires PyMuPDF; speech-worker dependencies are in `requirements-voice.txt`.
 
 ```sh
 python3 web.py --dev --host 127.0.0.1 --origin http://localhost:8766

@@ -1,6 +1,8 @@
-"""Account-bound APNs delivery. Payloads contain no conversation or health details."""
+"""Account-bound APNs delivery with generic alerts and session-encrypted chat replies."""
 import base64
 import hashlib
+import hmac
+import secrets
 import json
 import logging
 import os
@@ -42,17 +44,24 @@ class APNs:
         self.token = content+'.'+encode(r.to_bytes(32, 'big')+s.to_bytes(32, 'big'))
         return self.token
 
-    def send(self, device, turn_id):
+    @staticmethod
+    def payload(device, turn_id, extra=None):
+        payload = {'aps': {'alert': {'title': 'Sunday', 'body': 'You have an update from Sunday.' if turn_id.startswith('cardio-coach:') else 'Your reply is ready.'},
+                           'sound': 'default', 'thread-id': 'sunday-chat'},
+                   'kind': 'chat-reply', 'turn_id': turn_id, 'account_id': device['account'], **(extra or {})}
+        if 'reply_ticket' in payload:
+            payload['aps']['mutable-content'] = 1
+        return json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode()
+
+    def send(self, device, turn_id, extra=None):
         import httpx
         host = 'api.sandbox.push.apple.com' if device['environment'] == 'development' else 'api.push.apple.com'
         headers = {'authorization': 'bearer '+self.authorization(), 'apns-topic': self.topic,
-                   'apns-push-type': 'alert', 'apns-priority': '10',
+                   'content-type': 'application/json', 'apns-push-type': 'alert', 'apns-priority': '10',
                    'apns-expiration': str(int(time.time()+3600)), 'apns-collapse-id': digest(turn_id)}
-        payload = {'aps': {'alert': {'title': 'Sunday', 'body': 'You have an update from Sunday.' if turn_id.startswith('cardio-coach:') else 'Your reply is ready.'},
-                           'sound': 'default', 'thread-id': 'sunday-chat'},
-                   'kind': 'chat-reply', 'turn_id': turn_id, 'account_id': device['account']}
         with httpx.Client(http2=True, timeout=10) as client:
-            response = client.post('https://'+host+'/3/device/'+device['token'], headers=headers, json=payload)
+            response = client.post('https://'+host+'/3/device/'+device['token'], headers=headers,
+                                   content=self.payload(device, turn_id, extra))
         reason = response.json().get('reason', '') if response.content and response.status_code != 200 else ''
         return response.status_code, reason
 
@@ -72,12 +81,21 @@ class PushService:
         require(isinstance(device_id, str) and re.fullmatch(r'[A-Za-z0-9-]{16,80}', device_id), 'Invalid device ID')
         require(body.get('environment') in ('development', 'production'), 'Invalid notification environment')
         key = digest(device_id)
+        reply_key = None
+        if body.get('reply_delivery') == 1:
+            material = hmac.digest(session.encode(), ('sunday/chat-reply/v1/'+device_id).encode(), 'sha256')
+            reply_key = base64.b64encode(material).decode()
+
         with self.root.connection() as db:
             # A token can have only one account/session owner, including after reinstall.
             db.execute("DELETE FROM documents WHERE kind='push_device' AND json_extract(body,'$.token')=? AND id<>?", (token, key))
+            old = self.root.get(db, 'push_device', key, {})
+            same_subscription = (old.get('session') == digest(session) and old.get('account') == account and
+                                 old.get('enabled') and body.get('enabled') is True)
+            registered = old['registered_at'] if same_subscription else time.time()
             self.root.put(db, 'push_device', key, {'id': key, 'account': account, 'session': digest(session),
                 'token': token, 'environment': body['environment'], 'enabled': body.get('enabled') is True,
-                'registered_at': time.time()})
+                'registered_at': registered, 'reply_key': reply_key})
             db.commit()
         self.wake()
         return {'enabled': self.sender.enabled and body.get('enabled') is True, 'configured': self.sender.enabled}
@@ -86,6 +104,41 @@ class PushService:
         with self.root.connection() as db:
             db.execute("DELETE FROM documents WHERE kind='push_device' AND json_extract(body,'$.session')=?", (digest(session),))
             db.commit()
+
+    def reply_delivery(self, device, turn):
+        if not device.get('reply_key') or not turn or turn.get('status') != 'complete' or not turn.get('assistant'):
+            return {}
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        snapshot = {k: turn[k] for k in ('id', 'seq', 'status', 'user', 'assistant', 'source', 'attachment_ids',
+                                          'meal_cards', 'workout_cards') if k in turn}
+        plaintext = json.dumps({'account': device['account'], 'turn': snapshot},
+                               ensure_ascii=False, separators=(',', ':')).encode()
+        nonce = os.urandom(12)
+        cipher = AESGCM(base64.b64decode(device['reply_key']))
+        box = base64.b64encode(nonce + cipher.encrypt(nonce, plaintext, None)).decode()
+        if len(APNs.payload(device, turn['id'], {'reply_box': box})) <= 4096:
+            return {'reply_box': box}
+        # The extension can retrieve only this ciphertext. Decryption requires the signed-in phone.
+        ticket = secrets.token_urlsafe(32)
+        with self.root.connection() as db:
+            self.root.put(db, 'push_reply_box', digest(ticket), {
+                'device': device['id'], 'session': device['session'], 'expires': time.time()+3600, 'box': box})
+            db.commit()
+        return {'reply_ticket': ticket}
+
+    def encrypted_reply(self, ticket):
+        if not re.fullmatch(r'[A-Za-z0-9_-]{43}', ticket):
+            return None
+        with self.root.connection() as db:
+            notice = self.root.get(db, 'push_reply_box', digest(ticket))
+            if not notice or notice['expires'] <= time.time():
+                return None
+            device = self.root.get(db, 'push_device', notice['device'])
+            if not device or not device['enabled'] or device['session'] != notice['session']:
+                return None
+            session = db.execute('SELECT 1 FROM web_sessions WHERE digest=? AND user_id=? AND expires>?',
+                                 (notice['session'], device['account'], time.time())).fetchone()
+            return {'reply_box': notice['box']} if session else None
 
     def read(self, store, body):
         ids = body.get('turn_ids')
@@ -119,6 +172,8 @@ class PushService:
             return
         now = time.time()
         with self.root.connection() as db:
+            db.execute("DELETE FROM documents WHERE kind='push_reply_box' AND json_extract(body, '$.expires') <= ?", (now,))
+            db.commit()
             devices = self.root.all(db, 'push_device')
         for device in devices:
             with self.root.connection() as db:
@@ -135,10 +190,11 @@ class PushService:
                 with store.connection() as db:
                     notice = store.get(db, 'push_notice', notice_id, {})
                     read = store.get(db, 'chat_read', job['id'])
-                if read or notice.get('done') or notice.get('retry_at', 0) > now:
-                    continue
+                    if read or notice.get('done') or notice.get('retry_at', 0) > now:
+                        continue
+                    turn = store.get(db, 'chat_turn', job['id']) if device.get('reply_key') else None
                 try:
-                    status, reason = self.sender.send(device, job['id'])
+                    status, reason = self.sender.send(device, job['id'], self.reply_delivery(device, turn))
                 except Exception:
                     status, reason = 503, 'ConnectionError'
                 attempts = notice.get('attempts', 0)+1

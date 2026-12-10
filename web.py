@@ -285,6 +285,10 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                                'calories': daily.get('calories') or 0, 'protein': daily.get('protein_g') or 0,
                                'calorieGoal': goals.get('calorie_goal'), 'proteinGoal': goals.get('protein_goal_g')}
                 return self.send(200, summary)
+            if path == '/api/chat/notification-reply':
+                scheme, _, ticket = self.headers.get('Authorization', '').partition(' ')
+                envelope = push.encrypted_reply(ticket) if scheme == 'Bearer' else None
+                return self.send(200, envelope) if envelope else self.send(404, {'error': 'Reply unavailable'})
             if path=='/api/chat/attachment':
                 if not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
                 from attachments import get,decode
