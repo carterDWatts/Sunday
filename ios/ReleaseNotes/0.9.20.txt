@@ -1,0 +1,1 @@
+Workout rest timers ring a two-strike boxing bell through your selected audio output, including while the phone is locked. If headphones disconnect during a rest, the bell stays off the phone speaker.
