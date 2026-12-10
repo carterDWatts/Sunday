@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from grocery import Store,Invalid
-from chat import Chat
+from chat import Chat, CHAT_PROPOSAL_ACTIONS
 
 class ChatTest(unittest.TestCase):
  def setUp(self):
@@ -48,6 +48,8 @@ class ChatTest(unittest.TestCase):
    self.chat.send('two','What can you do?')
    for call in model.call_args_list:
     messages=call.args[0]
+    advertised = messages[0]['content'].split('Supported actions: ', 1)[1].split('.', 1)[0]
+    self.assertEqual(set(advertised.split(', ')), CHAT_PROPOSAL_ACTIONS)
     self.assertIn('Sunday–Saturday',messages[0]['content'])
     self.assertIn('Sheets are frozen',messages[0]['content'])
     self.assertIn('Do not use emojis',messages[0]['content'])

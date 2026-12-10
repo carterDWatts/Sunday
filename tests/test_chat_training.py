@@ -230,7 +230,12 @@ class ChatTrainingTest(unittest.TestCase):
         for text in ('ACSM 2026','38970765','coaching_notes','never a future prescribed weight','program_activate'):
             self.assertIn(text,system)
         context=json.loads(self.model_messages[1]['content'].split(': ',1)[1])
-        self.assertTrue(any(m['id']==self.movement['id'] for m in context['movement_catalogue']))
+        catalogue = context['movement_catalogue']
+        decoded = [dict(zip(catalogue['columns'], row)) for row in catalogue['rows']]
+        self.assertEqual(decoded, [{key: move[key] for key in catalogue['columns']}
+                                   for move in self.s.dispatch('movements', {})])
+        self.assertIn('aliases', catalogue['columns'])
+        self.assertTrue(any(move['id'] == self.movement['id'] for move in decoded))
         self.assertIn('program_state',context['training'])
 
 

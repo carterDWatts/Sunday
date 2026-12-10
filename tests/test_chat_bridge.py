@@ -26,6 +26,7 @@ Path(sys.argv[1]).write_text(json.dumps({'message': messages[-1]['content']}))
         native = subprocess.Popen
 
         def spawn(command, **kwargs):
+            self.assertIn('model_reasoning_effort="high"', command)
             output = command[command.index('--output-last-message') + 1]
             return native([sys.executable, '-c', reader, output], **kwargs)
 

@@ -1,0 +1,85 @@
+"""Opt-in multi-turn reasoning check through real Sunday chat with a disposable account."""
+import argparse
+from functools import partial
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from evaluate_cardio_agent import remote_model
+from chat import Chat
+from grocery import Store
+
+
+def amounts(text):
+    return set(re.findall(r'\b\d+\b', text.replace(',', '')))
+
+
+def evaluate(chat):
+    def discuss(key, question, expected):
+        turn = chat.send(key, question)
+        reply = turn['assistant']
+        print(f'{key}: {reply}', flush=True)
+        assert not turn.get('proposal') and not turn.get('saved'), turn
+        assert expected <= amounts(reply), f'{key} missing {expected - amounts(reply)}'
+        assert not chat.store.dispatch('nutrition', {})
+
+    original_targets = chat.store.dispatch('nutrition_targets', {})
+    discuss('budget',
+            "Talk this through with me, just hypothetically. My seven-day trip budget is "
+            "16,100 calories. Monday through Thursday totaled 8,400. I'd like 3,000 Saturday. "
+            "How would splitting the rest evenly compare with keeping Sunday at 2,250? "
+            "What would Friday look like in each case?",
+            {'2350', '2450'})
+    discuss('correction',
+            "Actually Thursday was 300 higher than I thought. If I keep both weekend figures "
+            "from the second option, where does Friday land? And if I keep Friday from that "
+            "original option instead, how much would Saturday have to give up? Sunday stays put.",
+            {'2150', '300', '2700'})
+    assert chat.store.dispatch('nutrition_targets', {}) == original_targets
+    turn = chat.send('log', 'Back to today. Log a yogurt, 230 cal and 17 g protein.')
+    print(f"log: {turn['assistant']}", flush=True)
+    entries = chat.store.dispatch('nutrition', {})
+    assert turn.get('saved') and len(entries) == 1, turn
+    assert entries[0]['calories'] == 230 and entries[0]['protein_g'] == 17, entries
+    assert len(turn['assistant'].split()) <= 30, turn['assistant']
+
+    turn = chat.send('template', 'Save a lifting template called Travel Pair. One working set each '
+                     'of Seated Row (Cable) and Lateral Raise (Cable), in that order, 8–12 reps each. '
+                     'Leave it unstarted. How do their muscle targets differ?')
+    reply = turn['assistant']
+    print(f'template: {reply}', flush=True)
+    assert not turn.get('proposal') and not turn.get('saved'), turn
+    assert not chat.store.dispatch('training', {})['routines']
+    assert '?' in reply and re.search(r'increment|step|jump|smallest|plate', reply, re.I), reply
+    assert re.search(r'back|lats|rhomboid|trapezius', reply, re.I), reply
+    assert re.search(r'delt|shoulder', reply, re.I), reply
+
+    turn = chat.send('increments', 'Both cable stacks go up in 5 lb steps.')
+    print(f"increments: {turn['assistant']}", flush=True)
+    training = chat.store.dispatch('training', {})
+    routine, = training['routines']
+    assert turn.get('saved') and routine['name'] == 'Travel Pair' and not training['active'], turn
+    catalogue = {move['name']: move['id'] for move in chat.store.dispatch('movements', {})}
+    assert [row['movement_id'] for row in routine['sets']] == [
+        catalogue['Seated Row (Cable)'], catalogue['Lateral Raise (Cable)']]
+    for row in routine['sets']:
+        assert row['rep_range'] == {'min': 8, 'max': 12, 'increment': 5, 'unit': 'lb'}, row
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for option in ('ssh-host', 'container', 'connection-account'):
+        parser.add_argument('--' + option, required=True)
+    args = parser.parse_args()
+    with TemporaryDirectory(prefix='sunday-reasoning-') as directory:
+        store = Store(Path(directory) / 'synthetic.sqlite')
+        store.dispatch('settings', {'request_id': 'setup', 'chat_auto_save': True})
+        chat = Chat(store, 'synthetic')
+        with patch.object(chat, 'connection', return_value={'provider': 'codex'}), \
+             patch.object(chat, 'model', side_effect=partial(remote_model, args)):
+            evaluate(chat)
+
+
+if __name__ == '__main__':
+    main()
