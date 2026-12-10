@@ -11,6 +11,7 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
     private var workoutBridge: SundayWorkoutBridge?
     private var voiceBridge: SundayVoiceBridge?
     private var authSession: ASWebAuthenticationSession?
+    private var replyReader: UIView?
     private let progress = UIActivityIndicatorView(style: .medium)
     private let retryStack = UIStackView()
     private let networkMonitor = NWPathMonitor()
@@ -47,6 +48,7 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
             webView?.evaluateJavaScript("if (typeof data !== 'undefined' && data) void refreshNavigation().then(() => publishWatchToday())", completionHandler: nil)
         }
         SundayReplyNotifications.shared.webView = webView
+        SundayReplyNotifications.shared.showLocalReply = { [weak self] text in self?.showNotificationReply(text) }
         voiceBridge = SundayVoiceBridge(webView: webView)
         workoutBridge = SundayWorkoutBridge(webView: webView)
         webView.navigationDelegate = self
@@ -100,6 +102,7 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
         networkMonitor.start(queue: DispatchQueue(label: "Sunday.connection"))
         NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
         loadSunday()
+        SundayReplyNotifications.shared.deliver()
     }
 
     deinit { networkMonitor.cancel(); NotificationCenter.default.removeObserver(self) }
@@ -114,6 +117,46 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
         request.timeoutInterval = 30
         webView.load(request)
     }
+    // A cold WebView can be offline or still loading its shell. Keep the delivered
+    // reply readable until the conversation acknowledges that exact turn.
+    private func showNotificationReply(_ text: String?) {
+        guard let text else { dismissReplyReader(); return }
+        if let reader = replyReader, let body = reader.viewWithTag(1) as? UITextView {
+            if body.text != text { body.text = text }
+            return
+        }
+        let reader = UIView()
+        reader.backgroundColor = themeColor
+        let body = UITextView()
+        body.tag = 1
+        body.isEditable = false
+        body.backgroundColor = .clear
+        body.font = .preferredFont(forTextStyle: .body)
+        body.adjustsFontForContentSizeCategory = true
+        body.text = text
+        let close = UIButton(type: .close)
+        close.accessibilityLabel = "Close reply"
+        close.addTarget(self, action: #selector(closeLocalReply), for: .touchUpInside)
+        for item in [reader, body, close] { item.translatesAutoresizingMaskIntoConstraints = false }
+        view.addSubview(reader)
+        reader.addSubview(body)
+        reader.addSubview(close)
+        let safe = reader.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            reader.topAnchor.constraint(equalTo: view.topAnchor), reader.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            reader.leadingAnchor.constraint(equalTo: view.leadingAnchor), reader.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            close.topAnchor.constraint(equalTo: safe.topAnchor, constant: 8), close.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -14),
+            close.heightAnchor.constraint(equalToConstant: 44), close.widthAnchor.constraint(equalToConstant: 44),
+            body.topAnchor.constraint(equalTo: close.bottomAnchor), body.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
+            body.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16), body.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16)
+        ])
+        replyReader = reader
+    }
+
+    @objc private func closeLocalReply() { SundayReplyNotifications.shared.dismissReader() }
+
+    private func dismissReplyReader() { replyReader?.removeFromSuperview(); replyReader = nil }
+
     @objc private func resume() {
         if failedLoad { loadSunday(); return }
         workoutBridge?.deliver()
@@ -207,7 +250,8 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
         if navigationAction.targetFrame == nil, let url = navigationAction.request.url, AppConfiguration.isInternal(url) { webView.load(navigationAction.request) }
         return nil
     }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { progress.stopAnimating(); failedLoad = false }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { SundayReplyNotifications.shared.pageSupportsDeliveredReplies = false }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { progress.stopAnimating(); failedLoad = false; SundayReplyNotifications.shared.deliver() }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
     private func failed(_ error: Error) {

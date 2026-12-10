@@ -55,6 +55,11 @@ function adoptState(fresh,fromCache=false){
  }
  stateLoadedAt=fromCache?0:Date.now();restoreChatDraft();run=data.runs.find(r=>r.run_id===run?.run_id)||data.runs.find(r=>r.status!=='received')||null;
 }
+function showReplyPreview(turn){
+ if(turn?.assistant&&$('#app').firstElementChild?.dataset.previewTurn!==turn.id){
+  $('#app').innerHTML=`<div class="shell chat-shell" data-preview-turn="${E(turn.id)}" aria-busy="true"><header class="app-header"><span class="brand">Sunday</span></header><main class="main"><section class="chat-thread" aria-label="Conversation"><article class="chat-turn"><div class="chat-assistant"><div class="chat-markdown">${chatMarkdown(turn.assistant)}</div></div></article></section></main></div>`;
+ }
+}
 function showOpeningChat(){
  if(data||!openingChat||openingChat.epoch!==stateEpoch)return;
  const {history,sequence}=openingChat;
@@ -65,9 +70,7 @@ function showOpeningChat(){
   if(cached)localStorage.removeItem(offlineCacheKey);
   // Even a fresh WebView can display the authenticated reply while its first dashboard loads.
   const turn=notified&&history.turns.find(row=>row.id===pendingChatOpen.turn_id&&row.status==='complete');
-  if(turn&&turn.assistant&&$('#app').firstElementChild?.dataset.previewTurn!==turn.id){
-   $('#app').innerHTML=`<div class="shell chat-shell" data-preview-turn="${E(turn.id)}" aria-busy="true"><header class="app-header"><span class="brand">Sunday</span></header><main class="main"><section class="chat-thread" aria-label="Conversation"><article class="chat-turn"><div class="chat-assistant"><div class="chat-markdown">${chatMarkdown(turn.assistant)}</div></div></article></section></main></div>`;
-  }
+  showReplyPreview(turn);
   return;
  }
  if(notified)selectNotificationChat();
@@ -807,10 +810,11 @@ async function boot(){
  }catch(error){
   await options;
   if(!hash.has('pair')&&error.status!==401&&error.status!==403){
-   if(data||restoreOfflineState())return;
+   if(data||(pendingChatOpen?.turn&&$('[data-preview-turn]'))||restoreOfflineState())return;
   }
   if(error.status===401||error.status===403){
-   data=null;draftAccount=null;chatState={enabled:false,turns:[]};localStorage.removeItem(offlineCacheKey);
+   window.webkit?.messageHandlers?.sunday?.postMessage({action:'chatNotifications',kind:'logout'});
+   pendingChatOpen=null;data=null;draftAccount=null;chatState={enabled:false,turns:[]};localStorage.removeItem(offlineCacheKey);
   }
   login();if(hash.has('pair'))toast(error.message,true);
  }
@@ -1571,20 +1575,44 @@ function focusNotificationReply(){
  const thread=chatScroll.thread;
  const reply=thread?.querySelector('.chat-turn[data-status="complete"][data-turn-id="'+CSS.escape(pendingChatOpen.turn_id)+'"] .chat-assistant');
  if(!reply)return false;
+ const opened=pendingChatOpen.turn_id;
  pendingChatOpen=null;
  thread.scrollTop+=reply.getBoundingClientRect().top-thread.getBoundingClientRect().top;
  chatScroll.position=readChatPosition(thread);
  chatScroll.top=thread.scrollTop;
  updateChatJumpButton();
- chatNotificationCommand('ack');void markChatRead();
+ chatNotificationCommand('ack',{turn_id:opened});void markChatRead();
+ return true;
+}
+// An envelope has already been authenticated against this WebView's session by iOS.
+function useDeliveredReply(payload){
+ const turn=payload.turn;
+ if(!turn||turn.id!==payload.turn_id||turn.status!=='complete'||typeof turn.assistant!=='string')return false;
+ if(!data){
+  const cached=readLocalJSON(offlineCacheKey);
+  if(cached?.account?.id!==payload.account){showReplyPreview(turn);return true}
+  adoptState(cached,true);
+ }
+ selectNotificationChat();
+ const previous=chatState.turns.find(row=>row.id===turn.id);
+ if(previous?.status!=='complete'){
+  const turns=chatState.turns.filter(row=>row.id!==turn.id);
+  turns.push({...previous,...turn,local:false,job_status:'complete'});
+  chatState={...chatState,enabled:true,turns:turns.sort((a,b)=>a.seq-b.seq)};
+ }
+ if(!focusNotificationReply())render();
  return true;
 }
 window.SundayChatNotifications={receive:async payload=>{
  if(payload.kind==='open'){
   if(!payload.turn_id||!payload.account||(data&&payload.account!==data.account.id))return false;
   pendingChatOpen=payload;
-  if(!data){showOpeningChat();return !pendingChatOpen}
   if($('#modal')?.open)closeDialog($('#modal'));
+  if(useDeliveredReply(payload)){
+   if(!pendingChatOpen&&navigator.onLine)void readCurrentChat(payload.account).catch(()=>{});
+   return true;
+  }
+  if(!data){showOpeningChat();return !pendingChatOpen}
   if(view!=='chat'){selectNotificationChat();render()}
   if(!pendingChatOpen||focusNotificationReply())return true;
   const joined=currentChatRead?.account===payload.account;
@@ -1600,4 +1628,5 @@ window.SundayChatNotifications={receive:async payload=>{
  if(payload.kind==='register'){try{const result=await request('/api/chat/device',payload);return !!result.configured}catch{return false}}
  return false;
 }};
+window.webkit?.messageHandlers?.sunday?.postMessage({action:'chatNotifications',kind:'ready'});
 document.addEventListener('click',event=>{if(event.target.closest('[data-chat-notifications]'))chatNotificationCommand(replyNotificationStatus==='enabled'?'disable':'enable')});

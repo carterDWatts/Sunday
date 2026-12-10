@@ -45,7 +45,10 @@ def main():
         signed = plistlib.loads(subprocess.check_output(['codesign', '-d', '--entitlements', ':-', str(target)], stderr=subprocess.DEVNULL))
         if 'group.com.carterwatts.sunday.watch-today' not in signed.get('com.apple.security.application-groups', []):
             raise RuntimeError('Missing shared Watch nutrition entitlement in '+target.name)
-    for properties in (info, widget, watch, face):
+    replies = plistlib.loads((app/'PlugIns/SundayReplyService.appex/Info.plist').read_bytes())
+    if replies['NSExtension']['NSExtensionPointIdentifier'] != 'com.apple.usernotifications.service' or replies['SundayOrigin'] != info['SundayOrigin']:
+        raise RuntimeError('Missing or misconfigured reply notification extension')
+    for properties in (info, widget, watch, face, replies):
         if properties.get('SundaySourceRevision') != revision:
             raise RuntimeError('Archive revision is missing or incorrect')
         if any(properties[k] != info[k] for k in ('CFBundleVersion', 'CFBundleShortVersionString')):

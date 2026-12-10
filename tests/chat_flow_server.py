@@ -22,7 +22,7 @@ def main():
     store=Store(Path(temp.name)/'health.sqlite')
     server=make_server(store,'127.0.0.1',args.port,'http://127.0.0.1:'+str(args.port),'test',dev=True)
     Chat.connection=lambda self:{'name':'Synthetic chat'}
-    gates={};sessions={};failed_once=set()
+    gates={};sessions={};failed_once=set();offline_accounts=set()
     def model(self,messages,images=None):
         message=messages[-1]['content']
         if message.startswith('Timeout once ') and message not in failed_once:
@@ -38,14 +38,26 @@ def main():
                 if event.wait(.05):break
         elif message.startswith('Background'):
             time.sleep(12 if message.startswith('Background terminated') else 8)
+        if message.startswith(('Background push offline ', 'Background terminated push offline ')):
+            offline_accounts.add(self.account_id)
+            suffix = ('\n\n' + 'Long synthetic reply. ' * 240 + '\n\nEnd of the cached reply.') if 'terminated' in message else ''
+            return {'message': 'Reply: '+message+suffix, 'proposal': None}
         return {'message':'Reply: '+message,'proposal':None}
     Chat.model=model
     base=server.RequestHandlerClass
     class Handler(base):
         def do_GET(self):
             parsed=urlsplit(self.path);q=parse_qs(parsed.query)
+            if parsed.path in ('/api/chat', '/api/state'):
+                account = server.auth.account(self.session())
+                if account and account['id'] in offline_accounts:
+                    return self.send(503, {'error': 'Synthetic offline notification test'})
             if parsed.path=='/__test/start':
                 fixture=q.get('test',[None])[0]
+                if fixture and fixture.startswith('shell-offline-') and fixture in sessions:
+                    if server.auth.account(sessions[fixture])['id'] in offline_accounts:
+                        self.close_connection = True
+                        return
                 if fixture:
                     if fixture not in sessions:sessions[fixture]=server.auth.login({'username':fixture,'password':'synthetic-fixture-password'},'signup')
                     token=sessions[fixture]

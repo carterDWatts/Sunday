@@ -155,15 +155,20 @@ final class ChatFlowUITests: XCTestCase {
         verifyNotificationOpen(terminateBeforeReply: true)
     }
 
-    @MainActor private func verifyNotificationOpen(terminateBeforeReply: Bool) {
+    @MainActor func testDeliveredReplyWhenWebViewCannotOpen() {
+        verifyNotificationOpen(terminateBeforeReply: true, blockPage: true)
+    }
+
+    @MainActor private func verifyNotificationOpen(terminateBeforeReply: Bool, blockPage: Bool = false) {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18800/__test/start?theme=evil-winter&test=native-push"
+        let fixture = (blockPage ? "shell-offline-" : "push-") + UUID().uuidString.prefix(8)
+        app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18800/__test/start?theme=evil-winter&test=\(fixture)"
         if terminateBeforeReply { app.launchEnvironment["SUNDAY_TEST_PERSIST_URL"] = "1" }
         app.launch()
         let input = app.webViews.textViews.firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 20))
-        let prefix = terminateBeforeReply ? "Background terminated push" : "Background push"
+        let prefix = terminateBeforeReply ? "Background terminated push offline" : "Background push offline"
         let tabs = app.buttons["Today"]
         let restingTabY = tabs.frame.midY
         XCTAssertGreaterThan(restingTabY, app.frame.maxY - 110)
@@ -181,7 +186,20 @@ final class ChatFlowUITests: XCTestCase {
         let shot = XCTAttachment(screenshot: springboard.screenshot()); shot.name = "APNs reply notification outside Sunday"; shot.lifetime = .keepAlways; add(shot)
         notification.tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        if blockPage {
+            let close = app.buttons["Close reply"]
+            XCTAssertTrue(close.waitForExistence(timeout: 8), app.debugDescription)
+            let text = app.textViews.firstMatch.value as? String
+            XCTAssertTrue(text?.contains("Reply: \(message)") == true)
+            XCTAssertTrue(text?.hasSuffix("End of the cached reply.") == true)
+            close.tap()
+            XCTAssertFalse(close.exists)
+            return
+        }
         XCTAssertTrue(app.staticTexts["Reply: \(message)"].waitForExistence(timeout: 10), app.debugDescription)
+        if terminateBeforeReply {
+            XCTAssertTrue(app.staticTexts["End of the cached reply."].exists, app.debugDescription)
+        }
         XCTAssertTrue(tabs.waitForExistence(timeout: 5))
         XCTAssertEqual(tabs.frame.midY, restingTabY, accuracy: 2)
         XCTAssertTrue(app.links["Sunday"].isHittable)

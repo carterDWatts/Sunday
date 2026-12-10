@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
         window.acks = 0;
         const native = {postMessage(message) {
           const pending = JSON.parse(sessionStorage.getItem('test-tap'));
-          if (message.kind === 'status' && pending) void window.SundayChatNotifications.receive(pending);
+          if ((message.kind === 'status' || message.kind === 'ready' && pending?.turn) && pending) void window.SundayChatNotifications.receive(pending);
           if (message.kind === 'ack') {
             window.acks++;
             sessionStorage.removeItem('test-tap');
@@ -99,6 +99,21 @@ const assert = require('node:assert/strict');
       finishFirstState();
       await page.waitForFunction(() => window.acks === 1);
       await page.locator('#chat-message').waitFor();
+      // Both authenticated network reads fail. The delivered turn is the only source of this reply.
+      const delivered = {...tap, turn_id:'delivered', turn:{id:'delivered', seq:3, status:'complete',
+        user:'Offline question', assistant:'Delivered before opening.'}};
+      await page.evaluate(payload => {
+        sessionStorage.setItem('test-tap',JSON.stringify(payload));
+        sessionStorage.setItem('sunday-view','train');
+      }, delivered);
+      await page.unroute('**/api/state');
+      await page.route('**/api/state', route => route.abort());
+      await page.route('**/api/chat', route => route.abort());
+      await page.reload({waitUntil:'domcontentloaded'});
+      await page.waitForFunction(() => window.acks === 1);
+      assert.equal(await page.locator('[data-turn-id="delivered"] .chat-markdown').innerText(), delivered.turn.assistant);
+      assert.equal(await page.locator('#chat-message').inputValue(), 'Unsent draft');
+      assert.equal(await page.evaluate(payload => SundayChatNotifications.receive({...payload,account:'someone-else'}),delivered),false);
       assert.deepEqual(errors, []);
       console.log(engine.name() + ': cold notification before dashboard, draft, warm tap, concurrent poll and account isolation passed');
     } finally { await browser.close(); }

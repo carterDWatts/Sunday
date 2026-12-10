@@ -25,7 +25,7 @@ Rest completion plays a bundled chime in the foreground and schedules a local no
 
 ## Chat replies — 0.4.0 (9)
 
-The server owns the durable chat queue. Backgrounding or terminating the app does not cancel accepted messages. APNs alerts are optional, contain only “Your reply is ready,” and open the persisted conversation when tapped. Account → Notifications controls chat alerts; iOS notification permission also applies. Foreground alerts are suppressed. Logout revokes that session’s device registration.
+The server owns the durable chat queue. Backgrounding or terminating the app does not cancel accepted messages. Optional APNs alerts display “Your reply is ready.” The iPhone reads the delivered reply using its local session cookie. Short encrypted replies fit directly in the push. For larger replies, the notification service downloads the envelope before presenting the alert. Older clients and unsuccessful deliveries can still open the turn by ID. Account → Notifications controls chat alerts; iOS notification permission also applies. Foreground alerts are suppressed. Logout revokes that session’s device registration.
 
 Release the isolated adapter with `SUNDAY_DEPLOY_ROOT=/path/to/repository python3 deploy_chat.py`, then the web service with `deploy.py`, both from the same clean published main commit. Configure the APNs key path, key ID and team in the private runtime environment. Keep the `.p8` outside Git. Archive with `scripts/archive_ios.py`; distribution signing must include the production `aps-environment` entitlement.
 
