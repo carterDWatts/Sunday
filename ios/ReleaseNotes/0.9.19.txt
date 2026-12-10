@@ -1,0 +1,1 @@
+Tap a weight or rep count once to open the number pad. The first digit replaces the highlighted value.
