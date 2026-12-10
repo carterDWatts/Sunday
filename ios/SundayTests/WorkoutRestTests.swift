@@ -1,6 +1,6 @@
 import XCTest
 import UserNotifications
-import AudioToolbox
+import AVFAudio
 @testable import Sunday
 
 @MainActor private final class TestNotifications:WorkoutNotificationClient {
@@ -38,7 +38,7 @@ final class WorkoutRestTests:XCTestCase {
         XCTAssertEqual(request.identifier,WorkoutRestNotice.identifier)
         XCTAssertEqual(request.content.title,"Rest complete")
         XCTAssertEqual(request.content.body,"Row is up next.")
-        XCTAssertNotNil(request.content.sound)
+        XCTAssertNil(request.content.sound, "A notification must never play a second bell on the ringer route")
         XCTAssertEqual((request.trigger as? UNTimeIntervalNotificationTrigger)?.timeInterval ?? 0,120,accuracy:1)
         await scheduler.sync(w);XCTAssertEqual(client.additions,1)
         w.restEnd!+=10;await scheduler.sync(w)
@@ -91,21 +91,51 @@ final class WorkoutRestTests:XCTestCase {
         XCTAssertEqual(client.requests.count,1,"Let iOS deliver an already-due alert")
         await scheduler.sync(nil);XCTAssertTrue(client.requests.isEmpty)
     }
-    func testSoundOnceInForegroundAndNeverLateAfterBackground() {
-        let notice=WorkoutRestNotice(workout(end:100))!
-        var gate=WorkoutRestSoundGate(current:notice,foreground:true)
-        XCTAssertTrue(gate.take(notice,now:100));XCTAssertFalse(gate.take(notice,now:100.2))
-        var later=workout(end:200);gate.current=WorkoutRestNotice(later)
-        gate.setForeground(false,now:150);XCTAssertFalse(gate.take(gate.current!,now:200))
-        gate.setForeground(true,now:201);XCTAssertFalse(gate.take(gate.current!,now:201))
-        later.restEnd=300;gate.current=WorkoutRestNotice(later)
-        XCTAssertFalse(gate.take(notice,now:100),"An old timer callback cannot sound after adjustment")
-        gate.current=nil;XCTAssertFalse(gate.take(WorkoutRestNotice(later)!,now:300),"Skipping cancels foreground audio")
+    func testBellFollowsHeadphonesAndNeverFallsBackToSpeakerDuringThatRest() {
+        for headphones: AVAudioSession.Port in [.bluetoothA2DP, .bluetoothHFP, .headphones, .bluetoothLE, .usbAudio] {
+            var route = RestBellRoute()
+            XCTAssertTrue(route.allows([.builtInSpeaker]))
+            XCTAssertTrue(route.allows([headphones]))
+            XCTAssertFalse(route.allows([headphones, .builtInSpeaker]))
+            XCTAssertFalse(route.allows([]))
+            XCTAssertFalse(route.allows([.builtInSpeaker]))
+            XCTAssertTrue(route.allows([headphones]))
+        }
     }
-    func testBundledChimeCanBeLoadedBySystemAudio() throws {
-        let url=try XCTUnwrap(Bundle.main.url(forResource:"rest-complete",withExtension:"wav"))
-        var sound:SystemSoundID=0
-        XCTAssertEqual(AudioServicesCreateSystemSoundID(url as CFURL,&sound),kAudioServicesNoError)
-        AudioServicesDisposeSystemSoundID(sound)
+
+    @MainActor func testBellUpdatesDeadlineSkipsAndFinishesBothStrikesAfterWebExpiry() async throws {
+        let bell = WorkoutRestBell()
+        var w = workout()
+        bell.update(w)
+        let initial = try XCTUnwrap(bell.player)
+        let session = AVAudioSession.sharedInstance()
+        XCTAssertEqual(session.category, .playback)
+        XCTAssertTrue(session.categoryOptions.contains(.mixWithOthers))
+        XCTAssertFalse(session.categoryOptions.contains(.defaultToSpeaker))
+        bell.update(w)
+        XCTAssertTrue(initial === bell.player)
+        w.restEnd! += 10
+        bell.update(w)
+        let replacement = try XCTUnwrap(bell.player)
+        XCTAssertFalse(replacement === initial)
+        w.restEnd = nil
+        bell.update(w)
+        XCTAssertNil(bell.player)
+        w.restEnd = Date().timeIntervalSince1970 + 5
+        bell.update(w)
+        w.restEnd = Date().timeIntervalSince1970
+        bell.update(w)
+        let playing = try XCTUnwrap(bell.player)
+        XCTAssertEqual(playing.duration, 1.85, accuracy: 0.02)
+        try await Task.sleep(for: .milliseconds(650))
+        XCTAssertGreaterThan(playing.currentTime, 0)
+        w.restEnd = nil
+        bell.update(w)
+        XCTAssertTrue(bell.player === playing, "Clearing an expired timer must let the second strike ring")
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertNil(bell.player)
+        w.restEnd = Date().timeIntervalSince1970 - 5
+        bell.update(w)
+        XCTAssertNil(bell.player, "Opening an expired workout must be silent")
     }
 }

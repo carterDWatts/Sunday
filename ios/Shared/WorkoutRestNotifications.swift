@@ -20,25 +20,11 @@ struct WorkoutRestNotice: Equatable {
         let content=UNMutableNotificationContent()
         content.title="Rest complete"
         content.body=body
-        content.sound=UNNotificationSound(named:UNNotificationSoundName("rest-complete.wav"))
+        // Rest audio uses the selected media output, including when the phone is locked.
+        content.sound=nil
         content.threadIdentifier=RestNotificationID.thread
         content.userInfo=["account":account,"workoutID":workoutID,"setToken":setToken,"restEnd":end,"restKey":key]
         return UNNotificationRequest(identifier:Self.identifier,content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:max(0.1,end-now.timeIntervalSince1970),repeats:false))
-    }
-}
-
-struct WorkoutRestSoundGate {
-    var current:WorkoutRestNotice?
-    var foreground=false
-    private var played=Set<String>()
-    init(current:WorkoutRestNotice?=nil,foreground:Bool=false) { self.current=current;self.foreground=foreground }
-    mutating func setForeground(_ active:Bool,now:Double=Date().timeIntervalSince1970) {
-        foreground=active
-        if active,let current,current.end<=now { played.insert(current.key) }
-    }
-    mutating func take(_ notice:WorkoutRestNotice,now:Double=Date().timeIntervalSince1970) -> Bool {
-        guard foreground,current?.key==notice.key,!played.contains(notice.key),now>=notice.end,now-notice.end<2 else { return false }
-        played.insert(notice.key);return true
     }
 }
 

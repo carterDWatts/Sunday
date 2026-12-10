@@ -17,20 +17,27 @@ function paintWorkoutStates(){
  }
 }
 
-let workoutRestAudio=null;
+let workoutRestAudio=null, workoutBellBuffer=null, workoutBellLoading=null;
 function prepareWorkoutRestSound(){
  if(window.sundayNativeRestAlerts)return;
  const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;
- try{workoutRestAudio ||= new Audio();void workoutRestAudio.resume().catch(()=>{})}catch{}
+ try{
+  workoutRestAudio ||= new Audio();
+  if(workoutRestAudio.state!=='running')void workoutRestAudio.resume().catch(()=>{});
+  if(!workoutBellBuffer&&!workoutBellLoading){
+   workoutBellLoading=fetch('/rest-complete.wav').then(response=>{
+    if(!response.ok)throw new Error('Rest bell unavailable');
+    return response.arrayBuffer();
+   }).then(bytes=>workoutRestAudio.decodeAudioData(bytes)).then(buffer=>{workoutBellBuffer=buffer})
+   .catch(()=>{}).finally(()=>{workoutBellLoading=null});
+  }
+ }catch{}
 }
 function playWorkoutRestSound(){
- if(window.sundayNativeRestAlerts||document.hidden||workoutRestAudio?.state!=='running')return;
- // A short, soft two-note cue; no speech and no repeating alarm.
- const ctx=workoutRestAudio,start=ctx.currentTime;
- for(const [offset,frequency] of [[0,659.25],[.24,880]]){
-  const oscillator=ctx.createOscillator(),gain=ctx.createGain();oscillator.frequency.value=frequency;
-  gain.gain.setValueAtTime(0,start+offset);gain.gain.linearRampToValueAtTime(.12,start+offset+.015);gain.gain.exponentialRampToValueAtTime(.001,start+offset+.3);
-  oscillator.connect(gain);gain.connect(ctx.destination);oscillator.start(start+offset);oscillator.stop(start+offset+.32);
- }
+ if(window.sundayNativeRestAlerts||document.hidden||workoutRestAudio?.state!=='running'||!workoutBellBuffer)return;
+ const strike=workoutRestAudio.createBufferSource();
+ strike.buffer=workoutBellBuffer;
+ strike.connect(workoutRestAudio.destination);
+ strike.start();
 }
 document.addEventListener('pointerdown',()=>{if(typeof data!=='undefined'&&data&&liveWorkout())prepareWorkoutRestSound()},{passive:true});

@@ -146,6 +146,8 @@ private final class Capture: @unchecked Sendable {
         }
     }
 
+    private var voiceSessionActivated = false
+
     private func begin() {
         guard !active else { return }
         let session = AVAudioSession.sharedInstance()
@@ -157,6 +159,8 @@ private final class Capture: @unchecked Sendable {
             try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
             #endif
             try session.setActive(true)
+            voiceSessionActivated = true
+            WorkoutRestBell.shared.useVoiceSession(true)
             // Creating the I/O node before activation can bind it to the previous route.
             #if !targetEnvironment(simulator)
             try engine.inputNode.setVoiceProcessingEnabled(true)
@@ -214,6 +218,8 @@ private final class Capture: @unchecked Sendable {
         usesMicrophone = false
         try AVAudioSession.sharedInstance().setCategory(.playback)
         try AVAudioSession.sharedInstance().setActive(true)
+        voiceSessionActivated = true
+        WorkoutRestBell.shared.useVoiceSession(true)
         if player.engine == nil { engine.attach(player) }
         let format = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1)!
         playbackFormat = format
@@ -587,7 +593,11 @@ private final class Capture: @unchecked Sendable {
         capture.attach(nil)
         if wasActive && usesMicrophone { engine.inputNode.removeTap(onBus: 0) }
         engine.stop()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if voiceSessionActivated {
+            voiceSessionActivated = false
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            WorkoutRestBell.shared.useVoiceSession(false)
+        }
         transcript = ""; inputLevel = 0; muted = false
     }
 

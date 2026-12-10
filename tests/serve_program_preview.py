@@ -61,6 +61,7 @@ class Preview(Base):
    routines[0]=call('routine_save',id='push',name='Push',expected_revision=1,sets=rows)
   if parse_qs(urlsplit(self.path).query).get('rest')==['1']:
    r=routines[0];rows=[{**r['sets'][0],'exercise_group':'bench','client_set_id':'bench'+str(n),'rest_seconds':12} for n in range(3)]
+   if parse_qs(urlsplit(self.path).query).get('backgroundBell')==['1']:rows[0]['rest_seconds']=35
    routines[0]=call('routine_save',id=r['id'],name=r['name'],expected_revision=r['revision'],sets=rows)
   if parse_qs(urlsplit(self.path).query).get('previous')==['1']:
    from datetime import date,timedelta

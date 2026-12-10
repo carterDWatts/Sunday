@@ -407,7 +407,8 @@ final class SundayUITests: XCTestCase {
     func testSetStatesAndBackgroundRestNotification() {
         continueAfterFailure = false
         let app=XCUIApplication(),system=XCUIApplication(bundleIdentifier:"com.apple.springboard")
-        app.launchEnvironment["SUNDAY_TEST_URL"]="http://127.0.0.1:18788/__test/start?rest=1&theme=sunday"
+        app.launchArguments.append("-observeRestBell")
+        app.launchEnvironment["SUNDAY_TEST_URL"]="http://127.0.0.1:18788/__test/start?rest=1&backgroundBell=1&theme=sunday"
         app.launch()
         XCTAssertTrue(app.buttons["Train"].waitForExistence(timeout:25))
         app.buttons["Train"].tap()
@@ -421,10 +422,13 @@ final class SundayUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Subtract 10 seconds"].waitForExistence(timeout:5))
         XCTAssertEqual(first.value as? String,"1")
         let running=XCTAttachment(screenshot:app.screenshot());running.name="Completed set, running rest, and next set";running.lifetime = .keepAlways;add(running)
+        let backgroundBell = XCTDarwinNotificationExpectation(notificationName: "com.carterwatts.sunday.test.rest-bell-finished")
         XCUIDevice.shared.press(.home)
         let notice=system.staticTexts.matching(NSPredicate(format:"label CONTAINS %@","Rest complete")).firstMatch
-        XCTAssertTrue(notice.waitForExistence(timeout:20),system.debugDescription)
+        XCTAssertTrue(notice.waitForExistence(timeout:45),system.debugDescription)
         let notification=XCTAttachment(screenshot:system.screenshot());notification.name="Rest notification outside Sunday";notification.lifetime = .keepAlways;add(notification)
+        XCTAssertEqual(XCTWaiter.wait(for: [backgroundBell], timeout: 5), .completed)
+        XCTAssertNotEqual(app.state, .runningForeground)
         notice.tap()
         XCTAssertTrue(first.waitForExistence(timeout:10))
         XCTAssertFalse(app.buttons["Subtract 10 seconds"].exists)
@@ -432,12 +436,14 @@ final class SundayUITests: XCTestCase {
         let second=app.descendants(matching:.any).matching(identifier:"Complete Bench Press set 2").firstMatch
         XCTAssertEqual(second.value as? String,"0")
         // A second rest expires in the foreground; only the next-state label changes.
+        let foregroundBell = XCTDarwinNotificationExpectation(notificationName: "com.carterwatts.sunday.test.rest-bell-finished")
         second.tap()
         XCTAssertTrue(app.buttons["Subtract 10 seconds"].waitForExistence(timeout:5))
         let expired=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:app.buttons["Subtract 10 seconds"])
         XCTAssertEqual(XCTWaiter.wait(for:[expired],timeout:18),.completed)
         XCTAssertEqual(second.value as? String,"1")
         XCTAssertEqual(app.descendants(matching:.any).matching(identifier:"Complete Bench Press set 3").firstMatch.value as? String,"0")
+        XCTAssertEqual(XCTWaiter.wait(for: [foregroundBell], timeout: 5), .completed)
         let ready=XCTAttachment(screenshot:app.screenshot());ready.name="Rest finished and next set ready";ready.lifetime = .keepAlways;add(ready)
     }
 

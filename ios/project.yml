@@ -21,6 +21,8 @@ targets:
     sources:
       - path: Sunday
         excludes: [Native]
+      - path: ../web/rest-complete.wav
+        buildPhase: resources
       - path: Shared
       - path: WatchShared
       - path: WatchNutrition
@@ -40,6 +42,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
         NSSupportsLiveActivities: true
+        UIBackgroundModes: [audio]
         SundayOrigin: $(SUNDAY_ORIGIN)
         SundaySourceRevision: $(SUNDAY_SOURCE_REVISION)
         WKAppBoundDomains: [$(SUNDAY_HOST), localhost, 127.0.0.1]

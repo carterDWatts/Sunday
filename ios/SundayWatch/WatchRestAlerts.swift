@@ -47,7 +47,7 @@ final class WatchRestAlerts: NSObject, UNUserNotificationCenterDelegate {
         content.title = "Rest complete"
         content.body = exercise ?? "All sets complete"
         content.threadIdentifier = RestNotificationID.thread
-        content.sound = .default
+        content.sound = nil
         content.userInfo = ["timer": key]
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
         try? await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger))

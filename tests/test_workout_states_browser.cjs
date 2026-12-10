@@ -15,12 +15,12 @@ async function states(p,completed){
  for(const theme of ['sunday','evil-winter']){
   const p=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true,serviceWorkers:'block'}),errors=[];p.on('pageerror',e=>errors.push(e.message));
   await p.addInitScript(()=>{
-   window.soundNotes=0;
-   window.AudioContext=class {
-    state='running';currentTime=0;destination={};
-    resume(){return Promise.resolve()}
-    createOscillator(){return {frequency:{value:0},connect(){},start(){window.soundNotes++},stop(){}}}
-    createGain(){return {gain:{setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){}}}
+   window.restBellPlays=0;
+   const realCreate=(window.AudioContext||window.webkitAudioContext).prototype.createBufferSource;
+   (window.AudioContext||window.webkitAudioContext).prototype.createBufferSource=function(){
+    const source=realCreate.call(this),start=source.start.bind(source);
+    source.start=(...args)=>{window.restBellPlays++;return start(...args)};
+    return source;
    };
   });
   await p.goto(`${base}/__test/start?rest=1&theme=${theme}`);await p.waitForFunction(()=>typeof data!=='undefined'&&data?.training);
@@ -44,12 +44,13 @@ async function states(p,completed){
   await states(p,[true,false,false]);
   const original=await p.evaluate(()=>currentRest().until);await p.locator('[data-training=rest-more]').tap();assert.equal(await p.evaluate(()=>currentRest().until),original+10000);await p.locator('[data-training=rest-less]').tap();assert.equal(await p.evaluate(()=>currentRest().until),original);
   for(const width of [320,393]){await p.setViewportSize({width,height:852});assert.ok(await p.locator('#workout-sheet').evaluate(e=>e.scrollWidth<=e.clientWidth));await p.screenshot({path:`/tmp/sunday-set-states-${engine.name()}-${theme}-${width}.png`})}
-  const notes=await p.evaluate(()=>soundNotes);
+  await p.waitForFunction(()=>workoutBellBuffer?.duration>1.8 && workoutBellBuffer.duration<1.9);
+  const plays=await p.evaluate(()=>restBellPlays);
   await p.evaluate(()=>{const r=currentRest();r.until=Date.now()-20;localStorage.setItem(liveRestKey(),JSON.stringify(r));tickWorkoutClock();tickWorkoutClock()});
-  assert.equal(await p.evaluate(()=>soundNotes),notes+2,'Rest completion gives one two-note cue');assert.equal(await p.locator('.workout-next:visible').innerText(),'Now');assert.equal(await p.locator('#workout-rest-timer').isVisible(),false);
-  await p.locator('[data-training=complete-set][data-id="1"]').tap();await p.locator('[data-training=rest-skip]').tap();assert.equal(await p.evaluate(()=>soundNotes),notes+2,'Skipping is silent');await states(p,[true,true,false]);
+  assert.equal(await p.evaluate(()=>restBellPlays),plays+1,'Rest completion gives one two-strike bell');assert.equal(await p.locator('.workout-next:visible').innerText(),'Now');assert.equal(await p.locator('#workout-rest-timer').isVisible(),false);
+  await p.locator('[data-training=complete-set][data-id="1"]').tap();await p.locator('[data-training=rest-skip]').tap();assert.equal(await p.evaluate(()=>restBellPlays),plays+1,'Skipping is silent');await states(p,[true,true,false]);
   // Native builds own audio, preventing a second web chime.
-  await p.evaluate(()=>window.sundayNativeRestAlerts=true);await p.locator('[data-training=complete-set][data-id="2"]').tap();await p.evaluate(()=>{const r=currentRest();r.until=Date.now()-20;localStorage.setItem(liveRestKey(),JSON.stringify(r));tickWorkoutClock()});assert.equal(await p.evaluate(()=>soundNotes),notes+2);
+  await p.evaluate(()=>window.sundayNativeRestAlerts=true);await p.locator('[data-training=complete-set][data-id="2"]').tap();await p.evaluate(()=>{const r=currentRest();r.until=Date.now()-20;localStorage.setItem(liveRestKey(),JSON.stringify(r));tickWorkoutClock()});assert.equal(await p.evaluate(()=>restBellPlays),plays+1);
   // Supersets share the lock-screen ordering: A1, B1, A2, B2.
   await p.evaluate(()=>{const w=liveWorkout();w.sets=[0,1,2,3].map(i=>({...w.sets[0],completed:false,exercise:i<2?'Bench Press':'Row',exercise_group:i<2?'bench':'row',client_set_id:'pair'+i,superset_id:'pair'}));keepLive(w);localStorage.removeItem(liveRestKey());redrawTraining();tickWorkoutClock()});
   for(const [i,next] of [[0,2],[2,1],[1,3],[3,null]]){

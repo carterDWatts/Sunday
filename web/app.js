@@ -1212,7 +1212,7 @@ document.addEventListener('click',async e=>{const el=e.target.closest('[data-tra
   keepLive(w);queueTrainingSave().catch(()=>{});if(a==='complete-set'||a==='apply-previous'){paintLiveSet(Number(id));if(a==='complete-set'&&document.activeElement?.matches('[data-live-set]'))document.activeElement.blur()}else redrawTraining();
  }
  if(a==='rest-skip'){localStorage.removeItem(liveRestKey());tickWorkoutClock()}
- if(a==='rest-more'||a==='rest-less'){const r=currentRest();if(r){const delta=a==='rest-more'?10000:-10000;r.until=Math.max(Date.now(),r.until+delta);r.duration_ms=Math.max(1,(r.duration_ms||120000)+delta);localStorage.setItem(liveRestKey(),JSON.stringify(r));tickWorkoutClock()}}
+ if(a==='rest-more'||a==='rest-less'){const r=currentRest();if(r){const delta=a==='rest-more'?10000:-10000;r.until=Math.max(Date.now(),r.until+delta);r.duration_ms=Math.max(1,(r.duration_ms||120000)+delta);localStorage.setItem(liveRestKey(),JSON.stringify(r));publishNativeWorkout();tickWorkoutClock()}}
  if(a==='sync'){await queueTrainingSave();toast('Workout synced.')}
  if(a==='discard'){modal('Discard workout?',`<div class="workout-discard-actions"><button class="text-btn" data-action="close">Keep workout</button><button class="btn small" data-training="discard-confirm">Discard</button></div>`);return}
  if(a==='finish'||a==='discard-confirm'){
