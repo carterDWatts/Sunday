@@ -1,0 +1,1 @@
+Stats → Body now shows compact scan trends, regional comparisons, and detailed measurements. Tap a region to see its trends or open a dated scan to view the original report.
