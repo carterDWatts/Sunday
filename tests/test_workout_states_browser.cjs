@@ -44,7 +44,19 @@ async function states(p,completed){
   await states(p,[true,false,false]);
   const original=await p.evaluate(()=>currentRest().until);await p.locator('[data-training=rest-more]').tap();assert.equal(await p.evaluate(()=>currentRest().until),original+10000);await p.locator('[data-training=rest-less]').tap();assert.equal(await p.evaluate(()=>currentRest().until),original);
   for(const width of [320,393]){await p.setViewportSize({width,height:852});assert.ok(await p.locator('#workout-sheet').evaluate(e=>e.scrollWidth<=e.clientWidth));await p.screenshot({path:`/tmp/sunday-set-states-${engine.name()}-${theme}-${width}.png`})}
-  await p.waitForFunction(()=>workoutBellBuffer?.duration>1.8 && workoutBellBuffer.duration<1.9);
+  await p.waitForFunction(()=>workoutBellBuffer !== null);
+  const bell = await p.evaluate(() => {
+   const buffer = workoutBellBuffer, samples = buffer.getChannelData(0);
+   function rms(start, end) {
+    const window = samples.subarray(Math.round(start * buffer.sampleRate), Math.round(end * buffer.sampleRate));
+    return Math.sqrt(window.reduce((sum, value) => sum + value * value, 0) / window.length);
+   }
+   return {duration: buffer.duration, first: rms(0, .025), gap: rms(.165, .190),
+           second: rms(.198, .223), tail: rms(.76, .82)};
+  });
+  assert.ok(bell.duration < 1 && bell.duration > .7, 'The ring resolves in under one second');
+  assert.ok(bell.first > .35 && bell.second > .35, 'Both hammer strikes have an audible attack');
+  assert.ok(bell.second > bell.gap * 2 && bell.tail < .02, 'The second strike clears the first decay and rings out');
   const plays=await p.evaluate(()=>restBellPlays);
   await p.evaluate(()=>{const r=currentRest();r.until=Date.now()-20;localStorage.setItem(liveRestKey(),JSON.stringify(r));tickWorkoutClock();tickWorkoutClock()});
   assert.equal(await p.evaluate(()=>restBellPlays),plays+1,'Rest completion gives one two-strike bell');assert.equal(await p.locator('.workout-next:visible').innerText(),'Now');assert.equal(await p.locator('#workout-rest-timer').isVisible(),false);

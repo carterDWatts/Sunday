@@ -126,8 +126,10 @@ final class WorkoutRestTests:XCTestCase {
         w.restEnd = Date().timeIntervalSince1970
         bell.update(w)
         let playing = try XCTUnwrap(bell.player)
-        XCTAssertEqual(playing.duration, 1.85, accuracy: 0.02)
-        try await Task.sleep(for: .milliseconds(650))
+        XCTAssertTrue((0.7...1.0).contains(playing.duration))
+        for _ in 0..<15 where playing.currentTime == 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         XCTAssertGreaterThan(playing.currentTime, 0)
         w.restEnd = nil
         bell.update(w)
