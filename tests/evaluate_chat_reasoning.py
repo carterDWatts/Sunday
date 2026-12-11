@@ -16,11 +16,13 @@ def amounts(text):
 
 
 def evaluate(chat):
-    def discuss(key, question, expected):
+    def discuss(key, question, expected, max_words=None):
         turn = chat.send(key, question)
         reply = turn['assistant']
         print(f'{key}: {reply}', flush=True)
         assert not turn.get('proposal') and not turn.get('saved'), turn
+        if max_words is not None:
+            assert len(reply.split()) <= max_words, f'{key} ran long: {reply}'
         assert expected <= amounts(reply), f'{key} missing {expected - amounts(reply)}'
         assert not chat.store.dispatch('nutrition', {})
 
@@ -35,7 +37,9 @@ def evaluate(chat):
             "Actually Thursday was 300 higher than I thought. If I keep both weekend figures "
             "from the second option, where does Friday land? And if I keep Friday from that "
             "original option instead, how much would Saturday have to give up? Sunday stays put.",
-            {'2150', '300', '2700'})
+            {'2150', '300', '2700'}, max_words=75)
+    discuss('quick_followup', 'And if Saturday gives up only 100 of the original 3,000 instead, '
+            'with Sunday still at 2,250, how much is left for Friday?', {'2250'}, max_words=40)
     assert chat.store.dispatch('nutrition_targets', {}) == original_targets
     turn = chat.send('log', 'Back to today. Log a yogurt, 230 cal and 17 g protein.')
     print(f"log: {turn['assistant']}", flush=True)
