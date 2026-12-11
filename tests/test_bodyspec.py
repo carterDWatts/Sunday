@@ -1,4 +1,6 @@
+import base64
 import copy
+import os
 import io
 import json
 from pathlib import Path
@@ -76,6 +78,32 @@ class BodySpecTests(unittest.TestCase):
             self.store.put(db, bodyspec.KIND, 'tokens', {'access':'fixture-access', 'refresh':'fixture-refresh',
                            'expires':time.time()+3600, **values})
             db.commit()
+
+    def test_web_registration_preserves_original_and_legacy_refresh_tokens(self):
+        alias='https://web.sunday.test'
+        callback=alias+bodyspec.CALLBACK
+        alt={'client_id':'web-client','client_secret':'web-secret','redirect_uris':[callback]}
+        path=Path(self.store.path).with_name('web-client.json')
+        path.write_text(json.dumps(alt))
+        def credentials(headers):
+            return base64.b64decode(headers['Authorization'].split()[1]).decode().split(':')[0]
+        with patch.dict(os.environ,{'SUNDAY_BODYSPEC_WEB_CONFIG_FILE':str(path)}), patch.object(bodyspec,'post') as post:
+            post.return_value=({},b'{"access_token":"fixture","refresh_token":"refresh","expires_in":300}')
+            start=bodyspec.start(self.store,alias,'session',False)
+            authorize=bodyspec.authorize_url(alias,parse_qs(urlsplit(start).query))
+            query=parse_qs(urlsplit(authorize).query)
+            self.assertEqual(query['redirect_uri'],[callback])
+            self.assertEqual(query['client_id'],['web-client'])
+            bodyspec.finish(self.store,'session',query['state'][0],'example-code')
+            self.assertEqual(credentials(post.call_args.args[2]),'web-client')
+            with self.store.connection() as db:
+                tokens=self.store.get(db,bodyspec.KIND,'tokens')
+            for old,expected in ((tokens,'web-client'),({},CLIENT['client_id'])):
+                updated=bodyspec.exchange({'grant_type':'refresh_token','refresh_token':'fixture'},old)
+                self.assertEqual(credentials(post.call_args.args[2]),expected)
+                self.assertEqual(updated.get('client_redirect'),old.get('client_redirect'))
+            with self.assertRaises(Invalid):
+                bodyspec.start(self.store,'https://unknown.test','session',False)
 
     def test_callback_is_bound_to_session_and_pkce_and_consumed_once(self):
         for native in (False, True):

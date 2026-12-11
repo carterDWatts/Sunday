@@ -58,6 +58,18 @@ def client_config():
     return {}
 
 
+def callback_client(redirect):
+    primary = client_config()
+    if not redirect or redirect in primary.get('redirect_uris', []):
+        return primary
+    extra = os.getenv('SUNDAY_BODYSPEC_WEB_CONFIG_FILE')
+    if extra:
+        client = json.loads(Path(extra).read_text())
+        if redirect in client.get('redirect_uris', []):
+            return client
+    raise Invalid('BodySpec sign-in is unavailable for this address.')
+
+
 def view(store):
     with store.connection() as db:
         return {'available': bool(client_config()), 'connected': bool(store.get(db, KIND, 'tokens'))}
@@ -68,9 +80,8 @@ def challenge(secret):
 
 
 def start(store, origin, session, native):
-    config = client_config()
     redirect = origin.rstrip('/') + CALLBACK
-    require(redirect in config.get('redirect_uris', []), 'BodySpec sign-in is unavailable.')
+    callback_client(redirect)
     state = ('app-' if native else 'web-') + secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(48)
     with store.connection() as db:
@@ -88,9 +99,8 @@ def authorize_url(origin, query):
     proof = query.get('challenge', [''])[0]
     require(re.fullmatch(r'(app|web)-[A-Za-z0-9_-]{43}', state) and
             re.fullmatch(r'[A-Za-z0-9_-]{43}', proof), 'BodySpec sign-in expired. Connect again.')
-    config = client_config()
     redirect = origin.rstrip('/') + CALLBACK
-    require(redirect in config.get('redirect_uris', []), 'BodySpec sign-in is unavailable.')
+    config = callback_client(redirect)
     return AUTH + '/auth?' + urllib.parse.urlencode({
         'client_id': config['client_id'], 'response_type': 'code', 'redirect_uri': redirect,
         'state': state, 'code_challenge': proof, 'code_challenge_method': 'S256',
@@ -99,7 +109,9 @@ def authorize_url(origin, query):
 
 
 def exchange(fields, previous=None):
-    config = client_config()
+    # Refresh a grant with the registration that obtained it. Older grants use the primary client.
+    redirect = fields.get('redirect_uri') or (previous or {}).get('client_redirect')
+    config = callback_client(redirect)
     credentials = ':'.join(urllib.parse.quote_plus(config[k]) for k in ('client_id','client_secret'))
     headers = {'Authorization': 'Basic ' + base64.b64encode(credentials.encode()).decode(),
                'Content-Type': 'application/x-www-form-urlencoded'}
@@ -109,7 +121,7 @@ def exchange(fields, previous=None):
         token = reply['access_token']
         require(isinstance(token, str) and token, 'BodySpec did not return an access token.')
         return {'access': token, 'refresh': reply.get('refresh_token') or (previous or {}).get('refresh'),
-                'expires': time.time() + int(reply['expires_in'])}
+                'expires': time.time() + int(reply['expires_in']), 'client_redirect': redirect}
     except urllib.error.HTTPError as e:
         if e.code == 400 and b'invalid_grant' in e.read(2048):
             raise Reconnect('Connect BodySpec again to import your scan.') from None
