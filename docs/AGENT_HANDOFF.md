@@ -1,6 +1,6 @@
 # Sunday development handoff
 
-Updated December 10, 2026, for source version 0.9.24 (50), web shell v241.
+Updated December 11, 2026, for source version 0.9.25 (51), web shell v242.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
@@ -14,6 +14,8 @@ coordinated server/iPhone release. See the cross-machine rules in `AGENTS.md`.
 Workout history preserves physical set numbers and derives separate warm-up and working-set positions. Carry-forward uses the latest completed values for the template. Previous compares the same working-set position across sessions. Older live runs recover skipped warm-ups from the saved workout layout.
 
 The subscription chat adapter uses GPT-6.2 Astra with high reasoning effort. Chat derives its advertised actions from the same set used in proposal validation. Run `tests/evaluate_chat_reasoning.py` for a synthetic comparison, a corrected premise, a simple save, and a workout template that requires clarification.
+
+BodySpec registers one confidential OAuth client per installation using `scripts/register_bodyspec.py` with the public origin. The default private configuration is `runtime/bodyspec-client.json`. Each user links their own account in chat or Account. Explicit imports use the MCP scan ID and the usual chat review or auto-save setting.
 
 iOS reads notified replies locally. The server encrypts a display snapshot for the registered phone session. SundayReplyService prefetches oversized snapshots before the banner. Chat history later hydrates cards and saved actions. The notification tests exercise warm, terminated, and unreachable-web-shell opens using disposable accounts.
 
