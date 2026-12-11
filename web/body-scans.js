@@ -19,6 +19,14 @@ const scanRegionNames = {total:'Whole body',arms:'Arms',left_arm:'Left arm',righ
  rmr:'Resting metabolism',intake:'Scan intake'};
 const scanPercentileNames = {bone_density_g_cm2:'Bone density',limb_lmi_kg_m2:'Limb lean mass index',
  total_lmi_kg_m2:'Total lean mass index',total_body_fat_pct:'Body fat',vat_mass_kg:'Visceral fat mass'};
+const limbPairs = [['left_arm','right_arm'],['left_leg','right_leg']];
+const limbNames=limbPairs.flat();
+const limbMetrics = [
+ ['total_mass_lb','Total mass'], ['lean_mass_lb','Lean mass'], ['fat_mass_lb','Fat mass'],
+ ['body_fat_fraction','Fat %'], ['lean_mass_fraction','Lean %'], ['bone_mass_lb','Bone mass'],
+ ['tissue_fat_pct','Tissue fat %']
+];
+let bodyChartView='overview', limbMetric='lean_mass_lb';
 let scanGroup = 'total', selectedScanMetrics = null;
 let comparisonScanId = null, comparisonMetric = 'lean_mass_lb';
 function scanLabel(key) {
@@ -117,9 +125,48 @@ function regionalComparison(rows) {
  ${candidates.length>1?`<select aria-label="Scan to compare regions" data-compare-scan>${candidates.map(r=>`<option value="${E(r.scan.id)}" ${r===row?'selected':''}>${E(dateText(r.scan))}</option>`).join('')}</select>`:`<span>${E(dateText(row.scan))}</span>`}</header>
  <ul>${values.map(v=>`<li><button type="button" data-scan-region="${E(v.region)}" aria-label="${E(scanLabel(v.region)+', '+scanValueText(v.value,v.unit)+', view trends')}"><span>${E(scanLabel(v.region))}</span><span>${E(scanValueText(v.value,v.unit))}</span><svg aria-hidden="true" height="3"><rect width="100%" height="3" rx="1.5" fill="var(--line)"/><rect x="${Math.min(position(0),position(v.value))}%" width="${100*Math.abs(v.value)/span}%" height="3" rx="1.5" fill="var(--chart-accent)"/></svg></button></li>`).join('')}</ul></section>`;
 }
+function limbReading(region,key) {
+ if (!region) return null;
+ const measured=region.get(key);
+ if (measured) return measured;
+ if (!['body_fat_fraction','lean_mass_fraction'].includes(key)) return null;
+ const mass=region.get(key==='body_fat_fraction'?'fat_mass_lb':'lean_mass_lb')?.value;
+ const total=region.get('total_mass_lb')?.value;
+ if (!(total>0) || !Number.isFinite(mass) || mass<0 || mass>total) return null;
+ return {value:mass/total,spec:[key,key==='body_fat_fraction'?'Fat %':'Lean %','%',100,10]};
+}
+function limbCharts(rows,available) {
+ const [key,label]=available.find(([k])=>k===limbMetric) || available[0];
+ const dated=rows.slice().sort((a,b)=>a.scan.day.localeCompare(b.scan.day)||(a.scan.time_text||'').localeCompare(b.scan.time_text||''));
+ const dates=dated.map(r=>scanDate(r.scan));
+ const charts=limbPairs.map(pair=>{
+  const sides=pair.map(limb=>dated.flatMap(({groups},slot)=>{
+   const reading=limbReading(groups.get(limb),key);
+   return reading?[{...dates[slot],slot,...reading}]:[];
+  }));
+  const readings=sides.flat();
+  if (!readings.length) return '';
+  const spec=readings[0].spec;
+  const span=spec[2]==='lb'?weightValue(pair[0]==='left_arm'?4:10):10;
+  const scale=scanChartScale(readings.map(r=>scanDisplay(spec,r.value).value),key,span);
+  if (spec[2]==='%') scale.max=Math.min(scale.max,100);
+  return sides.map((points,i)=>scanMetricChart(spec,points,{
+   dates,scale,title:scanLabel(pair[i]),description:scanLabel(pair[i])+' · '+label
+  })).join('');
+ }).join('');
+ return `<section class="body-trends limb-trends"><header class="scan-toolbar"><h2>Limb composition</h2>
+ <select aria-label="Limb measurement" data-limb-metric>${available.map(([k,name])=>`<option value="${k}" ${k===key?'selected':''}>${name}</option>`).join('')}</select></header>
+ <div class="scan-chart-grid">${charts}</div></section>`;
+}
 function scanChartsView() {
  if (!data.scans.length) return '';
  const rows=data.scans.map(s=>({scan:s, groups:scanMeasurements(s)}));
+ const limbRows=rows.filter(r=>limbNames.some(limb=>limbMetrics.some(([key])=>r.groups.get(limb)?.has(key))));
+ const limbOptions=limbMetrics.filter(([key])=>limbRows.some(r=>limbNames.some(limb=>limbReading(r.groups.get(limb),key))));
+ const jump='<button class="text-btn scan-jump" data-scan-jump>Scan records ↓</button>';
+ const viewBar=limbOptions.length?`<div class="body-chart-bar"><div class="body-chart-switch" role="group" aria-label="Scan chart view">
+ ${[['overview','Overview'],['limbs','Limbs']].map(([key,label])=>`<button type="button" data-body-chart-view="${key}" aria-pressed="${key===bodyChartView}">${label}</button>`).join('')}</div>${jump}</div>`:'';
+ if (viewBar && bodyChartView==='limbs') return `<div class="body-measurements">${viewBar}${limbCharts(limbRows,limbOptions)}</div>`;
  const groups=scanGroups(rows.map(r=>r.groups));
  if (!groups.length) return '';
  if (!groups.includes(scanGroup)) {scanGroup=groups[0];selectedScanMetrics=null;}
@@ -134,11 +181,11 @@ function scanChartsView() {
  const cols=[...columns.values()].sort((a,b)=>(rank(a.spec[0])+1||100)-(rank(b.spec[0])+1||100));
  const picker=groups.length>1?`<select aria-label="Chart region or measurement group" data-scan-group>${groups.map(g=>`<option value="${E(g)}" ${g===scanGroup?'selected':''}>${E(scanLabel(g))}</option>`).join('')}</select>`:'';
  const shown=k=>!selectedScanMetrics || selectedScanMetrics.has(k);
- const trends=`<section class="body-trends"><header class="scan-toolbar"><h2>Scan trends</h2>${picker}<button class="text-btn scan-jump" data-scan-jump>Scan records ↓</button></header>
+ const trends=`<section class="body-trends"><header class="scan-toolbar"><h2>Scan trends</h2>${picker}${viewBar?'':jump}</header>
  <details class="scan-filter"><summary>Choose charts</summary><div class="scan-metric-picker">${cols.map(({spec:[k,l]})=>`<button type="button" data-scan-metric="${E(k)}" aria-pressed="${shown(k)}">${E(l)}</button>`).join('')}</div></details>
  <div class="scan-chart-grid">${cols.filter(({spec})=>shown(spec[0])).map(({spec,rows})=>scanMetricChart(spec,rows)).join('')}</div></section>`;
  const comparison=regionalComparison(rows);
- return `<div class="body-measurements">${rows.length===1?comparison+trends:trends+comparison}</div>`;
+ return `<div class="body-measurements">${viewBar}${rows.length===1?comparison+trends:trends+comparison}</div>`;
 }
 function scanDate(scan) {return {day:scan.day,time_text:scan.time_text || ''};}
 function scanChartScale(values,key,span) {
@@ -158,21 +205,29 @@ function scanReadout(p) {
  const shortDate=new Date(p.day+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'});
  return `<span aria-hidden="true">${E(scanValueText(p.value,p.unit))}</span><small aria-hidden="true">${E(shortDate)}</small><span class="scan-access-date">${E(scanPointText(p))}</span>`;
 }
-function scanMetricChart(spec, sourceRows) {
- const [key,label]=spec;
+function scanMetricChart(spec, sourceRows, layout={}) {
+ const key=spec[0],label=layout.title || spec[1];
  const rows=(sourceRows || data.scans.filter(s=>Number.isFinite(s[key])).map(s=>({...scanDate(s),value:s[key]})))
   .slice().sort((a,b)=>a.day.localeCompare(b.day)||a.time_text.localeCompare(b.time_text));
  if (!rows.length) return `<section class="scan-chart"><h2>${E(label)}</h2><p class="muted">No measurements yet.</p></section>`;
  const values=rows.map(s=>scanDisplay(spec,s.value).value),unit=scanDisplay(spec,0).unit;
- const {min,max}=scanChartScale(values,key,spec[2]==='lb'?weightValue(spec[4]):spec[4]);
+ const {min,max}=layout.scale || scanChartScale(values,key,spec[2]==='lb'?weightValue(spec[4]):spec[4]);
  const W=208,H=82,L=36,R=7,T=8,B=17;
  const y=v=>T+(max-v)/(max-min)*(H-T-B);
+ const timeline=layout.dates || rows;
+ const x=slot=>L+(timeline.length===1?0.5:slot/(timeline.length-1))*(W-L-R);
  const points=rows.map((r,i)=>({day:r.day,time:r.time_text,value:values[i],unit,
-  x:L+(rows.length===1?0.5:i/(rows.length-1))*(W-L-R),y:y(values[i])}));
+  x:x(r.slot??i),y:y(values[i])}));
+ const segments=[];
+ points.forEach((p,i)=>{
+  const gap=i===0 || (layout.dates && rows[i].slot!==rows[i-1].slot+1);
+  if (gap) segments.push([]);
+  segments.at(-1).push(p.x+','+p.y);
+ });
  const grid=[min,(min+max)/2,max].map(v=>`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L-5}" y="${y(v)+3}" text-anchor="end">${num(v)}</text>`).join('');
- const dates=[...new Set([0,rows.length-1])].map(i=>`<text x="${points[i].x}" y="${H-1}" text-anchor="${rows.length===1?'middle':i?'end':'start'}">${E(rows[i].day.slice(5).replace('-','/'))}</text>`).join('');
+ const dates=[...new Set([0,timeline.length-1])].map(i=>`<text x="${x(i)}" y="${H-1}" text-anchor="${timeline.length===1?'middle':i?'end':'start'}">${E(timeline[i].day.slice(5).replace('-','/'))}</text>`).join('');
  const latest=points.at(-1);
- return `<section class="scan-chart"><h2>${E(label)}</h2><output class="scan-readout" aria-live="polite">${scanReadout(latest)}</output><svg data-chart="scan" data-points="${E(JSON.stringify(points))}" tabindex="0" viewBox="0 0 ${W} ${H}" role="img" aria-label="${E(label)} by scan date. ${E(scanPointText(latest))}">${grid}<polyline fill="none" stroke="var(--chart-accent)" stroke-width="2" points="${points.map(p=>p.x+','+p.y).join(' ')}"/>${points.map(p=>`<circle cx="${p.x}" cy="${p.y}" r="3.5" fill="var(--chart-accent)"><title>${E(scanPointText(p))}</title></circle>`).join('')}${dates}</svg></section>`;
+ return `<section class="scan-chart"><h2>${E(label)}</h2><output class="scan-readout" aria-live="polite">${scanReadout(latest)}</output><svg data-chart="scan" data-points="${E(JSON.stringify(points))}" tabindex="0" viewBox="0 0 ${W} ${H}" role="img" aria-label="${E(layout.description || label)} by scan date. ${E(scanPointText(latest))}">${grid}${segments.map(segment=>`<polyline fill="none" stroke="var(--chart-accent)" stroke-width="2" points="${segment.join(' ')}"/>`).join('')}${points.map(p=>`<circle cx="${p.x}" cy="${p.y}" r="3.5" fill="var(--chart-accent)"><title>${E(scanPointText(p))}</title></circle>`).join('')}${dates}</svg></section>`;
 }
 function scanPairs(entries) {
  return `<dl class="body-values">${entries.map(([label,value])=>`<div><dt>${E(label)}</dt><dd>${E(value)}</dd></div>`).join('')}</dl>`;
@@ -252,11 +307,17 @@ function updateScanCharts() {
  if (container) container.outerHTML=scanChartsView();
 }
 document.addEventListener('change',event=>{
+ if (event.target.matches('[data-limb-metric]')) {limbMetric=event.target.value;updateScanCharts();$('[data-limb-metric]')?.focus({preventScroll:true});return;}
  if (event.target.matches('[data-compare-metric]')) {comparisonMetric=event.target.value;updateScanCharts();$('[data-compare-metric]')?.focus({preventScroll:true});return;}
  if (event.target.matches('[data-compare-scan]')) {comparisonScanId=event.target.value;updateScanCharts();$('[data-compare-scan]')?.focus({preventScroll:true});return;}
  if (event.target.matches('[data-scan-group]')) {scanGroup=event.target.value;selectedScanMetrics=null;updateScanCharts();$('[data-scan-group]')?.focus({preventScroll:true});}
 });
 document.addEventListener('click',event=>{
+ const mode=event.target.closest('[data-body-chart-view]');
+ if (mode) {
+  bodyChartView=mode.dataset.bodyChartView;updateScanCharts();
+  document.querySelector('[data-body-chart-view][aria-pressed="true"]')?.focus({preventScroll:true});return;
+ }
  const pdf=event.target.closest('[data-scan-pdf]');
  if (pdf) {showScanReport(pdf);return;}
  if (event.target.closest('[data-scan-jump]')) {$('#scan-records')?.scrollIntoView({block:'start'});return;}

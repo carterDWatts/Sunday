@@ -24,8 +24,15 @@ def seed_body_scans(store):
     store.dispatch('scan_save', {'id':'older','day':'2026-09-01','lean_mass_lb':112, 'notes':'Earlier summary',
                                  'request_id':'older'})
     scan, api = copy.deepcopy(SCAN), copy.deepcopy(API)
-    api['composition']['regions']={'right_leg':{'lean_mass_kg':8.25,'region_fat_pct':18.3}}
+    api['composition']['regions']={'right_leg':{'lean_mass_kg':8.25,'region_fat_pct':18.3,
+                                              'fat_mass_kg':2,'total_mass_kg':11}}
     scan['composition']['arms']={'lean_mass':{'lb':14},'region_fat_pct':17}
+    scan['composition'].update({
+        'l_arm': {'total_mass':{'lb':10},'lean_mass':{'lb':7},'fat_mass':{'lb':2},'bone_mass':{'lb':1},
+                  'region_fat_pct':20,'tissue_fat_pct':22.2},
+        'r_arm': {'total_mass':{'lb':10},'lean_mass':{'lb':7.5},'fat_mass':{'lb':1.5},'bone_mass':{'lb':1}},
+    })
+    scan['composition']['left_leg'].update({'total_mass':{'lb':17},'fat_mass':{'lb':0}})
     fields = bodyspec.scan_fields(scan)
     store.dispatch('scan_save', {**fields, 'request_id':'detailed'})
     pages = ['Fixture scan report', SUPPLEMENT]

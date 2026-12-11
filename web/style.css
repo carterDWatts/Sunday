@@ -1371,3 +1371,12 @@ button.day-stat-target{appearance:none;display:block;align-content:start;text-al
 .body-regions li>button{width:100%;min-height:44px;border:0;background:transparent;color:var(--ink);font:inherit;text-align:left;padding:4px 0;align-content:center;display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:4px;font-size:13px;font-variant-numeric:tabular-nums}
 .body-regions li span:nth-child(2){font-size:12px;color:var(--muted)}
 .body-regions li svg{grid-column:1/-1;display:block;width:100%;height:3px}
+
+.body-chart-bar{max-width:850px;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
+.body-chart-switch{display:inline-flex;align-items:center;gap:2px}
+.body-chart-switch button{background:transparent;border:0;position:relative;isolation:isolate;padding:0 12px;min-height:44px;color:var(--muted);font:inherit;font-size:13px}
+.body-chart-switch button[aria-pressed=true]{color:var(--ink)}
+.body-chart-switch button[aria-pressed=true]::before{content:"";position:absolute;inset:8px 0;border-radius:var(--radius-action);background:var(--pale);z-index:-1}
+.body-chart-bar .scan-jump{font-size:12px;min-height:44px;color:var(--muted)}
+.limb-trends .scan-toolbar{grid-template-columns:minmax(0,1fr) auto}
+.limb-trends .scan-chart-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-width:560px}

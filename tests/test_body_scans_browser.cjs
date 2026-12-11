@@ -20,6 +20,28 @@ const assert=require('node:assert/strict');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     const shot='/tmp/sunday54-body-'+engine.name()+'-'+theme;
     await page.screenshot({path:shot+'.png'});
+    const limbsButton=page.getByRole('button',{name:'Limbs',exact:true});
+    await limbsButton.click();
+    const limbCharts=page.locator('.limb-trends .scan-chart');
+    const limbMetric=page.getByRole('combobox',{name:'Limb measurement'});
+    assert.deepEqual(await limbCharts.locator('h2').allTextContents(),['Left arm','Right arm','Left leg','Right leg']);
+    const values=()=>limbCharts.locator('output span:first-child').allTextContents();
+    await limbMetric.selectOption('total_mass_lb');
+    assert.deepEqual((await values()).slice(0,3),['10 lb','10 lb','17 lb']);
+    await limbMetric.selectOption('fat_mass_lb');
+    assert.deepEqual((await values()).slice(0,3),['2 lb','1.5 lb','0 lb']);
+    await limbMetric.selectOption('body_fat_fraction');
+    assert.deepEqual(await values(),['20%','15%','0%','18.3%']);
+    await page.screenshot({path:'/tmp/sunday-limbs-'+engine.name()+'-'+theme+'.png'});
+    await limbMetric.selectOption('lean_mass_fraction');
+    assert.deepEqual((await values()).slice(0,2),['70%','75%']);
+    await limbMetric.selectOption('tissue_fat_pct');
+    assert.deepEqual(await values(),['22.2%']);
+    await page.evaluate(()=>{data.settings.unit_system='metric';render()});
+    await limbMetric.selectOption('total_mass_lb');
+    assert.deepEqual((await values()).slice(0,2),['4.54 kg','4.54 kg']);
+    await page.evaluate(()=>{data.settings.unit_system='imperial';render()});
+    await page.getByRole('button',{name:'Overview',exact:true}).click();
     const group=page.getByRole('combobox',{name:'Chart region or measurement group'});
     await group.selectOption('left_leg');
     assert.match(await charts.allTextContents().then(lines=>lines.join(' ')),/15.7 lb/);
@@ -60,7 +82,7 @@ const assert=require('node:assert/strict');
      data.scans=data.scans.filter(s=>s.dxa);scanGroup='total';comparisonMetric='lean_mass_lb';render();
      document.querySelector('.main').scrollTop=0;
     });
-    assert.ok(await page.locator('.body-measurements > .body-regions:first-child').count());
+    assert.ok(await page.locator('.body-measurements > .body-regions + .body-trends').count());
     await page.screenshot({path:shot+'-single.png'});
     await page.locator('[data-scan-region=left_leg]').click();
     assert.equal(await group.inputValue(),'left_leg');
@@ -68,9 +90,31 @@ const assert=require('node:assert/strict');
     assert.equal((await other.request.get('http://127.0.0.1:18851'+src)).status(),401);
     await other.goto('http://127.0.0.1:18851/__test/start');
     assert.equal((await other.request.get('http://127.0.0.1:18851'+src)).status(),404);
+    await page.evaluate(()=>{
+     data.settings.unit_system='imperial';
+     const sample=(day,regs)=>({id:day,day,dxa:{mcp:{composition:regs}}});
+     const arm=lean=>({lean_mass:{lb:lean}});
+     data.scans=[sample('2026-08-01',{l_arm:arm(5),r_arm:arm(6)}),
+                 sample('2026-09-01',{r_arm:arm(7)}),
+                 sample('2026-09-15',{l_leg:{fat_mass:{lb:4}}}),
+                 sample('2026-10-01',{l_arm:arm(8),r_arm:arm(8)})];render();
+    });
+    await limbsButton.click();
+    await limbMetric.selectOption('lean_mass_lb');
+    const [left,right]=await limbCharts.locator('svg').evaluateAll(svgs=>svgs.map(svg=>({
+     points:JSON.parse(svg.dataset.points),lines:svg.querySelectorAll('polyline').length
+    })));
+    assert.equal(left.lines,2);assert.equal(right.lines,2);
+    assert.deepEqual(left.points.map(p=>p.x),[right.points[0].x,right.points[2].x]);
+    assert.equal(left.points[1].y,right.points[2].y);
+    await limbCharts.first().locator('svg').press('Home');
+    assert.deepEqual(await values(),['5 lb','8 lb']);
+    await page.evaluate(()=>{data.scans=[{id:'legacy',day:'2026-08-01',lean_mass_lb:122}];render()});
+    assert.equal(await limbsButton.count(),0);
+    assert.match(await charts.first().innerText(),/122 lb/);
     assert.deepEqual(errors,[]);
     await other.close();await page.close();
-    console.log(engine.name(),theme,'density, region units, PDF measurements, report pages, old scans and account isolation passed');
+    console.log(engine.name(),theme,'limb mass and percentage trends, paired axes, missing data, scan reports and account isolation passed');
    }
   }finally{await browser.close()}
  }
