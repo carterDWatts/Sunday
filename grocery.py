@@ -1113,6 +1113,9 @@ class Store:
     def do_scan_save(self, db, a):
         a=dict(a);sid=a.pop('id');expected=a.pop('expected_scan',None)
         current=db.execute('SELECT * FROM body_scans WHERE id=?',(sid,)).fetchone()
+        if (current and expected is None and isinstance(sid, str) and sid.startswith('bodyspec:')
+                and a.get('report_reference') == current['report_reference'] == 'BodySpec ' + sid.removeprefix('bodyspec:')):
+            return dict(current)
         require((dict(current) if current else None)==expected,'Scan changed; refresh the proposal')
         numeric={'total_mass_lb','body_fat_fraction','fat_mass_lb','lean_mass_lb','bone_mass_lb','visceral_fat_lb','visceral_volume_cm3','bmd_g_cm2','creatine_g_day'}
         text={'time_text','location','creatine_changes','food_hydration','recent_exercise','notes','report_reference'}

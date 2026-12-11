@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 import chat_instructions
 from chat_intents import DIRECTIONS
+import bodyspec
 from grocery import BASE_GROUPED_ACTIONS, require, canonical, recipe_nutrition, Invalid, number
 from shopping import client as shopping_client
 from chat_endurance import ACTIONS as ENDURANCE_ACTIONS, PROMPT as ENDURANCE_PROMPT, context as endurance_context, prepare as prepare_endurance
@@ -183,6 +184,7 @@ class Chat:
                 'columns': MOVEMENT_FIELDS,
                 'rows': [[move[field] for field in MOVEMENT_FIELDS] for move in self.store.dispatch('movements', {})]
             }
+            context['capabilities']['bodyspec'] = bodyspec.view(self.store)
             context['body_scans']=self.store.dispatch('scans',{})
             from chat_health_context import health_context, HEALTH_HISTORY_PROMPT
             recent_messages='\n'.join(t.get('user','') for t in sorted(turns,key=lambda t:t['seq'])[-8:])+'\n'+message
@@ -243,7 +245,25 @@ class Chat:
                     self.validate_recipe_reply(reply)
                     instruction_updates=chat_instructions.prepare(reply,context['reply_instructions'],row)
                     source=next((t for t in turns if t['id']==job.get('edit_of')),None) if job.get('edit_of') else None
-                    proposal=self.prepare_proposal(candidate,context,request_id,source_ids,source)
+                    if reply.get('bodyspec_request'):
+                        require(reply['bodyspec_request'] in ('connect', 'import_latest') and candidate is None, 'Invalid BodySpec request')
+                        self.trace('bodyspec_import')
+                        if reply['bodyspec_request'] == 'connect':
+                            status = context['capabilities']['bodyspec']
+                            reply = {'message': 'Your BodySpec account is connected.' if status['connected'] else
+                                     'Connect BodySpec to use your scans.' if status['available'] else 'BodySpec sign-in is unavailable.',
+                                     'connect_bodyspec': status['available'] and not status['connected']}
+                            proposal = None
+                        else:
+                            reply, proposal = bodyspec.import_latest(self.store)
+                            row['bodyspec_requested'] = True
+                        self.check_cancelled()
+                        if proposal:
+                            row['bodyspec_import'] = True
+                        if reply.get('connect_bodyspec'):
+                            row['connect_bodyspec'] = True
+                    else:
+                        proposal=self.prepare_proposal(candidate,context,request_id,source_ids,source)
                     break
                 except (Invalid,KeyError) as error:
                     self.trace('rejected',error=error,action=action)
@@ -475,6 +495,8 @@ class Chat:
             row.pop('refresh_proposal',None)
             if row.pop('save_error',False):row['assistant']=row.pop('assistant_before_save_error',row['assistant'])
             receipt=self.recipe_confirmation(row)
+            if proposal['action'] == 'scan_save' and row.get('bodyspec_import'):
+                receipt = f"Imported your {result['day']} BodySpec scan."
             if receipt:
                 row.setdefault('generated_message',row['assistant'])
                 row['assistant']=receipt
@@ -494,6 +516,7 @@ plan_slot args:{date:YYYY-MM-DD,slot:breakfast|lunch|dinner|snack|backup,recipe_
 Workout templates, programs and active-session planning can be managed through the TRAINING DESIGN AND EDITING actions below. Never fabricate completed workouts from a plan.
 health_log args:{date:YYYY-MM-DD,weight_lb?,sleep_hours?,energy?,notes?}. Log weight and sleep together in one action. Missing fields stay unchanged; do not infer calories or protein from these. Backdating and corrections use the requested date. Convert explicitly supplied kg to lb. Energy is 1–4. Never tell users weight or sleep cannot be logged in chat or refer them to a Today form.
 profile_update args: user-requested fields from settings (unit_system:imperial|metric,theme:sunday|evil-winter,display_name,timezone,office_area,home_area,retailer,budget,home_windows,substitution_policy,delivery_notes,shopping_day,dietary_restrictions,tdee,calorie_offset,calorie_goal,protein_goal_g,sleep_goal_hours,calorie_reserve,whole_serving_plans). Existing nutrition_preferences and workout_preferences remain supported. Do not overwrite unrequested settings. Use settings.unit_system (default imperial) for conversational weight/distance units and interpret unitless workout weights in that system; honor explicit units. Fields ending _lb and strength goal targets remain pounds in storage, so convert metric inputs before saving those fields. Workout sets carry their explicit weight_unit. Never reinterpret or rewrite historical quantities when the display preference changes.
+When the user asks to import, save or sync their latest BodySpec, DXA or body scan, use the BodySpec connection by returning bodyspec_request:"import_latest" and proposal:null. Use this even when sign-in is needed: Sunday can show a Connect BodySpec button. Use scan_save for an attached report or measurements the user provides. To link the account without importing, return bodyspec_request:"connect" and proposal:null. Questions about an already saved scan use body_scans. Never treat a forecast or a scale reading as a scan.
 scan_save args:{day:YYYY-MM-DD,time_text?,location?,total_mass_lb?,body_fat_fraction?,fat_mass_lb?,lean_mass_lb?,bone_mass_lb?,visceral_fat_lb?,visceral_volume_cm3?,bmd_g_cm2?,creatine_g_day?,notes?,report_reference?}. Extract measured values from scan photos; do not estimate missing values. Body fat fraction is percentage divided by 100. For correction include the exact existing id from body_scans. New scans omit id. Preserve separate scans on the same date. Photos may contain food, workouts, scans or other health records; use their actual contents. All these actions use the same review-and-save proposal flow. Group related updates together, and confirm saved only from actual save results."""
 
 AUTO_SAVE_PROMPT="""This account has enabled automatic saving. This overrides earlier review/Save-this requirements for Sunday records. Return a proposal to execute a clear user request immediately, including health_log, food_log, meal, workouts, recipes, scans, stock, settings, orders and grouped updates. The server validates and saves it before delivering your response. Write a concise friendly confirmation describing exactly the values and date being recorded. Never ask the user to press Save or reconfirm a clear logging instruction. Do not describe a completed save when proposal is null unless account data confirms it. Never treat brainstorming, hypothetical intake, questions or an unsettled meal/recipe plan as an instruction to save. Ask a single necessary question when a missing portion, date, identity or unreadable photo would materially change the record; don't invent measurements. Reasonable food estimates are allowed. Briefly label the result estimated; keep detailed assumptions and sources in record notes, not the chat response. Do not promise perfect nutrition accuracy. Do not place retail purchases; automatic saving here authorizes app records, not checkout. Keep encouragement brief, grounded in actual goals and optional. Existing photos and follow-up context can resolve details without asking the user to repeat them."""
