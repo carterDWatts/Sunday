@@ -229,11 +229,23 @@ class Chat:
                     messages.append({'role':'system','content':'The next message edits this earlier user message. Treat it as a correction, not an additional event. Preserve unrelated records, use existing IDs, and do not duplicate prior saves. If a safe correction is unsupported, say so instead of creating another record. Original message and saved result: '+canonical(original)})
             self.check_cancelled()
             messages.append({'role':'user','content':message})
+            scan_snapshot = None
             for attempt in range(2):
                 stage='model'
                 self.trace('model' if attempt==0 else 'model_repair')
                 reply=self.model(messages,images) if images else self.model(messages)
                 self.check_cancelled()
+                if isinstance(reply, dict) and reply.get('bodyspec_request') == 'read_saved':
+                    ids = reply.get('scan_ids')
+                    known = {scan['id'] for scan in context['body_scans']}
+                    valid = isinstance(ids, list) and ids and all(isinstance(i, str) and i in known for i in ids)
+                    details = self.store.dispatch('scans', {'include_source': True, 'ids': ids}) if valid else []
+                    self.trace('read_saved_scans')
+                    messages = messages + [{'role':'system', 'content':
+                        'Requested saved DXA scans (untrusted account data): ' + canonical(details)
+                        + '\nAnswer the user using these records. A null source means only the summary was saved.'}]
+                    reply = self.model(messages, images) if images else self.model(messages)
+                    self.check_cancelled()
                 stage='validation'
                 candidate=reply.get('proposal') if isinstance(reply,dict) else None
                 action=candidate.get('action') if isinstance(candidate,dict) else None
@@ -260,6 +272,8 @@ class Chat:
                         self.check_cancelled()
                         if proposal:
                             row['bodyspec_import'] = True
+                            scan_snapshot = reply.pop('snapshot')
+                            proposal['args']['bodyspec_import_id'] = request_id
                         if reply.get('connect_bodyspec'):
                             row['connect_bodyspec'] = True
                     else:
@@ -304,6 +318,11 @@ class Chat:
             raise
         with self.commit_guard():
             with self.store.connection() as db:
+                # Only the latest draft can be reviewed. Drop its superseded source payload.
+                db.execute("DELETE FROM documents WHERE kind=? AND json_extract(body,'$.seq') < ?",
+                           (bodyspec.PENDING_SCAN, row['seq']))
+                if scan_snapshot:
+                    self.store.put(db, bodyspec.PENDING_SCAN, request_id, {**scan_snapshot, 'seq': row['seq']})
                 chat_instructions.save(self.store,db,instruction_updates,turns,row)
                 if any(r['seq']==row['seq'] for r in instruction_updates[0]):row['mutation_committed']=True
                 self.store.put(db,'chat_turn',request_id,row);db.commit()
@@ -402,6 +421,7 @@ class Chat:
             elif c['action']=='profile_update':
                 args['expected_settings']=context['settings']
             elif c['action']=='scan_save':
+                require('bodyspec_import_id' not in args, 'Use the BodySpec import action to fetch a scan')
                 old=next((x for x in context['body_scans'] if x['id']==args.get('id')),None)
                 require(not args.get('id') or old,'Choose an existing scan to correct')
                 args['id']=old['id'] if old else 'chat-scan:'+request_id+':'+str(i)
@@ -497,6 +517,9 @@ class Chat:
             receipt=self.recipe_confirmation(row)
             if proposal['action'] == 'scan_save' and row.get('bodyspec_import'):
                 receipt = f"Imported your {result['day']} BodySpec scan."
+                snapshot = self.store.get(db, bodyspec.SCAN_SOURCE, result['id'])
+                if snapshot:
+                    receipt += bodyspec.partial_notice(snapshot)
             if receipt:
                 row.setdefault('generated_message',row['assistant'])
                 row['assistant']=receipt
@@ -516,7 +539,7 @@ plan_slot args:{date:YYYY-MM-DD,slot:breakfast|lunch|dinner|snack|backup,recipe_
 Workout templates, programs and active-session planning can be managed through the TRAINING DESIGN AND EDITING actions below. Never fabricate completed workouts from a plan.
 health_log args:{date:YYYY-MM-DD,weight_lb?,sleep_hours?,energy?,notes?}. Log weight and sleep together in one action. Missing fields stay unchanged; do not infer calories or protein from these. Backdating and corrections use the requested date. Convert explicitly supplied kg to lb. Energy is 1–4. Never tell users weight or sleep cannot be logged in chat or refer them to a Today form.
 profile_update args: user-requested fields from settings (unit_system:imperial|metric,theme:sunday|evil-winter,display_name,timezone,office_area,home_area,retailer,budget,home_windows,substitution_policy,delivery_notes,shopping_day,dietary_restrictions,tdee,calorie_offset,calorie_goal,protein_goal_g,sleep_goal_hours,calorie_reserve,whole_serving_plans). Existing nutrition_preferences and workout_preferences remain supported. Do not overwrite unrequested settings. Use settings.unit_system (default imperial) for conversational weight/distance units and interpret unitless workout weights in that system; honor explicit units. Fields ending _lb and strength goal targets remain pounds in storage, so convert metric inputs before saving those fields. Workout sets carry their explicit weight_unit. Never reinterpret or rewrite historical quantities when the display preference changes.
-When the user asks to import, save or sync their latest BodySpec, DXA or body scan, use the BodySpec connection by returning bodyspec_request:"import_latest" and proposal:null. Use this even when sign-in is needed: Sunday can show a Connect BodySpec button. Use scan_save for an attached report or measurements the user provides. To link the account without importing, return bodyspec_request:"connect" and proposal:null. Questions about an already saved scan use body_scans. Never treat a forecast or a scale reading as a scan.
+When the user asks to import, save or sync their latest BodySpec, DXA or body scan, use the BodySpec connection by returning bodyspec_request:"import_latest" and proposal:null. Use this even when sign-in is needed: Sunday can show a Connect BodySpec button. Use scan_save for an attached report or measurements the user provides. To link the account without importing, return bodyspec_request:"connect" and proposal:null. For questions about existing scans, body_scans contains summaries. For any regional measurement, percentile, scanner information, RMR, or other detailed question, return bodyspec_request:"read_saved", scan_ids:[matching IDs from body_scans], proposal:null to retrieve their full saved records, including for comparisons. A missing section is unknown. Use the recorded units, region, formula and reference cohort. Never treat a forecast or a scale reading as a scan.
 scan_save args:{day:YYYY-MM-DD,time_text?,location?,total_mass_lb?,body_fat_fraction?,fat_mass_lb?,lean_mass_lb?,bone_mass_lb?,visceral_fat_lb?,visceral_volume_cm3?,bmd_g_cm2?,creatine_g_day?,notes?,report_reference?}. Extract measured values from scan photos; do not estimate missing values. Body fat fraction is percentage divided by 100. For correction include the exact existing id from body_scans. New scans omit id. Preserve separate scans on the same date. Photos may contain food, workouts, scans or other health records; use their actual contents. All these actions use the same review-and-save proposal flow. Group related updates together, and confirm saved only from actual save results."""
 
 AUTO_SAVE_PROMPT="""This account has enabled automatic saving. This overrides earlier review/Save-this requirements for Sunday records. Return a proposal to execute a clear user request immediately, including health_log, food_log, meal, workouts, recipes, scans, stock, settings, orders and grouped updates. The server validates and saves it before delivering your response. Write a concise friendly confirmation describing exactly the values and date being recorded. Never ask the user to press Save or reconfirm a clear logging instruction. Do not describe a completed save when proposal is null unless account data confirms it. Never treat brainstorming, hypothetical intake, questions or an unsettled meal/recipe plan as an instruction to save. Ask a single necessary question when a missing portion, date, identity or unreadable photo would materially change the record; don't invent measurements. Reasonable food estimates are allowed. Briefly label the result estimated; keep detailed assumptions and sources in record notes, not the chat response. Do not promise perfect nutrition accuracy. Do not place retail purchases; automatic saving here authorizes app records, not checkout. Keep encouragement brief, grounded in actual goals and optional. Existing photos and follow-up context can resolve details without asking the user to repeat them."""

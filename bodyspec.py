@@ -1,5 +1,6 @@
 """Account-scoped BodySpec OAuth and read-only DXA import."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 import hashlib
 import json
@@ -14,7 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from grocery import Invalid, require
+from grocery import Invalid, canonical, require
 
 MCP = 'https://app.bodyspec.com/mcp'
 AUTH = 'https://auth.bodyspec.com/realms/bodyspec/protocol/openid-connect'
@@ -22,6 +23,10 @@ CALLBACK = '/auth/bodyspec/callback'
 PROTOCOL = '2025-03-26'
 LOCK = threading.RLock()
 KIND = 'bodyspec_private'
+SCAN_SOURCE = 'bodyspec_scan_source'
+PENDING_SCAN = 'bodyspec_pending_scan'
+RESULTS = 'https://app.bodyspec.com/api/v1/users/me/results/'
+SECTIONS = ('scan-info', 'composition', 'bone-density', 'visceral-fat', 'rmr', 'percentiles')
 
 
 class Reconnect(Invalid):
@@ -35,6 +40,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def post(url, body, headers):
     req = urllib.request.Request(url, data=body, headers=headers, method='POST')
+    return read_response(req)
+
+
+def read_response(req):
     with urllib.request.build_opener(NoRedirect).open(req, timeout=8) as response:
         raw = response.read(2_000_001)
         require(len(raw) <= 2_000_000, 'BodySpec returned too much data.')
@@ -181,7 +190,7 @@ def list_latest(token):
     headers['MCP-Protocol-Version'] = init['protocolVersion']
     rpc('notifications/initialized', {})
     result = rpc('tools/call', {'name': 'list_scan_results', 'arguments': {
-        'page': 1, 'page_size': 1, 'details': 'composition,bone_density,visceral_fat'}}, 2)
+        'page': 1, 'page_size': 1, 'details': 'all'}}, 2)
     require(not result.get('isError'), 'BodySpec could not read your scans. Try again shortly.')
     payload = result.get('structuredContent')
     if payload is None:
@@ -193,7 +202,7 @@ def list_latest(token):
 
 def scan_fields(scan):
     result_id = scan['result_id']
-    require(isinstance(result_id, str) and 0 < len(result_id) <= 160, 'BodySpec returned an unreadable scan ID.')
+    require(isinstance(result_id, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,160}', result_id), 'BodySpec returned an unreadable scan ID.')
     total = (scan.get('composition') or {}).get('total') or {}
     vat = scan.get('visceral_fat') or {}
     source = {'total_mass_lb': (total.get('total_mass') or {}).get('lb'),
@@ -205,7 +214,7 @@ def scan_fields(scan):
               'visceral_volume_cm3': (vat.get('vat_volume') or {}).get('cm3'),
               'bmd_g_cm2': ((scan.get('bone_density') or {}).get('total') or {}).get('bmd_g_cm2')}
     values = {k: v for k, v in source.items() if v is not None}
-    require(values and all(type(v) in (int, float) and math.isfinite(v) and v >= 0 for v in values.values()),
+    require(all(type(v) in (int, float) and math.isfinite(v) and v >= 0 for v in values.values()),
             'BodySpec returned incomplete scan measurements.')
     if 'body_fat_fraction' in values:
         require(values['body_fat_fraction'] <= 100, 'BodySpec returned an invalid body fat percentage.')
@@ -214,6 +223,59 @@ def scan_fields(scan):
         values['location'] = scan['location']
     return {**values, 'day': date.fromisoformat(scan['scan_date']).isoformat(),
             'id': 'bodyspec:' + result_id, 'report_reference': 'BodySpec ' + result_id}
+
+
+def api_result(token, result_id, section):
+    url = RESULTS + urllib.parse.quote(result_id, safe='')
+    if section != 'result':
+        url += '/dexa/' + urllib.parse.quote(section, safe='')
+    req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/json'})
+    _, raw = read_response(req)
+    data = json.loads(raw)
+    require(isinstance(data, dict) and data.get('result_id') == result_id,
+            'BodySpec returned a section for a different scan.')
+    return data
+
+
+def scan_source(store, token, scan):
+    result_id = scan['result_id']
+    def fetch(section):
+        try:
+            try:
+                return api_result(token, result_id, section), None
+            except urllib.error.HTTPError as error:
+                if error.code != 401:
+                    raise
+                return api_result(access_token(store, rejected=token), result_id, section), None
+        except urllib.error.HTTPError as error:
+            return None, error.code
+        except (OSError, Invalid, ValueError):
+            return None, 'unavailable'
+
+    metadata, _ = fetch('result')
+    sections = {'result': metadata} if metadata is not None else {}
+    missing = [] if metadata is not None else ['result']
+    # Also pick up future named DXA sections advertised by this result.
+    advertised = {name.replace('_', '-') for name in (metadata or {}).get('sections', [])
+                  if isinstance(name, str) and re.fullmatch(r'[a-z][a-z0-9_-]{0,63}', name)}
+    names = sorted(set(SECTIONS) | (advertised - {'result'}))
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for name, (data, error) in zip(names, pool.map(fetch, names)):
+            if data is not None:
+                sections[name] = data
+            elif error != 404 or name in advertised:
+                missing.append(name)
+    return {'mcp': scan, 'api': sections, 'unavailable': missing}
+
+
+def source_digest(source):
+    return hashlib.sha256(canonical(source).encode()).hexdigest() if source is not None else None
+
+
+def partial_notice(source):
+    if not source['unavailable']:
+        return ''
+    return ' BodySpec could not return ' + ', '.join(source['unavailable']) + '. Import again to retry.'
 
 
 def import_latest(store):
@@ -226,19 +288,54 @@ def import_latest(store):
         except urllib.error.HTTPError as e:
             if e.code != 401:
                 raise
-            scan = list_latest(access_token(store, rejected=token))
+            token = access_token(store, rejected=token)
+            scan = list_latest(token)
         if scan is None:
             return {'message': 'BodySpec has no scan results for your account yet.'}, None
         args = scan_fields(scan)
+        with store.connection() as db:
+            previous = store.get(db, SCAN_SOURCE, args['id'])
+        source = scan_source(store, token, scan)
     except Reconnect as e:
         return {'message': str(e), 'connect_bodyspec': True}, None
     except (Invalid, ValueError, OSError, KeyError, TypeError, StopIteration, AttributeError):
         return {'message': 'I couldn’t read your latest BodySpec scan. Try the import again shortly.'}, None
     day = date.fromisoformat(args['day']).strftime('%B %d, %Y').replace(' 0',' ')
-    with store.connection() as db:
-        if db.execute('SELECT 1 FROM body_scans WHERE id=?', (args['id'],)).fetchone():
-            return {'message': f'Your {day} BodySpec scan is already in Sunday.'}, None
-    return {'message': f'Your BodySpec scan from {day} is ready to save.'}, {'action': 'scan_save', 'args': args}
+    if previous:
+        # Retain a previously retrieved section through a transient provider outage.
+        for name in source['unavailable']:
+            if name in previous['api']:
+                source['api'][name] = previous['api'][name]
+    notice = partial_notice(source)
+    if source == previous:
+        return {'message': f'Your {day} BodySpec scan is already in Sunday.' + notice}, None
+    return {'message': f'Your BodySpec scan from {day} is ready to save.' + notice,
+            'snapshot': {'source': source, 'previous_digest': source_digest(previous)}}, {
+                'action': 'scan_save', 'args': args}
+
+
+def save_import(store, db, pending_id, scan_id):
+    pending = store.get(db, PENDING_SCAN, pending_id)
+    require(pending, 'This scan import has expired. Import the scan again.')
+    source = pending['source']
+    fields = scan_fields(source['mcp'])
+    require(fields.pop('id') == scan_id, 'Scan import ID changed.')
+    current_row = db.execute('SELECT * FROM body_scans WHERE id=?', (scan_id,)).fetchone()
+    current = dict(current_row) if current_row else None
+    previous = store.get(db, SCAN_SOURCE, scan_id)
+    require(previous == source or pending['previous_digest'] == source_digest(previous),
+            'A newer scan import was saved. Import again to refresh.')
+    # Fill missing summaries on older imports. Refresh provider values only while
+    # they still match their source, preserving subsequent manual corrections.
+    if current:
+        baseline = scan_fields(previous['mcp']) if previous else {}
+        fields = {k: v for k, v in fields.items() if current.get(k) == baseline.get(k)}
+    row = store.do_scan_save(db, {**fields, 'id': scan_id, 'expected_scan': current})
+    if previous and previous != source:
+        store.put(db, 'bodyspec_scan_revision', scan_id + ':' + source_digest(previous), previous)
+    store.put(db, SCAN_SOURCE, scan_id, source)
+    db.execute('DELETE FROM documents WHERE kind=? AND id=?', (PENDING_SCAN, pending_id))
+    return row
 
 
 def callback_target(query):

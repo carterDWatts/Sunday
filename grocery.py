@@ -1112,6 +1112,9 @@ class Store:
 
     def do_scan_save(self, db, a):
         a=dict(a);sid=a.pop('id');expected=a.pop('expected_scan',None)
+        if 'bodyspec_import_id' in a:
+            from bodyspec import save_import
+            return save_import(self, db, a['bodyspec_import_id'], sid)
         current=db.execute('SELECT * FROM body_scans WHERE id=?',(sid,)).fetchone()
         if (current and expected is None and isinstance(sid, str) and sid.startswith('bodyspec:')
                 and a.get('report_reference') == current['report_reference'] == 'BodySpec ' + sid.removeprefix('bodyspec:')):
@@ -1233,7 +1236,24 @@ class Store:
         return sessions
 
     def do_scans(self, db, a):
-        return [dict(r) for r in db.execute('SELECT * FROM body_scans ORDER BY day')]
+        if not a.get('include_source'):
+            return [dict(r) for r in db.execute('SELECT * FROM body_scans ORDER BY day')]
+        from bodyspec import SCAN_SOURCE
+        ids = a.get('ids')
+        require(ids is None or isinstance(ids, list) and all(isinstance(i, str) for i in ids),
+                'Choose saved scan IDs')
+        query = 'SELECT s.*, d.body FROM body_scans s LEFT JOIN documents d ON d.kind=? AND d.id=s.id'
+        params = [SCAN_SOURCE]
+        if ids is not None:
+            query += ' WHERE s.id IN (' + ','.join('?' for _ in ids) + ')'
+            params += ids
+        scans = []
+        for saved in db.execute(query + ' ORDER BY s.day,s.id', params):
+            row = dict(saved)
+            body = row.pop('body')
+            row['source'] = json.loads(body) if body else None
+            scans.append(row)
+        return scans
 
     def do_endurance(self, db, a):
         from endurance import overview
@@ -1304,7 +1324,8 @@ class Store:
             for i,r in enumerate(b.get('rowData',[]),b.get('startRow',0)+1) if start<=i<=end]}
 
     def do_export(self, db, a):
-        return {'nutrition_target_plans': self.all(db,'nutrition_target_plan'), 'books': self.source_books if self.get(db,'meta','history_import') else {}, 'inventory': self.all(db, 'inventory'), 'events': self.all(db, 'event'),
+        return {'body_scans': self.do_scans(db, {'include_source': True}),
+                'nutrition_target_plans': self.all(db,'nutrition_target_plan'), 'books': self.source_books if self.get(db,'meta','history_import') else {}, 'inventory': self.all(db, 'inventory'), 'events': self.all(db, 'event'),
                 'stock_changes': [dict(r) for r in db.execute('SELECT * FROM changes ORDER BY id')],
                 'plans': self.all(db, 'plan'), 'orders': self.all(db, 'order'),
                 'nutrition_entries': [dict(r) for r in db.execute('SELECT * FROM nutrition_entries ORDER BY day,id')]}

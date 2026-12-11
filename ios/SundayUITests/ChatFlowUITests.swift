@@ -26,6 +26,10 @@ final class ChatFlowUITests: XCTestCase {
         XCTAssertTrue(importScan.waitForExistence(timeout: 15), app.debugDescription)
         importScan.tap()
         XCTAssertTrue(app.staticTexts["Imported your 2026-11-14 BodySpec scan."].waitForExistence(timeout: 15))
+        composer.tap()
+        composer.typeText("What was my left leg lean mass?")
+        app.buttons["Send message"].tap()
+        XCTAssertTrue(app.staticTexts["Left leg lean mass was 7.12345 kg."].waitForExistence(timeout: 15))
     }
 
     @MainActor func testChatLayoutOnLaunchAndResume() {

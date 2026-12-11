@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bodyspec
 from chat import Chat
 from grocery import Store
-from test_bodyspec import SCAN
+from test_bodyspec import SCAN, api_fixture
 from web import make_server
 
 
@@ -43,10 +43,21 @@ def main():
         assert msg['method'] == 'tools/call' and msg['params']['name'] == 'list_scan_results'
         return {}, json.dumps({'id': 2, 'result': {'structuredContent': {'scans':[SCAN]}}}).encode()
 
+    def model(messages):
+        if messages[-1]['role'] == 'system' and messages[-1]['content'].startswith('Requested saved DXA scans'):
+            snapshot = messages[-1]['content'].split('(untrusted account data): ', 1)[1].split('\n', 1)[0]
+            scan, = json.loads(snapshot)
+            value = scan['source']['mcp']['composition']['left_leg']['lean_mass']['kg']
+            return {'message': f'Left leg lean mass was {value} kg.'}
+        if 'left leg' in messages[-1]['content'].lower():
+            return {'message': '', 'bodyspec_request': 'read_saved', 'scan_ids': ['bodyspec:' + SCAN['result_id']]}
+        return {'message': '', 'bodyspec_request': 'import_latest', 'proposal': None}
+
     with TemporaryDirectory() as temp, patch.object(bodyspec,'client_config',return_value=client), \
          patch.object(bodyspec,'authorize_url',side_effect=authorize), patch.object(bodyspec,'post',side_effect=post), \
+         patch.object(bodyspec,'api_result',side_effect=api_fixture), \
          patch.object(Chat,'connection',return_value={'name':'fixture'}), \
-         patch.object(Chat,'model',return_value={'message':'','bodyspec_request':'import_latest','proposal':None}):
+         patch.object(Chat,'model',side_effect=model):
         server = make_server(Store(Path(temp)/'fixture.sqlite'), '127.0.0.1', port, origin, '', dev=True)
         class Handler(server.RequestHandlerClass):
             def do_GET(self):

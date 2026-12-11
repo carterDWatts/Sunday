@@ -1,3 +1,4 @@
+import copy
 import io
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 import bodyspec
+from bodyspec import api_result as real_api_result
 from chat import Chat
 from grocery import Invalid, Store
 
@@ -24,6 +26,23 @@ SCAN = {'result_id': 'fixture-scan', 'scan_date': '2026-11-14', 'location': 'Fix
         'bone_density': {'total': {'bmd_g_cm2': 1.18}}}
 
 
+# Artificial scan, including an unknown field and values that are easy to lose when normalizing.
+SCAN['composition']['left_leg'] = {'lean_mass': {'kg': 7.12345, 'lb': 15.7045}, 'region_fat_pct': 0}
+SCAN['percentiles'] = {'comparison_note': None}
+API = {name: {'result_id': SCAN['result_id'], 'section_name': name}
+       for name in ('result', *bodyspec.SECTIONS)}
+API['result']['sections'] = list(bodyspec.SECTIONS)
+API['rmr']['estimates'] = [{'formula': 'fixture A', 'kcal_per_day': 1420}, {'formula': 'fixture B', 'kcal_per_day': 1490}]
+API['bone-density']['regions'] = {'left_leg': {'age_sex_z_percentile': 61, 'peak_sex_t_percentile': 47}}
+API['percentiles']['metrics'] = {'lean': {'percentile': 51, 'bands': [{'min_value': 2.12345}]}}
+API['scan-info']['patient_intake'] = {'height_cm': 170, 'future_field': [0, None, False]}
+
+
+def api_fixture(token, result_id, section):
+    assert result_id == SCAN['result_id']
+    return copy.deepcopy(API[section])
+
+
 class BodySpecTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -34,6 +53,7 @@ class BodySpecTests(unittest.TestCase):
         self.addCleanup(patch.stopall)
         patch.object(bodyspec, 'client_config', return_value=CLIENT).start()
         patch.object(self.chat, 'connection', return_value={'name':'test'}).start()
+        self.api = patch.object(bodyspec, 'api_result', side_effect=api_fixture).start()
         self.model = patch.object(self.chat, 'model', return_value={
             'message':'', 'proposal':None, 'bodyspec_request':'import_latest'}).start()
 
@@ -88,6 +108,7 @@ class BodySpecTests(unittest.TestCase):
                 return {}, b''
             self.assertEqual(message['params']['name'], 'list_scan_results')
             self.assertEqual(message['params']['arguments']['page_size'], 1)
+            self.assertEqual(message['params']['arguments']['details'], 'all')
             return self.wire
         payload = {'scans':[SCAN]}
         self.wire = ({}, json.dumps({'id':2, 'result':{'structuredContent':payload}}).encode())
@@ -118,6 +139,111 @@ class BodySpecTests(unittest.TestCase):
         self.assertEqual(self.store.dispatch('daily',{'date':SCAN['scan_date']})['weight_lb'],162)
         self.assertFalse(self.other.dispatch('scans',{}))
         self.assertNotIn('fixture-refresh',str(self.model.call_args))
+
+    def test_full_source_round_trip_and_conversational_lookup(self):
+        self.tokens()
+        with patch.object(bodyspec, 'list_latest', return_value=SCAN):
+            turn = self.chat.send('review-all', 'Import my latest DXA')
+            self.assertNotIn('future_field', json.dumps(turn))
+            self.assertFalse(self.store.dispatch('scans', {'include_source': True}))
+            self.chat.accept(turn['id'])
+        saved, = self.store.dispatch('scans', {'include_source': True})
+        self.assertEqual(saved['source'], {'mcp': SCAN, 'api': API, 'unavailable': []})
+        self.assertFalse(self.other.dispatch('scans', {'include_source': True}))
+        self.assertEqual(self.store.dispatch('export', {})['body_scans'], [saved])
+        self.assertNotIn('source', self.store.dispatch('scans', {})[0])
+        self.model.side_effect = [
+            {'message': '', 'bodyspec_request': 'read_saved', 'scan_ids': [saved['id']]},
+            {'message': 'Your left leg had 7.12345 kg of lean mass.'}]
+        self.chat.send('detail', 'What was my left leg lean mass?')
+        calls = self.model.call_args_list
+        self.assertNotIn('7.12345', str(calls[-2]))
+        retrieved = calls[-1].args[0][-1]['content']
+        self.assertIn('7.12345', retrieved)
+        self.assertIn('peak_sex_t_percentile', retrieved)
+        self.assertNotIn('fixture-access', retrieved)
+
+    def test_legacy_scan_enrichment_and_refresh_preserve_corrections(self):
+        self.tokens()
+        fields = bodyspec.scan_fields(SCAN)
+        self.store.dispatch('scan_save', {**fields, 'request_id': 'legacy', 'notes': 'User note',
+                                         'total_mass_lb': 161, 'bmd_g_cm2': None})
+        with patch.object(bodyspec, 'list_latest', return_value=SCAN):
+            self.chat.send('upgrade', 'Import my scan')
+            self.chat.accept('upgrade')
+        updated = copy.deepcopy(SCAN)
+        updated['composition']['total']['lean_mass']['lb'] += 1
+        updated['composition']['total']['total_mass']['lb'] += 2
+        with patch.object(bodyspec, 'list_latest', return_value=updated):
+            self.chat.send('refresh', 'Refresh the import')
+            self.chat.accept('refresh')
+        only, = self.store.dispatch('scans', {'include_source': True})
+        self.assertEqual(only['source']['mcp'], updated)
+        self.assertEqual((only['total_mass_lb'], only['lean_mass_lb'], only['bmd_g_cm2'], only['notes']),
+                         (161, 115, 1.18, 'User note'))
+
+    def test_missing_sections_keep_prior_data_and_retry(self):
+        self.tokens()
+        self.store.dispatch('settings', {'request_id': 'auto', 'chat_auto_save': True})
+        with patch.object(bodyspec, 'list_latest', return_value=SCAN):
+            self.chat.send('first', 'Save scan')
+            def partial(token, result_id, name):
+                if name == 'rmr':
+                    raise TimeoutError()
+                return api_fixture(token, result_id, name)
+            self.api.side_effect = partial
+            partial_turn = self.chat.send('partial', 'Import again')
+            self.assertIn('rmr', partial_turn['assistant'])
+            only, = self.store.dispatch('scans', {'include_source': True})
+            self.assertEqual(only['source']['api']['rmr'], API['rmr'])
+            self.assertEqual(only['source']['unavailable'], ['rmr'])
+            self.api.side_effect = api_fixture
+            self.assertTrue(self.chat.send('retry', 'Import again')['saved'])
+            self.assertIsNone(self.chat.send('duplicate', 'Import again')['proposal'])
+
+    def test_rest_transport_requires_matching_scan_and_keeps_response(self):
+        result = API['scan-info']
+        reader = patch.object(bodyspec, 'read_response', return_value=({}, json.dumps(result).encode()))
+        with reader as request:
+            self.assertEqual(real_api_result('fixture-token', SCAN['result_id'], 'scan-info'), result)
+            req = request.call_args.args[0]
+            self.assertEqual(req.full_url, bodyspec.RESULTS + SCAN['result_id'] + '/dexa/scan-info')
+            self.assertEqual(req.get_method(), 'GET')
+            self.assertEqual(req.headers['Authorization'], 'Bearer fixture-token')
+            with self.assertRaises(Invalid):
+                real_api_result('fixture-token', 'different-result', 'scan-info')
+
+    def test_advertised_extra_section_and_unavailable_optional_section(self):
+        def custom(token, result_id, section):
+            if section == 'result':
+                return {**API['result'], 'sections': ['composition', 'new-region']}
+            if section == 'new-region':
+                return {'result_id': result_id, 'values': [None, 0, 2.345678]}
+            if section == 'rmr':
+                raise HTTPError('https://fixture.test', 404, 'absent', {}, None)
+            return api_fixture(token, result_id, section)
+        self.api.side_effect = custom
+        details = bodyspec.scan_source(self.store, 'fixture', SCAN)
+        self.assertEqual(details['api']['new-region']['values'], [None, 0, 2.345678])
+        self.assertNotIn('rmr', details['api'])
+        self.assertEqual(details['unavailable'], [])
+
+    def test_stale_pending_import_cannot_replace_a_newer_snapshot(self):
+        self.tokens()
+        with patch.object(bodyspec, 'list_latest', return_value=SCAN):
+            reply, proposal = bodyspec.import_latest(self.store)
+        changed = copy.deepcopy(SCAN)
+        changed['display_precision'] = 4
+        with patch.object(bodyspec, 'list_latest', return_value=changed):
+            self.chat.send('newer', 'Import latest')
+            self.chat.accept('newer')
+        with self.store.connection() as db:
+            self.store.put(db, bodyspec.PENDING_SCAN, 'old', reply['snapshot'])
+            db.commit()
+        with self.assertRaisesRegex(Invalid, 'newer scan'):
+            self.store.dispatch('scan_save', {**proposal['args'], 'bodyspec_import_id': 'old', 'request_id': 'stale'})
+        latest, = self.store.dispatch('scans', {'include_source': True})
+        self.assertEqual(latest['source']['mcp'], changed)
 
     def test_disconnected_empty_outage_and_expired_authorization(self):
         first = self.chat.send('unlinked', 'Can you import my new body scan?')
