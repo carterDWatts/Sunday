@@ -1,6 +1,33 @@
 import XCTest
 
 final class ChatFlowUITests: XCTestCase {
+    @MainActor func testConnectBodySpecAndImportLatestScan() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18851/__test/start?theme=evil-winter"
+        app.launch()
+        let composer = app.webViews.textViews.firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 20))
+        composer.tap()
+        composer.typeText("Can you import my new body scan?")
+        app.buttons["Send message"].tap()
+        let allow = system.buttons["Allow"]
+        if allow.waitForExistence(timeout: 2) { allow.tap() }
+        let connect = app.buttons["Connect BodySpec"]
+        XCTAssertTrue(connect.waitForExistence(timeout: 10))
+        connect.tap()
+        let approve = system.buttons["Continue"]
+        if approve.waitForExistence(timeout: 3) { approve.tap() }
+        let link = app.links["Allow fixture scan access"]
+        XCTAssertTrue(link.waitForExistence(timeout: 15), app.debugDescription)
+        link.tap()
+        let importScan = app.buttons["Import latest scan"]
+        XCTAssertTrue(importScan.waitForExistence(timeout: 15), app.debugDescription)
+        importScan.tap()
+        XCTAssertTrue(app.staticTexts["Imported your 2026-11-14 BodySpec scan."].waitForExistence(timeout: 15))
+    }
+
     @MainActor func testChatLayoutOnLaunchAndResume() {
         continueAfterFailure = false
         for theme in ["sunday", "evil-winter"] {

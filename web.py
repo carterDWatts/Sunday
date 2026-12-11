@@ -15,6 +15,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
+import bodyspec
 from google_login import GoogleLogin
 from native_login import NativeLogin
 from chat import Chat
@@ -244,6 +245,16 @@ def make_server(store,host,port,origin,admin_token,dev=False):
             self.send_header('Content-Length','0');self.end_headers()
         def do_GET(self):
             path=urlsplit(self.path).path
+            if path == '/auth/bodyspec/authorize':
+                try:
+                    return self.redirect(bodyspec.authorize_url(origin, parse_qs(urlsplit(self.path).query)))
+                except Invalid as error:
+                    return self.send(400, {'error': str(error)})
+            if path == bodyspec.CALLBACK:
+                try:
+                    return self.redirect(bodyspec.callback_target(parse_qs(urlsplit(self.path).query)))
+                except Invalid as error:
+                    return self.send(400, {'error': str(error)})
             if path==strava.webhook_path():
                 try:return self.send(200,strava.challenge(parse_qs(urlsplit(self.path).query)))
                 except Invalid:return self.send(403,{'error':'Invalid Strava verification'})
@@ -320,11 +331,12 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                         'settings':user_store.get(db,'meta','settings',{}),
                         'account':auth.account(self.session())}
                 result['today']=datetime.now(ZoneInfo(result['settings'].get('timezone','UTC'))).date().isoformat()
+                result['bodyspec'] = bodyspec.view(user_store)
                 result['strava']=strava.view(result['account']['id'])
                 return self.send(200,result)
             if path.startswith(('/api/','/auth/')):return self.send(404,{'error':'Not found'})
             # Only the explicitly bundled static directory is reachable.
-            files={'/endurance.js':'endurance.js','/strava.js':'strava.js','/strength-benchmarks.js':'strength-benchmarks.js','/strength-benchmarks-data.js':'strength-benchmarks-data.js','/':'index.html','/index.html':'index.html','/appearance.js':'appearance.js','/voice.js':'voice.js','/dialogs.js':'dialogs.js','/app.js':'app.js','/offline.js':'offline.js','/workout-native.js':'workout-native.js','/workout-state.js':'workout-state.js','/workout-finish.js':'workout-finish.js','/set-tools.js':'set-tools.js','/workout-order.js':'workout-order.js','/templates.js':'templates.js','/program-paths.js':'program-paths.js','/programs.js':'programs.js','/progression.js':'progression.js','/style.css':'style.css',
+            files={'/bodyspec.js':'bodyspec.js','/endurance.js':'endurance.js','/strava.js':'strava.js','/strength-benchmarks.js':'strength-benchmarks.js','/strength-benchmarks-data.js':'strength-benchmarks-data.js','/':'index.html','/index.html':'index.html','/appearance.js':'appearance.js','/voice.js':'voice.js','/dialogs.js':'dialogs.js','/app.js':'app.js','/offline.js':'offline.js','/workout-native.js':'workout-native.js','/workout-state.js':'workout-state.js','/workout-finish.js':'workout-finish.js','/set-tools.js':'set-tools.js','/workout-order.js':'workout-order.js','/templates.js':'templates.js','/program-paths.js':'program-paths.js','/programs.js':'programs.js','/progression.js':'progression.js','/style.css':'style.css',
                    '/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/rest-complete.wav':'rest-complete.wav','/icon.svg':'icon.svg',
                    '/icon-192.png':'icon-192.png','/icon-512.png':'icon-512.png','/apple-touch-icon.png':'apple-touch-icon.png'}
             if path not in files:return self.send(404,{'error':'Not found'})
@@ -389,6 +401,17 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                     require(body.get('action') in WRITE_ACTIONS,'Unsupported Cardio action')
                     result=auth.user_store(self.session()).dispatch(body['action'],body.get('args',{}))
                     return self.send(200,{'result':result})
+                if path in ('/api/bodyspec/start', '/api/bodyspec/finish', '/api/bodyspec/disconnect'):
+                    session = self.session()
+                    user_store = auth.user_store(session)
+                    if path.endswith('/finish'):
+                        bodyspec.finish(user_store, session, body.get('state'), body.get('code'))
+                    else:
+                        require(body.get('account_id') == auth.account(session)['id'], 'Account changed. Reopen Sunday.')
+                        if path.endswith('/start'):
+                            return self.send(200, {'url': bodyspec.start(user_store, origin, session, body.get('native') is True)})
+                        bodyspec.disconnect(user_store)
+                    return self.send(200, bodyspec.view(user_store))
                 if path=='/api/strava/sync':
                     account=auth.account(self.session())['id']
                     require(body.get('account_id')==account,'Account changed. Reopen Sunday before syncing.')

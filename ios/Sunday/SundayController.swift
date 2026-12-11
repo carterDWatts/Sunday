@@ -31,6 +31,7 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
         // Only this app's exact origin can call the native bridge.
         let script = """
         if (location.origin === new URL('\(AppConfiguration.origin.absoluteString)').origin) {
+          window.sundayNativeBodySpec = true;
           window.sundayNativeWatch = true;
           window.sundayNativeWorkoutSync = true;
           window.sundayNativeVoice = true;
@@ -181,6 +182,8 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
         case "watchToday": SundayWatchPhone.shared.receiveToday(body["snapshot"])
         case "voice": voiceBridge?.handle(body)
         case "workout": workoutBridge?.handle(body)
+        case "bodyspec":
+            if let address = body["url"] as? String { connectBodySpec(address) }
         case "signIn": voiceBridge?.stop(); signIn()
         case "theme":
             isDark = body["dark"] as? Bool ?? false
@@ -190,6 +193,33 @@ final class SundayController: UIViewController, WKNavigationDelegate, WKUIDelega
         }
     }
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { view.window! }
+    private func connectBodySpec(_ address: String) {
+        guard authSession == nil, let url = URL(string: address),
+              AppConfiguration.isInternal(url), url.path == "/auth/bodyspec/authorize",
+              url.user == nil, url.password == nil else { return }
+        let session = ASWebAuthenticationSession(url: url, callbackURLScheme: AppConfiguration.callbackScheme) { [weak self] callback, error in
+            Task { @MainActor in
+                guard let self else { return }
+                self.authSession = nil
+                if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin { return }
+                guard let current = self.webView.url, AppConfiguration.isInternal(current) else { return }
+                let fragment = callback.flatMap { url -> String? in
+                    guard url.scheme == AppConfiguration.callbackScheme, url.host == "bodyspec" else { return nil }
+                    return URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedFragment
+                }
+                self.webView.callAsyncJavaScript(
+                    "await window.sundayBodySpec.finish(new URLSearchParams(fragment))",
+                    arguments: ["fragment": fragment ?? ""], in: nil, in: .page, completionHandler: nil)
+            }
+        }
+        session.presentationContextProvider = self
+        authSession = session
+        if !session.start() {
+            authSession = nil
+            webView.evaluateJavaScript("toast('Couldn’t open BodySpec sign-in.', true)")
+        }
+    }
+
     private func signIn() {
         guard authSession == nil else { return }
         do {

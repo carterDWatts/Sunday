@@ -1,0 +1,74 @@
+"""Disposable Sunday server and a local OAuth/MCP provider for browser and iPhone tests."""
+import argparse
+import json
+from pathlib import Path
+import secrets
+import sys
+from tempfile import TemporaryDirectory
+from urllib.parse import parse_qs, urlencode, urlsplit
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import bodyspec
+from chat import Chat
+from grocery import Store
+from test_bodyspec import SCAN
+from web import make_server
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--port', type=int, default=18851)
+    port = parser.parse_args().port
+    origin = f'http://127.0.0.1:{port}'
+    client = {'client_id':'fixture','client_secret':'fixture','redirect_uris':[origin+bodyspec.CALLBACK]}
+    codes = {}
+    real_authorize = bodyspec.authorize_url
+
+    def authorize(origin, query):
+        provider = real_authorize(origin, query)
+        return origin + '/fixture/provider?' + urlsplit(provider).query
+
+    def post(url, body, headers):
+        if url == bodyspec.AUTH+'/token':
+            form = parse_qs(body.decode())
+            assert codes.pop(form['code'][0]) == bodyspec.challenge(form['code_verifier'][0])
+            return {}, b'{"access_token":"fixture-access","refresh_token":"fixture-refresh","expires_in":300}'
+        assert url == bodyspec.MCP and headers['Authorization'] == 'Bearer fixture-access'
+        msg = json.loads(body)
+        if msg['method'] == 'initialize':
+            return {}, b'{"id":1,"result":{"protocolVersion":"2025-03-26"}}'
+        if msg['method'] == 'notifications/initialized':
+            return {}, b''
+        assert msg['method'] == 'tools/call' and msg['params']['name'] == 'list_scan_results'
+        return {}, json.dumps({'id': 2, 'result': {'structuredContent': {'scans':[SCAN]}}}).encode()
+
+    with TemporaryDirectory() as temp, patch.object(bodyspec,'client_config',return_value=client), \
+         patch.object(bodyspec,'authorize_url',side_effect=authorize), patch.object(bodyspec,'post',side_effect=post), \
+         patch.object(Chat,'connection',return_value={'name':'fixture'}), \
+         patch.object(Chat,'model',return_value={'message':'','bodyspec_request':'import_latest','proposal':None}):
+        server = make_server(Store(Path(temp)/'fixture.sqlite'), '127.0.0.1', port, origin, '', dev=True)
+        class Handler(server.RequestHandlerClass):
+            def do_GET(self):
+                url = urlsplit(self.path)
+                query = parse_qs(url.query)
+                if url.path == '/__test/start':
+                    token = server.auth.login({'username':'test-'+secrets.token_hex(5),
+                                               'password':'local-fixture-password'}, 'signup')
+                    store = server.auth.user_store(token)
+                    store.dispatch('settings',{'request_id':'setup','chat_auto_save':True,
+                                               'theme':query.get('theme',['sunday'])[0]})
+                    return self.redirect('/', [self.cookie(token)])
+                if url.path == '/fixture/provider':
+                    code = secrets.token_urlsafe(18)
+                    codes[code] = query['code_challenge'][0]
+                    href = bodyspec.CALLBACK+'?'+urlencode({'state':query['state'][0], 'code':code})
+                    return self.send(200, ('<html><body><a href="'+href+'">Allow fixture scan access</a></body></html>').encode(),'text/html')
+                return super().do_GET()
+        server.RequestHandlerClass = Handler
+        print('Synthetic BodySpec sign-in ready',port,flush=True)
+        server.serve_forever()
+
+
+if __name__ == '__main__':
+    main()

@@ -4,7 +4,7 @@ window.sundayStrava = (() => {
  const duration=seconds=>{const s=Math.round(seconds);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
  function accountRow(connection){
   if(!connection?.available)return '';
-  return `<section class="account-group"><h2>Connections</h2><button type="button" class="settings-link" data-strava-open><span>Strava</span><span class="strava-status">${connection.connected?'Connected':'Reconnect'} <span aria-hidden="true">›</span></span></button></section>`;
+  return `<button type="button" class="settings-link" data-strava-open><span>Strava</span><span class="strava-status">${connection.connected?'Connected':'Reconnect'} <span aria-hidden="true">›</span></span></button>`;
  }
  function content(connection){
   const status=!connection.connected?'Reconnect Strava':connection.error|| (connection.syncing?'Syncing…':connection.automatic?'Automatic imports on':'Automatic imports pending');
