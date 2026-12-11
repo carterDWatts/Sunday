@@ -20,14 +20,9 @@ const scanRegionNames = {total:'Whole body',arms:'Arms',left_arm:'Left arm',righ
 const scanPercentileNames = {bone_density_g_cm2:'Bone density',limb_lmi_kg_m2:'Limb lean mass index',
  total_lmi_kg_m2:'Total lean mass index',total_body_fat_pct:'Body fat',vat_mass_kg:'Visceral fat mass'};
 const limbPairs = [['left_arm','right_arm'],['left_leg','right_leg']];
-const limbNames=limbPairs.flat();
-const limbMetrics = [
- ['total_mass_lb','Total mass'], ['lean_mass_lb','Lean mass'], ['fat_mass_lb','Fat mass'],
- ['body_fat_fraction','Fat %'], ['lean_mass_fraction','Lean %'], ['bone_mass_lb','Bone mass'],
- ['tissue_fat_pct','Tissue fat %']
-];
-let bodyChartView='overview', limbMetric='lean_mass_lb';
-let scanGroup = 'total', selectedScanMetrics = null;
+const defaultScanCharts=['total/lean_mass_lb','total/total_mass_lb','total/fat_mass_lb','total/body_fat_fraction'];
+const limbRegions=limbPairs.flat();
+const limbLeanCharts=limbRegions.map(limb=>limb+'/lean_mass_lb');
 let comparisonScanId = null, comparisonMetric = 'lean_mass_lb';
 function scanLabel(key) {
  return scanRegionNames[scanRegion(key)] || scanPercentileNames[key] || String(key).replace(/[_-]/g,' ').replace(/^./,c=>c.toUpperCase());
@@ -121,71 +116,93 @@ function regionalComparison(rows) {
  const numbers=values.map(v=>v.value), min=Math.min(0,...numbers),span=Math.max(0,...numbers)-min || 1;
  const position=value=>100*(value-min)/span;
  const dateText=s=>new Date(s.day+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})+(s.time_text?' · '+s.time_text:'');
- return `<section class="body-regions"><header><h2>By region</h2><select aria-label="Regional measurement" data-compare-metric>${measures.map(([key,label])=>`<option value="${E(key)}" ${key===spec[0]?'selected':''}>${E(label)}</option>`).join('')}</select>
+ return `<details class="body-regions"><summary>By region</summary><header><select aria-label="Regional measurement" data-compare-metric>${measures.map(([key,label])=>`<option value="${E(key)}" ${key===spec[0]?'selected':''}>${E(label)}</option>`).join('')}</select>
  ${candidates.length>1?`<select aria-label="Scan to compare regions" data-compare-scan>${candidates.map(r=>`<option value="${E(r.scan.id)}" ${r===row?'selected':''}>${E(dateText(r.scan))}</option>`).join('')}</select>`:`<span>${E(dateText(row.scan))}</span>`}</header>
- <ul>${values.map(v=>`<li><button type="button" data-scan-region="${E(v.region)}" aria-label="${E(scanLabel(v.region)+', '+scanValueText(v.value,v.unit)+', view trends')}"><span>${E(scanLabel(v.region))}</span><span>${E(scanValueText(v.value,v.unit))}</span><svg aria-hidden="true" height="3"><rect width="100%" height="3" rx="1.5" fill="var(--line)"/><rect x="${Math.min(position(0),position(v.value))}%" width="${100*Math.abs(v.value)/span}%" height="3" rx="1.5" fill="var(--chart-accent)"/></svg></button></li>`).join('')}</ul></section>`;
+ <ul>${values.map(v=>`<li><button type="button" data-scan-region="${E(v.region)}" data-region-metric="${E(spec[0])}" aria-label="${E(scanLabel(v.region)+', '+scanValueText(v.value,v.unit)+', view trends')}"><span>${E(scanLabel(v.region))}</span><span>${E(scanValueText(v.value,v.unit))}</span><svg aria-hidden="true" height="3"><rect width="100%" height="3" rx="1.5" fill="var(--line)"/><rect x="${Math.min(position(0),position(v.value))}%" width="${100*Math.abs(v.value)/span}%" height="3" rx="1.5" fill="var(--chart-accent)"/></svg></button></li>`).join('')}</ul></details>`;
 }
-function limbReading(region,key) {
- if (!region) return null;
- const measured=region.get(key);
- if (measured) return measured;
- if (!['body_fat_fraction','lean_mass_fraction'].includes(key)) return null;
- const mass=region.get(key==='body_fat_fraction'?'fat_mass_lb':'lean_mass_lb')?.value;
- const total=region.get('total_mass_lb')?.value;
- if (!(total>0) || !Number.isFinite(mass) || mass<0 || mass>total) return null;
- return {value:mass/total,spec:[key,key==='body_fat_fraction'?'Fat %':'Lean %','%',100,10]};
+function scanChartCatalogue() {
+ const rows=data.scans.map(scan=>({scan,groups:scanMeasurements(scan)}))
+  .sort((a,b)=>a.scan.day.localeCompare(b.scan.day)||(a.scan.time_text||'').localeCompare(b.scan.time_text||''));
+ const charts=new Map(),limbDates=[];
+ rows.forEach(({scan,groups})=>{
+  const date=scanDate(scan),slot=limbDates.length;
+  if (limbRegions.some(region=>groups.has(region))) limbDates.push(date);
+  for (const [group,metrics] of groups) for (const [key,{spec,value}] of metrics) {
+   const id=group+'/'+key;
+   if (!charts.has(id)) {
+    const layout={title:group==='total'?spec[1]:scanLabel(group)+' · '+spec[1]};
+    if (limbLeanCharts.includes(id)) {layout.title=scanLabel(group)+' lean mass';layout.dates=limbDates;}
+    charts.set(id,{id,group,spec,points:[],layout});
+   }
+   const chart=charts.get(id);
+   chart.points.push(chart.layout.dates?{...date,slot,value}:{...date,value});
+  }
+ });
+ // Matched axes keep left and right comparable even when only one side is pinned.
+ for (const pair of limbPairs) {
+  const sides=pair.map(side=>charts.get(side+'/lean_mass_lb')).filter(Boolean);
+  const values=sides.flatMap(chart=>chart.points.map(p=>weightValue(p.value)));
+  if (!values.length) continue;
+  const scale=scanChartScale(values,'lean_mass_lb',weightValue(pair[0]==='left_arm'?4:10));
+  for (const chart of sides) chart.layout.scale=scale;
+ }
+ return {charts,rows};
 }
-function limbCharts(rows,available) {
- const [key,label]=available.find(([k])=>k===limbMetric) || available[0];
- const dated=rows.slice().sort((a,b)=>a.scan.day.localeCompare(b.scan.day)||(a.scan.time_text||'').localeCompare(b.scan.time_text||''));
- const dates=dated.map(r=>scanDate(r.scan));
- const charts=limbPairs.map(pair=>{
-  const sides=pair.map(limb=>dated.flatMap(({groups},slot)=>{
-   const reading=limbReading(groups.get(limb),key);
-   return reading?[{...dates[slot],slot,...reading}]:[];
-  }));
-  const readings=sides.flat();
-  if (!readings.length) return '';
-  const spec=readings[0].spec;
-  const span=spec[2]==='lb'?weightValue(pair[0]==='left_arm'?4:10):10;
-  const scale=scanChartScale(readings.map(r=>scanDisplay(spec,r.value).value),key,span);
-  if (spec[2]==='%') scale.max=Math.min(scale.max,100);
-  return sides.map((points,i)=>scanMetricChart(spec,points,{
-   dates,scale,title:scanLabel(pair[i]),description:scanLabel(pair[i])+' · '+label
-  })).join('');
- }).join('');
- return `<section class="body-trends limb-trends"><header class="scan-toolbar"><h2>Limb composition</h2>
- <select aria-label="Limb measurement" data-limb-metric>${available.map(([k,name])=>`<option value="${k}" ${k===key?'selected':''}>${name}</option>`).join('')}</select></header>
- <div class="scan-chart-grid">${charts}</div></section>`;
+function scanChartPreferenceKey(){return 'sunday-body-charts:'+data.account.id}
+function chosenScanCharts(charts) {
+ const saved=readLocalJSON(scanChartPreferenceKey());
+ if (Array.isArray(saved)) return new Set(saved);
+ const defaults=defaultScanCharts.filter(id=>charts.has(id));
+ return new Set(defaults.length?defaults:[...charts.keys()].slice(0,1));
 }
+function drawScanChart(chart) {return scanMetricChart(chart.spec,chart.points,chart.layout)}
 function scanChartsView() {
  if (!data.scans.length) return '';
- const rows=data.scans.map(s=>({scan:s, groups:scanMeasurements(s)}));
- const limbRows=rows.filter(r=>limbNames.some(limb=>limbMetrics.some(([key])=>r.groups.get(limb)?.has(key))));
- const limbOptions=limbMetrics.filter(([key])=>limbRows.some(r=>limbNames.some(limb=>limbReading(r.groups.get(limb),key))));
- const jump='<button class="text-btn scan-jump" data-scan-jump>Scan records ↓</button>';
- const viewBar=limbOptions.length?`<div class="body-chart-bar"><div class="body-chart-switch" role="group" aria-label="Scan chart view">
- ${[['overview','Overview'],['limbs','Limbs']].map(([key,label])=>`<button type="button" data-body-chart-view="${key}" aria-pressed="${key===bodyChartView}">${label}</button>`).join('')}</div>${jump}</div>`:'';
- if (viewBar && bodyChartView==='limbs') return `<div class="body-measurements">${viewBar}${limbCharts(limbRows,limbOptions)}</div>`;
- const groups=scanGroups(rows.map(r=>r.groups));
- if (!groups.length) return '';
- if (!groups.includes(scanGroup)) {scanGroup=groups[0];selectedScanMetrics=null;}
- const columns=new Map();
- for (const {scan,groups} of rows) {
-  for (const [key,{spec,value}] of groups.get(scanGroup) || []) {
-   if (!columns.has(key)) columns.set(key,{spec,rows:[]});
-   columns.get(key).rows.push({...scanDate(scan),value});
-  }
+ const {charts,rows}=scanChartCatalogue();
+ if (!charts.size) return '';
+ const selected=[...chosenScanCharts(charts)].filter(id=>charts.has(id));
+ return `<div class="body-measurements"><section class="body-trends"><header class="scan-toolbar"><h2>Scan trends</h2>
+ <button type="button" class="text-btn" data-edit-charts>Edit charts</button>
+ <button type="button" class="text-btn scan-jump" data-scan-jump>Scan records ↓</button></header>
+ <div class="scan-chart-grid">${selected.map(id=>drawScanChart(charts.get(id))).join('')}</div></section>
+ ${regionalComparison(rows)}</div>`;
+}
+function editScanCharts() {
+ const {charts,rows}=scanChartCatalogue(), selected=chosenScanCharts(charts), account=data.account.id;
+ const all=[...charts.values()], main=new Set([...defaultScanCharts,...limbLeanCharts]);
+ const other=all.filter(chart=>!main.has(chart.id));
+ const groups=scanGroups(rows.map(r=>r.groups)).filter(group=>other.some(chart=>chart.group===group));
+ function options(items,limbs=false) {
+  return items.map(chart=>`<label><input type="checkbox" value="${E(chart.id)}" ${selected.has(chart.id)?'checked':''}><span>${E(limbs?scanLabel(chart.group):chart.spec[1])}</span></label>`).join('');
  }
- const rank=key=>scanMetrics.findIndex(m=>m[0]===key);
- const cols=[...columns.values()].sort((a,b)=>(rank(a.spec[0])+1||100)-(rank(b.spec[0])+1||100));
- const picker=groups.length>1?`<select aria-label="Chart region or measurement group" data-scan-group>${groups.map(g=>`<option value="${E(g)}" ${g===scanGroup?'selected':''}>${E(scanLabel(g))}</option>`).join('')}</select>`:'';
- const shown=k=>!selectedScanMetrics || selectedScanMetrics.has(k);
- const trends=`<section class="body-trends"><header class="scan-toolbar"><h2>Scan trends</h2>${picker}${viewBar?'':jump}</header>
- <details class="scan-filter"><summary>Choose charts</summary><div class="scan-metric-picker">${cols.map(({spec:[k,l]})=>`<button type="button" data-scan-metric="${E(k)}" aria-pressed="${shown(k)}">${E(l)}</button>`).join('')}</div></details>
- <div class="scan-chart-grid">${cols.filter(({spec})=>shown(spec[0])).map(({spec,rows})=>scanMetricChart(spec,rows)).join('')}</div></section>`;
- const comparison=regionalComparison(rows);
- return `<div class="body-measurements">${viewBar}${rows.length===1?comparison+trends:trends+comparison}</div>`;
+ function primary(heading,ids,limbs=false) {
+  const items=ids.map(id=>charts.get(id)).filter(Boolean);
+  return items.length?`<fieldset><legend>${heading}</legend><div class="scan-choices">${options(items,limbs)}</div></fieldset>`:'';
+ }
+ const dialog=$('#modal');
+ dialog.classList.remove('navigation-drawer','template-sheet');
+ setDialogContent(dialog,`<div class="scan-editor"><header><button type="button" class="text-btn" data-action="close">Cancel</button>
+ <h2 id="modal-title" tabindex="-1" autofocus>Edit charts</h2><button type="button" class="text-btn" data-save-charts>Done</button></header>
+ <div class="scan-editor-options">${primary('Whole body',defaultScanCharts)}${primary('Limb lean mass',limbLeanCharts,true)}
+ ${groups.length?`<details><summary>More measurements</summary><select aria-label="Measurement group">${groups.map(group=>`<option value="${E(group)}">${E(scanLabel(group))}</option>`).join('')}</select>
+ <div class="scan-choices extra-scan-choices"></div></details>`:''}</div></div>`);
+ const editor=dialog.querySelector('.scan-editor'),groupPicker=editor.querySelector('select');
+ if (groupPicker) {
+  const fill=()=>{editor.querySelector('.extra-scan-choices').innerHTML=options(other.filter(chart=>chart.group===groupPicker.value));};
+  groupPicker.onchange=fill;fill();
+ }
+ editor.addEventListener('change',event=>{
+  if (event.target.type!=='checkbox') return;
+  if (event.target.checked) selected.add(event.target.value);else selected.delete(event.target.value);
+ });
+ editor.querySelector('[data-save-charts]').onclick=()=>{
+  if (data?.account?.id!==account) {closeDialog(dialog);return;}
+  try {localStorage.setItem(scanChartPreferenceKey(),JSON.stringify([...selected]));}
+  catch {toast('Chart selection could not be saved.',true);return;}
+  closeDialog(dialog);updateScanCharts();
+  $('[data-edit-charts]')?.focus({preventScroll:true});
+ };
+ showDialog(dialog);
 }
 function scanDate(scan) {return {day:scan.day,time_text:scan.time_text || ''};}
 function scanChartScale(values,key,span) {
@@ -304,33 +321,25 @@ document.addEventListener('toggle',event=>{
 },true);
 function updateScanCharts() {
  const container=$('.body-measurements');
- if (container) container.outerHTML=scanChartsView();
+ if (!container) return;
+ const expanded=container.querySelector('.body-regions')?.open;
+ withStableScroll(()=>{
+  container.outerHTML=scanChartsView();
+  if (expanded && $('.body-regions')) $('.body-regions').open=true;
+ });
 }
 document.addEventListener('change',event=>{
- if (event.target.matches('[data-limb-metric]')) {limbMetric=event.target.value;updateScanCharts();$('[data-limb-metric]')?.focus({preventScroll:true});return;}
- if (event.target.matches('[data-compare-metric]')) {comparisonMetric=event.target.value;updateScanCharts();$('[data-compare-metric]')?.focus({preventScroll:true});return;}
- if (event.target.matches('[data-compare-scan]')) {comparisonScanId=event.target.value;updateScanCharts();$('[data-compare-scan]')?.focus({preventScroll:true});return;}
- if (event.target.matches('[data-scan-group]')) {scanGroup=event.target.value;selectedScanMetrics=null;updateScanCharts();$('[data-scan-group]')?.focus({preventScroll:true});}
+ if (event.target.matches('[data-compare-metric]')) {comparisonMetric=event.target.value;updateScanCharts();$('[data-compare-metric]')?.focus({preventScroll:true});}
+ if (event.target.matches('[data-compare-scan]')) {comparisonScanId=event.target.value;updateScanCharts();$('[data-compare-scan]')?.focus({preventScroll:true});}
 });
 document.addEventListener('click',event=>{
- const mode=event.target.closest('[data-body-chart-view]');
- if (mode) {
-  bodyChartView=mode.dataset.bodyChartView;updateScanCharts();
-  document.querySelector('[data-body-chart-view][aria-pressed="true"]')?.focus({preventScroll:true});return;
- }
+ if (event.target.closest('[data-edit-charts]')) {editScanCharts();return;}
  const pdf=event.target.closest('[data-scan-pdf]');
  if (pdf) {showScanReport(pdf);return;}
  if (event.target.closest('[data-scan-jump]')) {$('#scan-records')?.scrollIntoView({block:'start'});return;}
  const region=event.target.closest('[data-scan-region]');
  if (region) {
-  scanGroup=region.dataset.scanRegion;selectedScanMetrics=null;updateScanCharts();
-  $('.body-trends').scrollIntoView({block:'start'});$('[data-scan-group]')?.focus({preventScroll:true});return;
+  const chart=scanChartCatalogue().charts.get(region.dataset.scanRegion+'/'+region.dataset.regionMetric);
+  if (chart) modal(scanLabel(chart.group),`<div class="body-trends scan-preview">${scanMetricChart(chart.spec,chart.points,{...chart.layout,title:chart.spec[1],description:chart.layout.title})}</div>`);
  }
- const metric=event.target.closest('[data-scan-metric]');
- if (!metric) return;
- if (!selectedScanMetrics) selectedScanMetrics=new Set([...document.querySelectorAll('[data-scan-metric]')].map(b=>b.dataset.scanMetric));
- const key=metric.dataset.scanMetric;
- if (selectedScanMetrics.has(key)) selectedScanMetrics.delete(key);else selectedScanMetrics.add(key);
- updateScanCharts();$('.scan-filter').open=true;
- [...document.querySelectorAll('[data-scan-metric]')].find(b=>b.dataset.scanMetric===key)?.focus({preventScroll:true});
 });

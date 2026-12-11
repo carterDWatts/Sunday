@@ -18,7 +18,7 @@ async function select(page,chart,index){
     await page.evaluate(units=>{
      data.settings.unit_system=units;
      data.scans=['2026-11-01','2026-11-10','2026-11-19'].map((day,i)=>({day,lean_mass_lb:120+i,total_mass_lb:150+i,fat_mass_lb:25+i,body_fat_fraction:.19+i*.01,bone_mass_lb:5+i*.1,visceral_fat_lb:.3+i*.1}));
-     selectedScanMetrics=new Set(scanMetrics.map(m=>m[0]));statsTab='body';navigate('stats');
+     localStorage.setItem(scanChartPreferenceKey(),JSON.stringify(scanMetrics.map(m=>'total/'+m[0])));statsTab='body';navigate('stats');
     },units);
     for(let i=0;i<6;i++){
      const chart=page.locator('svg[data-chart=scan]').nth(i);

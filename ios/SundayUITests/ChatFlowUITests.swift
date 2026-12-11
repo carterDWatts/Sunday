@@ -46,17 +46,20 @@ final class ChatFlowUITests: XCTestCase {
         shot.name = "Compact body trends"
         shot.lifetime = .keepAlways
         add(shot)
-        let limbs = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Limbs")).firstMatch
-        XCTAssertTrue(limbs.waitForExistence(timeout: 12), app.debugDescription)
-        limbs.tap()
-        let rightLeg = app.images.matching(NSPredicate(format: "label BEGINSWITH %@", "Right leg · Lean mass")).firstMatch
-        XCTAssertTrue(rightLeg.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.images.matching(NSPredicate(format: "label BEGINSWITH %@", "Left arm · Lean mass")).firstMatch.exists)
-        let limbsShot = XCTAttachment(screenshot: app.screenshot())
-        limbsShot.name = "Individual limb charts"
-        limbsShot.lifetime = .keepAlways
-        add(limbsShot)
-        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Overview")).firstMatch.tap()
+        let edit = app.buttons["Edit charts"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 12), app.debugDescription)
+        edit.tap()
+        let arm = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Left arm")).firstMatch
+        XCTAssertTrue(arm.waitForExistence(timeout: 5))
+        arm.tap()
+        let pickerShot = XCTAttachment(screenshot: app.screenshot())
+        pickerShot.name = "Body chart picker"
+        pickerShot.lifetime = .keepAlways
+        add(pickerShot)
+        app.buttons["Done"].tap()
+        let selected = app.images.matching(NSPredicate(format: "label BEGINSWITH %@", "Left arm lean mass")).firstMatch
+        XCTAssertTrue(selected.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.images.matching(NSPredicate(format: "label BEGINSWITH %@", "Right arm lean mass")).firstMatch.exists)
         records.tap()
         let scan = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Sat, Nov 14, 2026")).firstMatch
         XCTAssertTrue(scan.waitForExistence(timeout: 5), app.debugDescription)
