@@ -1,0 +1,1 @@
+Stats → Body → Limbs charts mass and fat percentage for each arm and leg across DXA scans. Left and right share scales for comparison.
