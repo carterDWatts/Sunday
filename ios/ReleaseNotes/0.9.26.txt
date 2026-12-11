@@ -1,0 +1,1 @@
+BodySpec imports now keep the detailed scan report, including regional measurements, percentile bands, and resting metabolic rate estimates. Ask Sunday about any of the saved measurements.
