@@ -184,7 +184,20 @@ class Auth:
             db.execute('DELETE FROM web_sessions WHERE digest=?',(hash_token(token),));db.commit()
 
 
-def make_server(store,host,port,origin,admin_token,dev=False):
+def browser_hosts(primary, aliases):
+    hosts = {urlsplit(primary).netloc.lower(): primary}
+    for value in aliases:
+        parsed = urlsplit(value)
+        if (parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None or
+                parsed.netloc != parsed.hostname or value != 'https://' + parsed.hostname or
+                not re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?', parsed.hostname)):
+            raise ValueError('Browser aliases must be exact HTTPS hostnames')
+        hosts[parsed.netloc] = value
+    return hosts
+
+
+def make_server(store,host,port,origin,admin_token,dev=False,*,browser_aliases=()):
+    hosts=browser_hosts(origin,browser_aliases)
     revision=os.getenv('SUNDAY_SOURCE_REVISION')
     if revision and not re.fullmatch(r'[0-9a-f]{40}',revision):
         raise ValueError('Invalid release revision')
@@ -193,7 +206,8 @@ def make_server(store,host,port,origin,admin_token,dev=False):
     from push import PushService
     push=PushService(store)
     chat_jobs=ChatJobs(store,notifier=push)
-    google=GoogleLogin(auth,origin,os.getenv('GOOGLE_CLIENT_ID',''),os.getenv('GOOGLE_CLIENT_SECRET',''))
+    google_by_origin={site:GoogleLogin(auth,site,os.getenv('GOOGLE_CLIENT_ID',''),os.getenv('GOOGLE_CLIENT_SECRET',''))
+                      for site in hosts.values()}
     native=NativeLogin(auth)
     from strava_sync import StravaSync
     strava=StravaSync(store,os.getenv('SUNDAY_STRAVA_CONFIG_FILE'))
@@ -219,6 +233,9 @@ def make_server(store,host,port,origin,admin_token,dev=False):
             if not dev:self.send_header('Strict-Transport-Security','max-age=31536000')
             if cookie:self.send_header('Set-Cookie',cookie)
             self.end_headers();self.wfile.write(data)
+        def browser_origin(self):
+            # Only a configured public Host selects another origin. Local callers keep the primary one.
+            return hosts.get(self.headers.get('Host','').lower(),origin)
         def session(self):
             c=SimpleCookie()
             try:c.load(self.headers.get('Cookie',''))
@@ -244,10 +261,11 @@ def make_server(store,host,port,origin,admin_token,dev=False):
             for cookie in cookies:self.send_header('Set-Cookie',cookie)
             self.send_header('Content-Length','0');self.end_headers()
         def do_GET(self):
+            google=google_by_origin[self.browser_origin()]
             path=urlsplit(self.path).path
             if path == '/auth/bodyspec/authorize':
                 try:
-                    return self.redirect(bodyspec.authorize_url(origin, parse_qs(urlsplit(self.path).query)))
+                    return self.redirect(bodyspec.authorize_url(self.browser_origin(), parse_qs(urlsplit(self.path).query)))
                 except Invalid as error:
                     return self.send(400, {'error': str(error)})
             if path == bodyspec.CALLBACK:
@@ -378,7 +396,7 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                 elif path=='/action':
                     if not agent_store:return self.send(401,{'error':'Unauthorized'})
                 else:
-                    if self.headers.get('Origin')!=origin:return self.send(403,{'error':'Origin not allowed'})
+                    if self.headers.get_all('Origin')!=[self.browser_origin()]:return self.send(403,{'error':'Origin not allowed'})
                     if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.send(415,{'error':'JSON required'})
                 size=int(self.headers.get('Content-Length','0'))
                 require(0<size<=(14_000_000 if path in ('/api/chat/upload','/api/share/incoming') else 200_000),'Invalid request size')
@@ -395,7 +413,7 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                     return self.send(202,receive(shared[1],shared[0],chat_jobs,body))
                 if path=='/auth/google/start':
                     auth.rate_limit('google-start')
-                    url,browser=google.start(self.session(),body.get('setup_token',''),body.get('link') is True)
+                    url,browser=google_by_origin[self.browser_origin()].start(self.session(),body.get('setup_token',''),body.get('link') is True)
                     return self.send(200,{'url':url},cookie=self.google_cookie(browser))
                 if path in ('/auth/login','/auth/setup','/auth/pair','/auth/signup'):
                     # Global single-user rate limit cannot be bypassed by spoofed proxy headers.
@@ -422,7 +440,7 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                     else:
                         require(body.get('account_id') == auth.account(session)['id'], 'Account changed. Reopen Sunday.')
                         if path.endswith('/start'):
-                            return self.send(200, {'url': bodyspec.start(user_store, origin, session, body.get('native') is True)})
+                            return self.send(200, {'url': bodyspec.start(user_store, self.browser_origin(), session, body.get('native') is True)})
                         bodyspec.disconnect(user_store)
                     return self.send(200, bodyspec.view(user_store))
                 if path=='/api/strava/sync':
@@ -469,7 +487,7 @@ def make_server(store,host,port,origin,admin_token,dev=False):
     server.push=push
     server.chat_jobs=chat_jobs
     server.auth=auth
-    server.google=google
+    server.google=google_by_origin[origin]
     server.native=native
     server.strava=strava
     server.cardio_coach=coach
@@ -493,4 +511,5 @@ if __name__=='__main__':
         token=Auth(store).issue(a.issue_link,86400 if a.issue_link=='setup' else 600)
         print(a.origin+'/#'+a.issue_link+'='+token)
     else:
-        make_server(store,a.host,a.port,a.origin,os.getenv('GROCERY_TOKEN',''),a.dev).serve_forever()
+        aliases=os.getenv('SUNDAY_BROWSER_ORIGINS','').split()
+        make_server(store,a.host,a.port,a.origin,os.getenv('GROCERY_TOKEN',''),a.dev,browser_aliases=aliases).serve_forever()

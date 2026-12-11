@@ -12,17 +12,47 @@ class WebTest(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory()
         self.s=Store(str(Path(self.tmp.name)/'test.sqlite'))
         self.s.dispatch('catalogue_import',{'request_id':'catalogue','catalogue':json.loads((ROOT/'tests/fixtures/catalogue.json').read_text())})
-        self.server=make_server(self.s,'127.0.0.1',0,'https://sunday.test','x'*40)
+        self.server=make_server(self.s,'127.0.0.1',0,'https://sunday.test','x'*40,
+                                browser_aliases=['https://web.sunday.test'])
         self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start()
     def tearDown(self):
         self.server.shutdown();self.server.server_close();self.tmp.cleanup()
-    def call(self,path,body=None,cookie=None,origin='https://sunday.test',bearer=None):
+    def call(self,path,body=None,cookie=None,origin='https://sunday.test',bearer=None,host=None):
         c=http.client.HTTPConnection('127.0.0.1',self.server.server_port)
         headers={'Origin':origin,'Content-Type':'application/json'}
+        if host:headers['Host']=host
         if bearer:headers['Authorization']='Bearer '+bearer
         if cookie:headers['Cookie']=cookie
         c.request('GET' if body is None else 'POST',path,None if body is None else json.dumps(body),headers)
         r=c.getresponse();result=(r.status,dict(r.getheaders()),r.read());c.close();return result
+    def test_browser_alias_sign_in_save_and_same_origin(self):
+        from web import browser_hosts
+        site='https://web.sunday.test'
+        host='web.sunday.test'
+        owner=self.server.auth
+        owner.login({'token':owner.issue('setup'),'username':'local-owner',
+                     'password':'unrelated owner password'},'setup')
+        user={'username':'browser-user','password':'a disposable test password'}
+        self.assertEqual(self.call('/auth/signup',user,origin=site,host=host)[0],200)
+        status,headers,_=self.call('/auth/login',user,origin=site,host=host)
+        self.assertEqual(status,200)
+        cookie=headers['Set-Cookie'].split(';')[0]
+        self.assertNotIn('Domain=',headers['Set-Cookie'])
+        save={'action':'settings','args':{'request_id':'alias-save','theme':'evil-winter'}}
+        self.assertEqual(self.call('/api/action',save,cookie,origin=site,host=host)[0],200)
+        self.assertEqual(json.loads(self.call('/api/state',cookie=cookie,host=host)[2])['settings']['theme'],'evil-winter')
+        self.assertEqual(self.call('/api/action',save,cookie,origin=site,host='sunday.test')[0],403)
+        self.assertEqual(self.call('/api/action',save,cookie,host=host)[0],403)
+        self.assertEqual(self.call('/api/action',save,cookie,origin=site,host='unknown.test')[0],403)
+        self.assertEqual(self.call('/api/action',save,cookie,origin='null',host=host)[0],403)
+        self.assertEqual(self.call('/api/state',host=host)[0],401)
+        self.assertEqual(self.call('/auth/logout',{},cookie,origin=site,host=host)[0],200)
+        self.assertEqual(self.call('/api/state',cookie=cookie,host=host)[0],401)
+        for invalid in ('http://web.sunday.test','https://*.sunday.test','https://web.sunday.test/path',
+                        'https://user@web.sunday.test','https://web.sunday.test?query'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                browser_hosts('https://sunday.test',[invalid])
+
     def test_watch_reads_current_totals_and_effective_targets_until_signout(self):
         auth = self.server.auth
         token = auth.login({'token': auth.issue('pair')}, 'pair')
