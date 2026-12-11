@@ -278,6 +278,15 @@ def partial_notice(source):
     return ' BodySpec could not return ' + ', '.join(source['unavailable']) + '. Import again to retry.'
 
 
+def matched_scan_id(db, result_id):
+    canonical_id = 'bodyspec:' + result_id
+    matches = db.execute(
+        'SELECT id FROM body_scans WHERE id=? OR report_reference IN (?,?)',
+        (canonical_id, result_id, 'BodySpec ' + result_id)).fetchall()
+    require(len(matches) <= 1, 'Multiple saved scans reference this BodySpec report. Review them before importing.')
+    return matches[0]['id'] if matches else canonical_id
+
+
 def import_latest(store):
     if not client_config():
         return {'message': 'BodySpec sign-in is unavailable on this server.'}, None
@@ -294,6 +303,7 @@ def import_latest(store):
             return {'message': 'BodySpec has no scan results for your account yet.'}, None
         args = scan_fields(scan)
         with store.connection() as db:
+            args['id'] = matched_scan_id(db, scan['result_id'])
             previous = store.get(db, SCAN_SOURCE, args['id'])
         source = scan_source(store, token, scan)
     except Reconnect as e:
@@ -302,6 +312,8 @@ def import_latest(store):
         return {'message': 'I couldn’t read your latest BodySpec scan. Try the import again shortly.'}, None
     day = date.fromisoformat(args['day']).strftime('%B %d, %Y').replace(' 0',' ')
     if previous:
+        if 'reports' in previous:
+            source['reports'] = previous['reports']
         # Retain a previously retrieved section through a transient provider outage.
         for name in source['unavailable']:
             if name in previous['api']:
@@ -319,7 +331,8 @@ def save_import(store, db, pending_id, scan_id):
     require(pending, 'This scan import has expired. Import the scan again.')
     source = pending['source']
     fields = scan_fields(source['mcp'])
-    require(fields.pop('id') == scan_id, 'Scan import ID changed.')
+    fields.pop('id')
+    require(matched_scan_id(db, source['mcp']['result_id']) == scan_id, 'Scan import ID changed.')
     current_row = db.execute('SELECT * FROM body_scans WHERE id=?', (scan_id,)).fetchone()
     current = dict(current_row) if current_row else None
     previous = store.get(db, SCAN_SOURCE, scan_id)

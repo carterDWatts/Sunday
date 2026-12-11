@@ -182,6 +182,35 @@ class BodySpecTests(unittest.TestCase):
         self.assertEqual((only['total_mass_lb'], only['lean_mass_lb'], only['bmd_g_cm2'], only['notes']),
                          (161, 115, 1.18, 'User note'))
 
+    def test_named_report_reference_keeps_legacy_id_and_attached_report(self):
+        self.tokens()
+        old_id = 'original-import'
+        fields = {'id': old_id, 'day': SCAN['scan_date'], 'report_reference': SCAN['result_id'], 'notes':'legacy note'}
+        self.store.dispatch('scan_save', {**fields, 'request_id':'legacy'})
+        self.store.dispatch('scan_save', {'id':'other-scan','day':fields['day'],'request_id':'other'})
+        reports = [{'attachment_id':'pdf-fixture', 'pages':['Original report text']}]
+        with self.store.connection() as db:
+            self.store.put(db, bodyspec.SCAN_SOURCE, old_id, {'mcp':SCAN,'api':{},'unavailable':['result'],'reports':reports})
+            db.commit()
+        with patch.object(bodyspec,'list_latest',return_value=SCAN):
+            self.chat.send('enrich', 'Import the full scan')
+            self.chat.accept('enrich')
+            self.assertIsNone(self.chat.send('again', 'Import the scan again')['proposal'])
+        rows = {row['id']:row for row in self.store.dispatch('scans',{'include_source':True})}
+        self.assertEqual(set(rows), {old_id, 'other-scan'})
+        self.assertIsNone(rows['other-scan']['source'])
+        self.assertEqual(rows[old_id]['source']['reports'], reports)
+        self.assertEqual(rows[old_id]['source']['api'], API)
+        self.assertEqual(rows[old_id]['notes'], fields['notes'])
+        self.assertEqual(rows[old_id]['report_reference'], fields['report_reference'])
+
+    def test_ambiguous_report_reference_never_merges_two_saved_scans(self):
+        for sid in ('one', 'two'):
+            self.store.dispatch('scan_save', {'id':sid, 'day':SCAN['scan_date'],
+                                'report_reference':SCAN['result_id'], 'request_id':sid})
+        with self.store.connection() as db, self.assertRaisesRegex(Invalid, 'Multiple saved scans'):
+            bodyspec.matched_scan_id(db, SCAN['result_id'])
+
     def test_missing_sections_keep_prior_data_and_retry(self):
         self.tokens()
         self.store.dispatch('settings', {'request_id': 'auto', 'chat_auto_save': True})
