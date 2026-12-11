@@ -32,6 +32,33 @@ final class ChatFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Left leg lean mass was 7.12345 kg."].waitForExistence(timeout: 15))
     }
 
+    @MainActor func testBodyChartsAndOriginalReport() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18851/__test/start?body=1&theme=evil-winter"
+        app.launch()
+        XCTAssertTrue(app.buttons["Stats"].waitForExistence(timeout: 20))
+        app.buttons["Stats"].tap()
+        app.buttons["Body"].tap()
+        let records = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Scan records")).firstMatch
+        XCTAssertTrue(records.waitForExistence(timeout: 10), app.debugDescription)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Compact body trends"
+        shot.lifetime = .keepAlways
+        add(shot)
+        records.tap()
+        let scan = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Sat, Nov 14, 2026")).firstMatch
+        XCTAssertTrue(scan.waitForExistence(timeout: 5), app.debugDescription)
+        scan.tap()
+        let report = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Original report")).firstMatch
+        report.tap()
+        XCTAssertTrue(app.buttons["Next page"].waitForExistence(timeout: 5))
+        app.buttons["Next page"].tap()
+        XCTAssertTrue(app.images["Scan report, page 2"].waitForExistence(timeout: 5))
+        app.buttons["Close"].tap()
+        XCTAssertTrue(report.isHittable)
+    }
+
     @MainActor func testChatLayoutOnLaunchAndResume() {
         continueAfterFailure = false
         for theme in ["sunday", "evil-winter"] {

@@ -12,8 +12,32 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bodyspec
 from chat import Chat
 from grocery import Store
-from test_bodyspec import SCAN, api_fixture
+from test_bodyspec import API, SCAN, SUPPLEMENT, api_fixture
 from web import make_server
+
+
+def seed_body_scans(store):
+    import base64
+    import copy
+    import pymupdf
+    from attachments import upload
+    store.dispatch('scan_save', {'id':'older','day':'2026-09-01','lean_mass_lb':112, 'notes':'Earlier summary',
+                                 'request_id':'older'})
+    scan, api = copy.deepcopy(SCAN), copy.deepcopy(API)
+    api['composition']['regions']={'right_leg':{'lean_mass_kg':8.25,'region_fat_pct':18.3}}
+    scan['composition']['arms']={'lean_mass':{'lb':14},'region_fat_pct':17}
+    fields = bodyspec.scan_fields(scan)
+    store.dispatch('scan_save', {**fields, 'request_id':'detailed'})
+    pages = ['Fixture scan report', SUPPLEMENT]
+    with pymupdf.open() as pdf:
+        for text in pages:
+            page = pdf.new_page()
+            page.insert_text((40,55),text,fontsize=10)
+        attachment = upload(store, {'mime':'application/pdf','data':base64.b64encode(pdf.tobytes()).decode()})
+    with store.connection() as db:
+        store.put(db,bodyspec.SCAN_SOURCE,fields['id'],{'mcp':scan,'api':api,'reports':[
+            {'type':'original_pdf','attachment_id':attachment['id'],'pages':pages}]})
+        db.commit()
 
 
 def main():
@@ -69,6 +93,8 @@ def main():
                     store = server.auth.user_store(token)
                     store.dispatch('settings',{'request_id':'setup','chat_auto_save':True,
                                                'theme':query.get('theme',['sunday'])[0]})
+                    if query.get('body') == ['1']:
+                        seed_body_scans(store)
                     return self.redirect('/', [self.cookie(token)])
                 if url.path == '/fixture/provider':
                     code = secrets.token_urlsafe(18)

@@ -1323,3 +1323,51 @@ button.day-stat-target{appearance:none;display:block;align-content:start;text-al
 .rest-keypad-head [data-rest-key="done"]{display:grid;place-items:center;width:44px;padding:0}
 #rep-range-form .workout-keyboard-dismiss{position:static;flex:none;margin-left:auto;box-shadow:none}
 #rep-range-form .workout-keyboard-dismiss + [type=submit]{margin-left:0}
+
+/* Body scan trends and dated report records */
+.body-trends,.body-scans{max-width:850px}
+.scan-toolbar{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px}
+.scan-toolbar h2,.body-scans>h2{font-size:17px;margin:0;font-weight:var(--weight-heading)}
+.scan-toolbar select{width:100%;min-width:0;max-width:190px;min-height:40px;border:0;background:transparent;color:var(--ink);font:inherit;font-size:14px}
+.scan-toolbar .scan-jump{grid-column:3;margin-left:auto;color:var(--muted);font-size:12px;min-height:44px}
+.body-trends .scan-filter{margin:0 0 4px}
+.body-trends .scan-chart-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:8px 22px;margin:0 0 22px}
+.body-trends .scan-chart{min-width:0;padding:9px 0 5px;border-top:1px solid var(--quiet-rule)}
+.body-trends .scan-chart h2{margin:0;color:var(--muted);font-size:13px;font-weight:400;line-height:1.25;overflow-wrap:anywhere}
+.scan-chart svg{max-width:260px;touch-action:pan-y}
+.scan-chart svg text{font:13px -apple-system,BlinkMacSystemFont,sans-serif}
+.body-trends .scan-readout{display:flex;align-items:baseline;justify-content:space-between;gap:3px;min-height:22px;color:var(--ink);margin:2px 0 3px;font-size:15px}
+.scan-readout small{font-size:11px;color:var(--muted);white-space:nowrap}
+.scan-readout .scan-access-date{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+@media(max-width:600px){.body-trends .scan-chart-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 16px}}
+@media(max-width:320px){.body-trends .scan-chart-grid{grid-template-columns:1fr}}
+.body-scans>h2{margin-bottom:8px}
+.body-scan>summary{padding:10px 0;min-height:44px}
+.body-scan .scan-content{padding:0 0 12px}
+.body-values{margin:4px 0 10px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px}
+.body-values div{min-width:0}
+.body-values dt{font-size:12px;color:var(--muted)}
+.body-values dd{margin:1px 0 0;font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;white-space:pre-line}
+.scan-record-group{border-top:1px solid var(--quiet-rule)}
+.scan-record-group summary{font-size:14px;min-height:44px;align-content:center;cursor:pointer;overflow-wrap:anywhere}
+.scan-source-branch{margin-left:10px}
+.body-report-link{display:flex;justify-content:space-between;align-items:center;min-height:44px;width:100%;padding:0;color:var(--ink);border:0;background:none;font:inherit;font-size:14px}
+.body-report-link span,.report-page-tools output{color:var(--muted);font-size:13px}
+#modal:has(.scan-report-view){width:min(92vw,700px);max-height:90dvh}
+.report-page-tools{display:flex;align-items:center;gap:6px}
+.report-page-tools button{min-width:44px;min-height:44px}
+.report-page-tools .report-zoom{margin-left:auto;font-size:13px}
+.report-page-image{max-height:64dvh;overflow:auto;overscroll-behavior:contain}
+.report-page-image img{width:100%;height:auto;display:block}
+.report-page-image img[hidden]{display:none}
+.scan-report-view.enlarged img{width:200%;max-width:none}
+
+.body-regions{max-width:850px;margin:0 0 18px}
+.body-regions>header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.body-regions h2{font-size:17px;margin:0}
+.body-regions select{width:auto;max-width:46%;min-height:40px;padding:0 4px;border:0;background:transparent;color:var(--ink);font:inherit;font-size:14px}
+.body-regions header>span,.body-regions header>select:nth-of-type(2){margin-left:auto;color:var(--muted);font-size:12px}
+.body-regions ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px;margin:5px 0 0;padding:0;list-style:none}
+.body-regions li>button{width:100%;min-height:44px;border:0;background:transparent;color:var(--ink);font:inherit;text-align:left;padding:4px 0;align-content:center;display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:4px;font-size:13px;font-variant-numeric:tabular-nums}
+.body-regions li span:nth-child(2){font-size:12px;color:var(--muted)}
+.body-regions li svg{grid-column:1/-1;display:block;width:100%;height:3px}
