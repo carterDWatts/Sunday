@@ -304,7 +304,20 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                 if not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
                 from attachments import get,decode
                 try:
-                    photo=get(auth.user_store(self.session()),[parse_qs(urlsplit(self.path).query).get('id',[''])[0]])[0]
+                    query = parse_qs(urlsplit(self.path).query)
+                    store = auth.user_store(self.session())
+                    aid = query.get('id',[''])[0]
+                    if 'page' in query:
+                        page = int(query['page'][0])
+                        require(aid.startswith('pdf-') and 1 <= page <= 12, 'Invalid PDF page')
+                        with store.connection() as db:
+                            result = db.execute("SELECT json_extract(body, ?) FROM documents WHERE kind='chat_attachment' AND id=?",
+                                                (f'$.pages[{page-1}]', aid)).fetchone()
+                        if not result or not result[0]:
+                            return self.send(404, {'error':'Page unavailable'})
+                        photo = json.loads(result[0])
+                    else:
+                        photo=get(store,[aid])[0]
                     return self.send(200,decode(photo),photo['mime'])
                 except Exception:return self.send(404,{'error':'Photo unavailable'})
             if path=='/api/chat':
@@ -326,7 +339,7 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                     db.execute('BEGIN')
                     result={'today':today(),'recipes':user_store.do_recipes(db,{}),'inventory':user_store.do_inventory(db,{}),
                         'daily':user_store.do_daily(db,{}),'nutrition':user_store.do_nutrition(db,{}),
-                        'endurance':user_store.do_endurance(db,{}),'goals':user_store.do_goals(db,{}),'training':user_store.do_training(db,{}),'workouts':user_store.do_workouts(db,{}),'scans':user_store.do_scans(db,{}),
+                        'endurance':user_store.do_endurance(db,{}),'goals':user_store.do_goals(db,{}),'training':user_store.do_training(db,{}),'workouts':user_store.do_workouts(db,{}),'scans':user_store.do_scans(db,{'for_display':True}),
                         'nutrition_targets':user_store.do_nutrition_targets(db,{}),'meal_variations':user_store.do_meal_variations(db,{}),'plan_assessments':user_store.do_plan_assessments(db,{}),'plans':user_store.all(db,'plan'),'runs':user_store.do_runs(db,{}),'events':user_store.do_events(db,{}),
                         'settings':user_store.get(db,'meta','settings',{}),
                         'account':auth.account(self.session())}
@@ -336,7 +349,7 @@ def make_server(store,host,port,origin,admin_token,dev=False):
                 return self.send(200,result)
             if path.startswith(('/api/','/auth/')):return self.send(404,{'error':'Not found'})
             # Only the explicitly bundled static directory is reachable.
-            files={'/bodyspec.js':'bodyspec.js','/endurance.js':'endurance.js','/strava.js':'strava.js','/strength-benchmarks.js':'strength-benchmarks.js','/strength-benchmarks-data.js':'strength-benchmarks-data.js','/':'index.html','/index.html':'index.html','/appearance.js':'appearance.js','/voice.js':'voice.js','/dialogs.js':'dialogs.js','/app.js':'app.js','/offline.js':'offline.js','/workout-native.js':'workout-native.js','/workout-state.js':'workout-state.js','/workout-finish.js':'workout-finish.js','/set-tools.js':'set-tools.js','/workout-order.js':'workout-order.js','/templates.js':'templates.js','/program-paths.js':'program-paths.js','/programs.js':'programs.js','/progression.js':'progression.js','/style.css':'style.css',
+            files={'/body-scans.js':'body-scans.js','/bodyspec.js':'bodyspec.js','/endurance.js':'endurance.js','/strava.js':'strava.js','/strength-benchmarks.js':'strength-benchmarks.js','/strength-benchmarks-data.js':'strength-benchmarks-data.js','/':'index.html','/index.html':'index.html','/appearance.js':'appearance.js','/voice.js':'voice.js','/dialogs.js':'dialogs.js','/app.js':'app.js','/offline.js':'offline.js','/workout-native.js':'workout-native.js','/workout-state.js':'workout-state.js','/workout-finish.js':'workout-finish.js','/set-tools.js':'set-tools.js','/workout-order.js':'workout-order.js','/templates.js':'templates.js','/program-paths.js':'program-paths.js','/programs.js':'programs.js','/progression.js':'progression.js','/style.css':'style.css',
                    '/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/rest-complete.wav':'rest-complete.wav','/icon.svg':'icon.svg',
                    '/icon-192.png':'icon-192.png','/icon-512.png':'icon-512.png','/apple-touch-icon.png':'apple-touch-icon.png'}
             if path not in files:return self.send(404,{'error':'Not found'})

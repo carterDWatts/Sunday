@@ -43,6 +43,20 @@ def api_fixture(token, result_id, section):
     return copy.deepcopy(API[section])
 
 
+SUPPLEMENT = """Intake Height    Intake Weight    Measured Date
+65.0 in.         160.0 lbs.       11/14/2026
+
+SUPPLEMENTAL RESULTS
+Resting Metabolic Rate     Android (A)     Gynoid (G)     A/G Ratio
+  1,523 cal/day              12.4%            16.0%          0.78
+VAT                               BONE REPORT
+              Region        BMD    T-Score     Z-Score
+              Head          2.010   -           -
+              Total         1.180   -0.8        0.0
+MUSCLE BALANCE REPORT
+"""
+
+
 class BodySpecTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -273,6 +287,25 @@ class BodySpecTests(unittest.TestCase):
             self.store.dispatch('scan_save', {**proposal['args'], 'bodyspec_import_id': 'old', 'request_id': 'stale'})
         latest, = self.store.dispatch('scans', {'include_source': True})
         self.assertEqual(latest['source']['mcp'], changed)
+
+    def test_display_projection_reads_only_this_scans_labelled_pdf_values(self):
+        result = bodyspec.report_measurements([{'type':'original_pdf','pages':[SUPPLEMENT]}], SCAN['scan_date'])
+        self.assertEqual(result, {'rmr_kcal_day':1523, 'android_gynoid_ratio':.78,
+                                 'bone_density':{'head':{'bmd_g_cm2':2.01},
+                                     'total':{'bmd_g_cm2':1.18,'t_score':-.8,'z_score':0}}})
+        self.assertEqual(bodyspec.report_measurements([{'type':'original_pdf','pages':[SUPPLEMENT]}], '2026-11-15'), {})
+        self.assertEqual(bodyspec.report_measurements([{'type':'original_pdf','pages':['An unlabelled 1523 cal/day']}], SCAN['scan_date']), {})
+        fields = bodyspec.scan_fields(SCAN)
+        self.store.dispatch('scan_save', {**fields, 'request_id':'fixture'})
+        with self.store.connection() as db:
+            self.store.put(db,bodyspec.SCAN_SOURCE,fields['id'],{'mcp':SCAN,'api':API,'reports':[
+                {'type':'original_pdf','attachment_id':'pdf-fixture','pages':[SUPPLEMENT]}]})
+            db.commit()
+        row, = self.store.dispatch('scans',{'for_display':True})
+        self.assertEqual(row['dxa']['report_measurements'], result)
+        self.assertEqual(row['dxa']['reports'], [{'attachment_id':'pdf-fixture','page_count':1}])
+        self.assertNotIn('SUPPLEMENTAL RESULTS', json.dumps(row))
+        self.assertFalse(self.other.dispatch('scans',{'for_display':True}))
 
     def test_disconnected_empty_outage_and_expired_authorization(self):
         first = self.chat.send('unlinked', 'Can you import my new body scan?')

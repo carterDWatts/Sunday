@@ -1236,9 +1236,10 @@ class Store:
         return sessions
 
     def do_scans(self, db, a):
-        if not a.get('include_source'):
+        display = a.get('for_display')
+        if not (a.get('include_source') or display):
             return [dict(r) for r in db.execute('SELECT * FROM body_scans ORDER BY day')]
-        from bodyspec import SCAN_SOURCE
+        from bodyspec import SCAN_SOURCE, report_measurements
         ids = a.get('ids')
         require(ids is None or isinstance(ids, list) and all(isinstance(i, str) for i in ids),
                 'Choose saved scan IDs')
@@ -1251,7 +1252,15 @@ class Store:
         for saved in db.execute(query + ' ORDER BY s.day,s.id', params):
             row = dict(saved)
             body = row.pop('body')
-            row['source'] = json.loads(body) if body else None
+            source = json.loads(body) if body else None
+            if display and source:
+                # Keep document pages out of the app-wide state and its offline snapshot.
+                reports = [{'attachment_id': r['attachment_id'], 'page_count': len(r.get('pages', []))}
+                           for r in source.get('reports', []) if r.get('type') == 'original_pdf' and r.get('attachment_id')]
+                row['dxa'] = {'mcp': source.get('mcp', {}), 'api': source.get('api', {}), 'reports': reports,
+                              'report_measurements': report_measurements(source.get('reports', []), row['day'])}
+            elif not display:
+                row['source'] = source
             scans.append(row)
         return scans
 

@@ -268,6 +268,43 @@ def scan_source(store, token, scan):
     return {'mcp': scan, 'api': sections, 'unavailable': missing}
 
 
+def report_measurements(reports, day):
+    """Read only dated, labelled rows of the BodySpec supplemental PDF layout."""
+    scan_day = date.fromisoformat(day)
+    result = {}
+    for report in reports:
+        if report.get('type') != 'original_pdf':
+            continue
+        for page in report.get('pages', []):
+            if not isinstance(page, str) or 'SUPPLEMENTAL RESULTS' not in page:
+                continue
+            header, supplemental = page.split('SUPPLEMENTAL RESULTS', 1)
+            dated = re.search(r'Measured Date[^\n]*\n[^\n]*?([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})[ \t]*$', header, re.M)
+            if not dated or tuple(map(int, dated.groups())) != (scan_day.month, scan_day.day, scan_day.year):
+                continue
+            overview, _, bone = supplemental.partition('BONE REPORT')
+            if all(label in overview for label in ('Resting Metabolic Rate', 'Android', 'Gynoid', 'A/G Ratio')):
+                match = re.search(r'^\s*(\d+(?:,\d{3})*) cal/day\s+[\d.]+%\s+[\d.]+%\s+(\d+(?:\.\d+)?)\s*$', overview, re.M)
+                if match:
+                    result.update(rmr_kcal_day=int(match[1].replace(',', '')), android_gynoid_ratio=float(match[2]))
+            table = bone.partition('MUSCLE BALANCE REPORT')[0]
+            if all(label in table for label in ('BMD', 'T-Score', 'Z-Score')):
+                regions = {}
+                score = r'(-?\d+(?:\.\d+)?|-)'
+                for line in table.splitlines():
+                    match = re.search(r'(?<!\S)(Head|Arms|Legs|Trunk|Ribs|Spine|Pelvis|Total)\s+(\d+\.\d+)\s+'
+                                      + score + r'\s+' + score + r'(?=\s|$)', line)
+                    if match:
+                        region, bmd, t_score, z_score = match.groups()
+                        values = {'bmd_g_cm2': float(bmd)}
+                        if t_score != '-': values['t_score'] = float(t_score)
+                        if z_score != '-': values['z_score'] = float(z_score)
+                        regions[region.lower()] = values
+                if regions:
+                    result['bone_density'] = regions
+    return result
+
+
 def source_digest(source):
     return hashlib.sha256(canonical(source).encode()).hexdigest() if source is not None else None
 
