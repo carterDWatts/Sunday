@@ -1,0 +1,1 @@
+Refreshing an existing BodySpec scan keeps its notes, attached reports, and links to body goals.
