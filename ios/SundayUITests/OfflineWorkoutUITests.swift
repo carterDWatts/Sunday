@@ -6,6 +6,37 @@ final class OfflineWorkoutUITests: XCTestCase {
         URLSession.shared.dataTask(with:URL(string:"http://127.0.0.1:18767/__test/network?offline=\(offline ? 1 : 0)")!) { _,_,_ in done.fulfill() }.resume()
         wait(for:[done],timeout:5)
     }
+    @MainActor func testOneDayWorkoutSwapAndValuesChoice() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18767/__test/start?timed=1&theme=evil-winter"
+        app.launch()
+        let today = app.buttons["Today"]
+        XCTAssertTrue(today.waitForExistence(timeout: 25))
+        today.tap()
+        app.buttons["Workout schedule options"].tap()
+        app.buttons["Swap workout"].tap()
+        app.buttons["Legs"].tap()
+        app.buttons["Start workout"].tap()
+        let check = app.descendants(matching: .any).matching(identifier: "Complete Bench Press set 1").firstMatch
+        XCTAssertTrue(check.waitForExistence(timeout: 10))
+        check.tap()
+        app.buttons["Options for Bench Press"].firstMatch.tap()
+        app.buttons["Add warm-up set"].tap()
+        app.buttons["Finish"].tap()
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        done.tap()
+        let values = app.buttons["Update values only"]
+        XCTAssertTrue(values.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Update template"].exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Choose which template changes to keep"
+        shot.lifetime = .keepAlways
+        add(shot)
+        values.tap()
+        XCTAssertTrue(values.waitForNonExistence(timeout: 10))
+    }
     @MainActor func testColdOfflineWorkoutAndRecovery() {
         continueAfterFailure=false
         network(false)
@@ -42,6 +73,7 @@ final class OfflineWorkoutUITests: XCTestCase {
         XCTAssertEqual(app.keyboards.count,0)
         let shot=XCTAttachment(screenshot:app.screenshot());shot.name="Offline workout after cold launch";shot.lifetime = .keepAlways;add(shot)
         app.buttons["Finish"].tap()
+        app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Update template"].waitForExistence(timeout:10))
         app.buttons["Update template"].tap()
         XCTAssertTrue(app.buttons["Finish"].waitForNonExistence(timeout:15))

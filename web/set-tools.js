@@ -46,27 +46,73 @@ const templateUpdateKey=account=>'sunday-template-updates:'+account;
 function templateUpdates(account=data.account.id){return readLocalJSON(templateUpdateKey(account),[])}
 function writeTemplateUpdate(offer,account=data.account.id){const all=templateUpdates(account),i=all.findIndex(o=>o.id===offer.id);if(i<0)all.push(offer);else all[i]=offer;localStorage.setItem(templateUpdateKey(account),JSON.stringify(all))}
 function workoutStructure(sets){const pairs=new Map();return (sets||[]).map(s=>{if(s.superset_id&&!pairs.has(s.superset_id))pairs.set(s.superset_id,pairs.size+1);return {exercise:s.movement_id||s.exercise,group:s.exercise_group||s.movement_id||s.exercise,type:s.set_type||'normal',rest:s.rest_seconds??120,range:s.rep_range?{min:s.rep_range.min,max:s.rep_range.max,increment:s.rep_range.increment??null,unit:s.rep_range.unit??null}:null,pair:s.superset_id?pairs.get(s.superset_id):null}})}
-function templateChanges(w){const before=workoutStructure(w.template_baseline?.sets),after=workoutStructure(w.sets);if(!w.routine_id||!w.template_baseline||JSON.stringify(before)===JSON.stringify(after))return [];
+function identifiedTemplateRows(template){
+ const rows=template?.sets||[],used=new Set(rows.map(s=>s.client_set_id).filter(Boolean));
+ return rows.map((r,i)=>{
+  if(r.client_set_id)return r;
+  let token='template-'+template.revision+'-'+i;
+  while(used.has(token))token+='-';
+  used.add(token);return {...r,client_set_id:token};
+ });
+}
+function templateLayout(w){
+ const baseline=new Map(identifiedTemplateRows(w.template_baseline).map(s=>[s.client_set_id,s])),seen=new Set();
+ return w.sets.flatMap(row=>{
+  const token=row.swap_for_set;
+  if(!token)return [row];
+  if(seen.has(token)||!baseline.has(token))return [];
+  seen.add(token);return [baseline.get(token)];
+ });
+}
+function templateChanges(w){
+ if(!w.routine_id||!w.template_baseline)return [];
+ const base=w.template_baseline.sets,layout=templateLayout(w),before=workoutStructure(base),after=workoutStructure(layout);
+ if(JSON.stringify(before)===JSON.stringify(after)){
+  const original=base.map(s=>s.client_set_id),current=layout.map(s=>s.client_set_id);
+  return original.every(Boolean)&&original.some((token,i)=>token!==current[i])?['Set order']:[];
+ }
  const changed=[];if(before.length!==after.length)changed.push('Set count');
  const values=(rows,key)=>JSON.stringify([...new Set(rows.map(s=>JSON.stringify([s.group,s[key]])))]);
  for(const [key,label] of [['exercise','Exercises / order'],['type','Set types'],['rest','Rest times'],['range','Rep ranges'],['pair','Supersets']])if(values(before,key)!==values(after,key))changed.push(label);
- return changed;
+ return changed.length?changed:['Set order'];
 }
-function rememberTemplateUpdate(w,account){if(templateUpdates(account).some(o=>o.id===w.id))return;const changes=templateChanges(w);if(!changes.length)return;writeTemplateUpdate({id:w.id,routine_id:w.routine_id,name:w.template_baseline.name,revision:w.template_revision,changes,choice:'ask'},account)}
-function showTemplateUpdate(id){const o=templateUpdates().find(o=>o.id===id);if(!o||['keep','saved'].includes(o.choice))return;
+const workoutValueFields=['weight','weight_unit','reps','duration_seconds','distance','distance_unit'];
+function templateValueChanges(w){
+ const baseline=w.template_baseline?.sets||[],byId=new Map(baseline.map(row=>[row.client_set_id,row]));
+ let matched=false,changed=false;
+ const slots=workoutSetSlots(baseline,false);
+ for(const row of workoutSetSlots(w.sets,false)){
+  if(!row.completed||row.swap_for_set)continue;
+  const prior=byId.get(row.client_set_id)||slots.find(s=>!s.client_set_id&&workoutExerciseKey(s)===workoutExerciseKey(row)&&isWorkoutWarmup(s)===isWorkoutWarmup(row)&&s.performance_set_index===row.performance_set_index);
+  if(!prior||(prior.movement_id||prior.exercise)!==(row.movement_id||row.exercise)||isWorkoutWarmup(prior)!==isWorkoutWarmup(row))continue;
+  matched=true;
+  if(workoutValueFields.some(k=>row[k]!=null&&row[k]!==prior[k]))changed=true;
+ }
+ return {matched,changed};
+}
+function rememberTemplateUpdate(w,account){
+ if(!w.routine_id||!w.template_baseline||templateUpdates(account).some(o=>o.id===w.id))return;
+ const changes=templateChanges(w),values=templateValueChanges(w);
+ if(!changes.length&&!values.changed)return;
+ writeTemplateUpdate({id:w.id,routine_id:w.routine_id,name:w.template_baseline.name,revision:w.template_revision,changes,values:values.matched,choice:'ask'},account);
+}
+function showTemplateUpdate(id){
+ const o=templateUpdates().find(o=>o.id===id);if(!o||['keep','saved'].includes(o.choice))return;
  const note=o.choice==='conflict'?o.error:o.choice==='update'?'Saved on this device · Sync pending':o.changes.join(' · ');
- actionMenu('Update '+o.name+'?',`<p class="action-menu-note">${E(note)}</p>${o.choice==='ask'?`<button type="button" data-template-update="update" data-id="${E(id)}">${menuIcon('check')}<span>Update template</span></button>`:''}${o.choice==='update'?`<button type="button" data-template-update="retry" data-id="${E(id)}">Retry sync</button>`:''}${o.choice!=='update'?`<button type="button" data-template-update="keep" data-id="${E(id)}">Keep template as is</button>`:''}`);
+ const option=(choice,label)=>`<button type="button" data-template-update="${choice}" data-id="${E(id)}">${menuIcon('check')}<span>${label}</span></button>`;
+ actionMenu(o.name,`${note?`<p class="action-menu-note">${E(note)}</p>`:''}${o.choice==='ask'&&o.values!==false?option('values','Update values only'):''}${o.choice==='ask'&&o.changes.length?option('update','Update template'):''}${o.choice==='update'?option('retry','Retry sync'):option('keep','Keep template as is')}`);
  $('#action-sheet .action-sheet-cancel').textContent='Done';
 }
 function templateUpdateStatus(){return templateUpdates().filter(o=>['ask','update','conflict'].includes(o.choice)).map(o=>`<button type="button" class="text-btn offline-sync-status" data-template-update="open" data-id="${E(o.id)}">${E(o.name)} · ${o.choice==='ask'?'Review template changes':o.choice==='conflict'?'Template needs review':'Template update waiting to sync'}</button>`).join('')}
 async function flushTemplateUpdates(account){for(const offer of templateUpdates(account).filter(o=>o.choice==='update')){if(data?.account.id!==account)return;
- try{await request('/api/action',{action:'routine_save',args:{id:offer.routine_id,expected_revision:offer.revision,source_workout_id:'live:'+offer.id,request_id:'template-from-workout:'+offer.id}});writeTemplateUpdate({...offer,choice:'saved'},account)}
+ try{await request('/api/action',{account_id:account,action:'routine_save',args:{...(offer.scope==='values'?{update_scope:'values'}:{}),id:offer.routine_id,expected_revision:offer.revision,source_workout_id:'live:'+offer.id,request_id:'template-from-workout:'+offer.id}});writeTemplateUpdate({...offer,choice:'saved'},account)}
  catch(e){if(!e.confirmed)throw e;writeTemplateUpdate({...offer,choice:'conflict',error:e.message},account)}
 }}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-template-update]');if(!b||!data)return;const offer=templateUpdates().find(o=>o.id===b.dataset.id);if(!offer)return;
  if(b.dataset.templateUpdate==='open'){showTemplateUpdate(offer.id);return}
  if(b.dataset.templateUpdate==='retry'){void flushOfflineWorkouts();return}
  if(offer.choice!=='ask'&&!(offer.choice==='conflict'&&b.dataset.templateUpdate==='keep'))return;
- try{writeTemplateUpdate({...offer,choice:b.dataset.templateUpdate});redrawTraining();if(b.dataset.templateUpdate==='update'){toast(navigator.onLine?'Updating template…':'Template will update when connected.');void flushOfflineWorkouts()}}
+ const save=['values','update'].includes(b.dataset.templateUpdate);
+ try{writeTemplateUpdate({...offer,choice:save?'update':'keep',scope:b.dataset.templateUpdate==='values'?'values':'layout'});redrawTraining();if(save){toast(navigator.onLine?'Updating template…':'Template will update when connected.');void flushOfflineWorkouts()}}
  catch(err){toast('Couldn’t save that choice. Please try again.',true)}
 });

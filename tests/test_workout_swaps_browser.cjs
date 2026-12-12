@@ -1,0 +1,70 @@
+const {chromium, webkit} = require('playwright');
+const assert = require('node:assert/strict');
+
+(async () => {
+ for (const engine of [chromium, webkit]) {
+  const browser = await engine.launch();
+  try {
+   const page = await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true});
+   const errors = [];
+   page.on('pageerror', e => errors.push(e.message));
+   const theme = engine === webkit ? 'evil-winter' : 'sunday';
+   await page.goto('http://127.0.0.1:18767/__test/start?timed=1&order=1&theme='+theme);
+   await page.getByRole('button',{name:'Today',exact:true}).click();
+   const menu = page.getByRole('button',{name:'Workout schedule options'});
+   await menu.click();
+   await page.getByRole('button',{name:'Swap workout',exact:true}).click();
+   await page.getByRole('button',{name:'Legs',exact:true}).click();
+   await page.locator('#modal [aria-label=Close]').click();
+   assert.match(await page.locator('.today-workout-entry[data-program]').innerText(),/Push/);
+   await menu.click();
+   await page.getByRole('button',{name:'Swap workout',exact:true}).click();
+   await page.getByRole('button',{name:'Legs',exact:true}).click();
+   await page.context().setOffline(true);
+   await page.locator('#modal [data-training=start]').click();
+   await page.waitForFunction(()=>liveWorkout()?.program_context?.scheduled_routine_id==='push'&&!trainingSyncRunning);
+   await page.locator('[data-training=complete-set]').first().click();
+   await page.locator('[data-training=finish]').click();
+   await page.locator('[data-workout-finish=done]').click();
+   await page.getByRole('button',{name:'Today',exact:true}).click();
+   assert.match(await page.locator('.today-workout-entry[data-program]').innerText(),/Legs/);
+   await page.context().setOffline(false);
+   await page.waitForFunction(()=>data.training.scheduled_workout?.status==='completed'&&!offlineFlush);
+   const day=await page.evaluate(()=>data.training.scheduled_workout);
+   assert.equal(day.name,'Legs'); assert.equal(day.next_name,'Pull');
+   await page.getByRole('button',{name:'Train',exact:true}).click();
+   await page.locator('[data-routine-tile=push] .workout-template-main').click();
+   await page.locator('#modal [data-training=start]').click();
+   const bench=page.locator('[data-live-group=bench]');
+   await bench.locator('[data-live-set][data-key=weight]').nth(1).fill('103.75');
+   await bench.locator('[data-training=complete-set]').nth(1).click();
+   const row=page.locator('[data-live-group=row]');
+   await row.locator('summary').click();
+   await page.getByRole('button',{name:'Swap exercise',exact:true}).click();
+   await page.locator('#movement-search').fill('lat pulldown');
+   const choice=page.locator('#movement-results .movement-choice').first();
+   await choice.waitFor();
+   const name=await choice.locator('strong').innerText();
+   await choice.click();
+   const replacement=page.locator('.live-exercise').filter({has:page.getByRole('heading',{name,exact:true})});
+   await replacement.locator('[data-live-set][data-key=weight]').first().fill('47.5');
+   await replacement.locator('[data-live-set][data-key=reps]').first().fill('7');
+   await replacement.locator('[data-training=complete-set]').first().click();
+   await bench.locator('summary').click();
+   await page.getByRole('button',{name:'Add warm-up set',exact:true}).click();
+   await page.locator('[data-training=finish]').click();
+   await page.locator('[data-workout-finish=done]').click();
+   await page.context().setOffline(true);
+   await page.getByRole('button',{name:'Update values only',exact:true}).click();
+   assert.equal(await page.evaluate(()=>templateUpdates().at(-1).scope),'values');
+   await page.context().setOffline(false);
+   await page.waitForFunction(()=>templateUpdates().some(o=>o.choice==='saved')&&!offlineFlush);
+   const result=await page.evaluate(()=>({template:data.training.routines.find(r=>r.id==='push'),workout:data.workouts.find(w=>w.activity==='Push')}));
+   assert.deepEqual(result.template.sets.map(s=>s.exercise),['Bench Press','Bench Press','Bench Press','Seated Row','Seated Row','Lateral Raise']);
+   assert.deepEqual(result.template.sets.map(s=>s.weight),[90,103.75,110,70,80,20]);
+   assert.ok(result.workout.sets.some(s=>s.exercise===name&&s.weight===47.5));
+   assert.deepEqual(errors,[]);
+   console.log(engine.name()+': swap preview cancellation, one-day completion, exercise replacement and values-only save passed');
+  } finally {await browser.close();}
+ }
+})().catch(err=>{console.error(err);process.exit(1);});

@@ -7,23 +7,31 @@ function cacheOfflineState(state){try{localStorage.setItem(offlineCacheKey,JSON.
 function restoreOfflineState(){const cached=readLocalJSON(offlineCacheKey);if(!cached?.account?.id)return false;const local=readLocalJSON('sunday-live-workout:'+cached.account.id);if(local)cached.training.active=local;adoptState(cached);view=sessionStorage.getItem('sunday-view')==='endurance'?'endurance':'train';render();return true}
 function workoutOutbox(account=data.account.id){return readLocalJSON(offlineQueueKey(account),[])}
 function overlayOfflineWorkouts(fresh){const account=fresh.account.id,queue=workoutOutbox(account),local=readLocalJSON('sunday-live-workout:'+account);if(queue.some(q=>q.workout.id===fresh.training?.active?.id))fresh.training.active=null;if(local?._offlineNew&&!queue.some(q=>q.workout.id===local.id))fresh.training.active=local;for(const q of queue){if(q.intent!=='finish')continue;const id='live:'+q.workout.id;const index=fresh.workouts.findIndex(w=>w.id===id);if(index<0||fresh.workouts[index].pending_sync){const history={...q.workout,id,day:q.workout.date,sets:workoutSetSlots(q.workout.sets,false).filter(s=>s.completed),pending_sync:true};if(index<0)fresh.workouts.push(history);else fresh.workouts[index]=history}}return fresh}
-function offlineStartWorkout(routineId,pathId=null){
+function offlineStartWorkout(routineId,pathId=null,plannedId=null){
  const routine=data.training.routines.find(r=>r.id===routineId);
  if(routineId&&!routine)throw Error('This template is not available on this device.');
  const previous=[...data.workouts].reverse().filter(w=>w.routine_id===routineId).sort((a,b)=>(b.day||b.date).localeCompare(a.day||a.date))[0];
- const sets=structuredClone(routine?.sets||[]);
+ const sets=structuredClone(identifiedTemplateRows(routine));
  let progressionPrevious=data.training.previous_sets?.[routineId]||[];
  if(previous){
   const pending=workoutOutbox().find(q=>previous.id==='live:'+q.workout.id);
-  const history=matchWorkoutGroups(workoutSetSlots(previous.sets),pending?.workout.sets||previous.sets,sets);
+  const history=matchWorkoutGroups(workoutSetSlots(previous.sets).filter(r=>!r.swap_for_set),pending?.workout.sets||previous.sets,sets);
   const layout=workoutSetSlots(sets,false);
-  for(const [i,slot] of layout.entries()){
-   const prior=history.find(r=>workoutExerciseKey(r)===workoutExerciseKey(slot)&&isWorkoutWarmup(r)===isWorkoutWarmup(slot)&&r.performance_set_index===slot.performance_set_index);
-   if(prior)for(const key of ['weight','weight_unit','reps','duration_seconds','distance','distance_unit'])sets[i][key]=prior[key];
+  // Synced templates already contain the server's effective values. Overlay only a newer local finish.
+  if(pending)for(const [i,slot] of layout.entries()){
+   const sameMovement=r=>workoutExerciseKey(r)===workoutExerciseKey(slot)&&(r.movement_id||r.exercise)===(slot.movement_id||slot.exercise)&&isWorkoutWarmup(r)===isWorkoutWarmup(slot);
+   const prior=history.find(r=>slot.client_set_id&&r.client_set_id===slot.client_set_id&&sameMovement(r))||(!slot.client_set_id&&history.find(r=>sameMovement(r)&&r.performance_set_index===slot.performance_set_index));
+   if(prior)for(const key of workoutValueFields)if(prior[key]!=null)sets[i][key]=prior[key];
   }
   progressionPrevious=history.map(r=>({...r,exercise_key:progressionKey(r)}));
  }
- return {id:crypto.randomUUID(),routine_id:routineId||null,template_revision:routine?.revision??null,template_baseline:structuredClone(routine||null),activity:routine?.name||'Workout',date:new Intl.DateTimeFormat('en-CA',{timeZone:data.settings.timezone||'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),started_at:new Date().toISOString(),sets:sets.map(s=>({...s,rpe:null,completed:false})),revision:0,_offlineNew:true,progression_previous:progressionPrevious,progression_decisions:{},program_context:offlineProgramContext(routineId,pathId)}}
+ const context=offlineProgramContext(plannedId||routineId,pathId);
+ if(plannedId){
+  const scheduled=pathScheduledWorkout();
+  if(!context||scheduled?.status!=='workout'||scheduled.routine_id!==plannedId||context.scheduled_day!==scheduled.date)throw Error('Today’s workout changed. Open it again to swap.');
+  context.scheduled_routine_id=plannedId;
+ }
+ return {id:crypto.randomUUID(),routine_id:routineId||null,template_revision:routine?.revision??null,template_baseline:routine?{...structuredClone(routine),sets:structuredClone(identifiedTemplateRows(routine))}:null,activity:routine?.name||'Workout',date:new Intl.DateTimeFormat('en-CA',{timeZone:data.settings.timezone||'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),started_at:new Date().toISOString(),sets:sets.map(s=>({...s,rpe:null,completed:false})),revision:0,_offlineNew:true,progression_previous:progressionPrevious,progression_decisions:{},program_context:context}}
 function queueOfflineEnd(w,intent,finishedAt=new Date().toISOString()){const account=data.account.id,queue=workoutOutbox(account);if(!queue.some(q=>q.workout.id===w.id))queue.push({request_id:'offline-end:'+w.id,intent,workout:structuredClone(w),pending_save:readLocalJSON(livePendingKey()),finished_at:finishedAt});localStorage.setItem(offlineQueueKey(account),JSON.stringify(queue));if(intent==='finish')rememberTemplateUpdate(w,account);data.training.active=null;for(const key of [liveKey(),livePendingKey(),liveRestKey()])localStorage.removeItem(key);overlayOfflineWorkouts(data);cacheOfflineState(data);void flushOfflineWorkouts();}
 async function flushOfflineWorkouts(){if(!data||!navigator.onLine)return;if(offlineFlush)return offlineFlush.catch(()=>{});const account=data.account.id;clearTimeout(offlineRetry);let retry=false,synced=false;
  const pending=(async()=>{for(const entry of workoutOutbox(account)){

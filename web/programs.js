@@ -28,6 +28,20 @@ function paintProgramAnchor(){const form=$('#program-activate-form'),hint=form?.
 document.addEventListener('change',e=>{const form=e.target.closest('#program-activate-form');if(!form)return;paintProgramAnchor();if(e.target.name==='completed_indices'){const selected=new Set([...form.querySelectorAll('[name=completed_indices]:checked')].map(el=>el.value)),next=[...form.elements.start_index.options].find(o=>!selected.has(o.value));form.elements.start_index.value=next?.value||'0'}});
 document.addEventListener('input',e=>{if(e.target.closest('#program-activate-form'))paintProgramAnchor()});
 
+function canSwapWorkout(scheduled){
+ return scheduled?.status==='workout'&&!liveWorkout()&&data.training.routines.some(r=>r.id!==scheduled.routine_id);
+}
+function swapWorkoutOption(id){
+ const t=pathScheduledWorkout();
+ return canSwapWorkout(t)&&t.routine_id===id?programMenuButton('swap','Swap workout',id):'';
+}
+function pickWorkoutSwap(id){
+ const t=pathScheduledWorkout();
+ if(!canSwapWorkout(t)||t.routine_id!==id)return;
+ closeDialog($('#action-sheet'));
+ const rows=data.training.routines.filter(r=>r.id!==id);
+ modal('Swap workout',`<div class="superset-choices">${rows.map(r=>`<button type="button" data-program="swap-preview" data-id="${E(r.id)}" data-planned="${E(id)}">${E(r.name)}</button>`).join('')}</div>`);
+}
 function programMenuButton(action,label,id='',danger=false){return `<button type="button" data-program="${action}" data-id="${E(id)}" ${danger?'class="is-destructive"':''}><span>${E(label)}</span></button>`}
 async function refreshPrograms(){data.training=await action('training',{},false);render()}
 function programError(error){const el=$('#program-sheet .program-form-error');if(el)el.textContent=error.message;else toast(error.message,true)}
@@ -39,13 +53,15 @@ document.addEventListener('click',async e=>{const el=e.target.closest('[data-pro
  if(a==='detail')programDetail(id);
  if(a==='activate-form')programActivation(id);
  if(a==='preview')previewWorkout(id);
+ if(a==='swap')pickWorkoutSwap(id);
+ if(a==='swap-preview')previewWorkout(id,null,el.dataset.planned);
  if(a==='choose-path')programPathPicker();
  if(a==='add-paths')editProgramPaths(programDraft.steps.length);
  if(a==='edit-paths')editProgramPaths(Number(el.dataset.index));
  if(['add-workout','add-rest','up','down','remove'].includes(a)){captureProgramEditor();const index=Number(el.dataset.index),steps=programDraft.steps;if(a==='add-workout'){const r=data.training.routines[0];if(r&&steps.length<60)steps.push({routine_id:r.id})}if(a==='add-rest'&&steps.length<60)steps.push({routine_id:null});if(a==='remove')steps.splice(index,1);const next=a==='up'?index-1:a==='down'?index+1:-1;if(next>=0&&next<steps.length)[steps[index],steps[next]]=[steps[next],steps[index]];drawProgramEditor()}
  if(a==='options'){const p=data.training.programs.find(p=>p.id===id);actionMenu(p.name,`${p.id===data.training.program_state.program_id?programMenuButton('deactivate','Deactivate program'):''}${programMenuButton('delete','Delete program',id,true)}`)}
  if(a==='delete')actionMenu('Delete program?',`${programMenuButton('delete-confirm','Delete program',id,true)}`);
- if(a==='today-menu'){const t=data.training.scheduled_workout;actionMenu(t.program_name,`${t.mode==='flexible'&&t.status!=='completed'&&t.status!=='upcoming'?programMenuButton(t.status==='rest'?'train-today':'rest-today',t.status==='rest'?'Train today':'Rest today'):''}${programMenuButton('detail','View program',t.program_id)}${programMenuButton('list','Change program')}`)}
+ if(a==='today-menu'){const t=pathScheduledWorkout();actionMenu(t.program_name,`${swapWorkoutOption(t.routine_id)}${t.mode==='flexible'&&t.status!=='completed'&&t.status!=='upcoming'?programMenuButton(t.status==='rest'?'train-today':'rest-today',t.status==='rest'?'Train today':'Rest today'):''}${programMenuButton('detail','View program',t.program_id)}${programMenuButton('list','Change program')}`)}
  if(['deactivate','delete-confirm','rest-today','train-today'].includes(a)){programBusy=true;el.disabled=true;if(a==='deactivate')await action('program_activate',{program_id:null,expected_revision:data.training.program_state.revision});if(a==='delete-confirm'){const p=data.training.programs.find(p=>p.id===id);await action('program_delete',{id,expected_revision:p.revision})}if(a==='rest-today'||a==='train-today')await action('program_rest',{rest:a==='rest-today',expected_revision:data.training.program_state.revision});closeDialog($('#action-sheet'));closeDialog($('#program-sheet'));await refreshPrograms();if(a==='deactivate'||a==='delete-confirm')programList()}
  if(['detail','list','activate-form','edit'].includes(a))closeDialog($('#action-sheet'));
  }catch(error){programError(error)}finally{programBusy=false;el.disabled=false}});

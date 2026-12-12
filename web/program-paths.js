@@ -29,9 +29,11 @@ function pathOfflineState(p,state,day){const c=structuredClone(state),days=(a,b)
 function pathOfflineContext(p,state,day,rid,pathId){const c=pathOfflineState(p,state,day),rows=programPathSteps(p,c.path_id),row=rows[c.cursor];if(!row)return null;let selected=c.path_id,started=false;if(row.paths){const paths=row.paths.filter(x=>x.steps[0].routine_id===rid&&(!pathId||x.id===pathId));if(paths.length!==1){if(pathId)throw Error('That path is no longer next.');return null}selected=paths[0].id;started=true}else if(row.routine_id!==rid){if(pathId)throw Error('That path is no longer next.');return null}else if(pathId&&pathId!==selected)throw Error('A different path is already selected.');return {program_id:p.id,activation_id:c.activation_id,progress_epoch:c.progress_epoch||c.activation_id,cursor:c.cursor,index:c.cursor,period:c.period,scheduled_day:day,path_id:selected||null,path_started:started,sequence_round:c.sequence_round}}
 function pathScheduledWorkout(){
  const t=data.training?.scheduled_workout,state=data.training?.program_state,p=data.training?.programs?.find(p=>p.id===state?.program_id);
- if(!p||!programBranch(p))return t;
+ if(!p)return t;
  const day=new Intl.DateTimeFormat('en-CA',{timeZone:data.settings.timezone||'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),active=liveWorkout()?.program_context;
- if(day<state.start_date)return t;
+ const localSwap=workoutOutbox().findLast(q=>q.intent==='finish'&&q.workout.date===day&&q.workout.program_context?.scheduled_routine_id&&q.workout.program_context.activation_id===state.activation_id);
+ if(localSwap&&t?.date===day)return {...t,status:'completed',routine_id:localSwap.workout.routine_id,name:localSwap.workout.activity,next_name:null};
+ if(!programBranch(p)||day<state.start_date)return t;
  if(!workoutOutbox().length&&day===t?.date&&!liveWorkout()?._offlineNew)return t;
  const c=pathOfflineState(p,state,day);
  if(active?.activation_id===c.activation_id&&active.period===c.period&&active.sequence_round===c.sequence_round&&active.cursor===c.cursor&&active.path_id)c.path_id=active.path_id;
