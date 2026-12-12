@@ -132,7 +132,7 @@ def offline_context(s,db,program,current,w):
     from programs import period_number
     ctx=w['program_context'];day=w['date'];index=ctx.get('index');path_id=ctx.get('path_id')
     rows=steps(program,path_id)
-    if type(index)is not int or not 0<=index<len(rows) or rows[index].get('routine_id')!=w.get('routine_id'):return None
+    if type(index)is not int or not 0<=index<len(rows) or rows[index].get('routine_id')!=ctx.get('scheduled_routine_id',w.get('routine_id')):return None
     if ctx.get('cursor')!=index or type(ctx.get('sequence_round'))is not int:return None
     if path_id and not any(p['id']==path_id for p in choice(program)['paths']):return None
     # Old periods can remain in history, but never select the current period's path.

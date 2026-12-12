@@ -62,6 +62,19 @@ class PathTests(unittest.TestCase):
   w={'id':str(uuid4()),'routine_id':self.routines[1]['id'],'activity':'Pull','date':self.day,'started_at':datetime.now(timezone.utc).isoformat(),'sets':self.routines[1]['sets'],'revision':0,'_offlineNew':True,'program_context':{'program_id':p['id'],'activation_id':current['activation_id'],'progress_epoch':current['progress_epoch'],'cursor':1,'index':1,'period':0,'scheduled_day':self.day,'path_id':'long','sequence_round':0,'path_started':True}}
   saved=self.call('training_session',mode='offline_commit',intent='save',workout=w)
   self.assertEqual(self.today()['path_id'],'long');self.end(saved,'discard');self.assertEqual(self.today()['status'],'choice')
+ def test_swapped_offline_finish_stays_on_selected_path(self):
+  from datetime import datetime,timezone
+  from uuid import uuid4
+  p=self.branch();self.activate(p,path_id='long',start_index=1)
+  state=self.overview()['program_state'];planned=self.routines[1];alternate=self.routines[0]
+  ctx={'program_id':p['id'],'activation_id':state['activation_id'],'progress_epoch':state['progress_epoch'],
+       'cursor':1,'index':1,'period':0,'scheduled_day':self.day,'path_id':'long','sequence_round':0,
+       'scheduled_routine_id':planned['id'],'path_started':False}
+  w={'id':str(uuid4()),'routine_id':alternate['id'],'activity':alternate['name'],'date':self.day,
+     'started_at':datetime.now(timezone.utc).isoformat(),'sets':[dict(alternate['sets'][0],completed=True)],
+     'revision':0,'_offlineNew':True,'program_context':ctx}
+  self.call('training_session',mode='offline_commit',intent='finish',workout=w)
+  t=self.today();self.assertEqual((t['status'],t['name'],t['path_id'],t['next_name']),('completed','Push','long','Legs'))
  def test_locked_path_not_changed_by_other_start(self):
   p=self.branch();self.activate(p,start_index=1);self.end(self.start(self.routines[1]['id'],'long'))
   with self.assertRaises(Invalid):self.start(self.routines[1]['id'],'short')

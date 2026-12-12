@@ -243,7 +243,11 @@ def session(s,db,a):
   result['progression_previous']=last_performed_sets(s,db,max(runs,key=lambda r:(r['date'],r['finished_at'])),routine['sets']) if runs else []
   result['progression_decisions']={}
   from programs import start_context
-  result['program_context']=start_context(s,db,result['routine_id'],a.get('path_id'),commit=True)
+  planned=a.get('scheduled_routine_id')
+  result['program_context']=start_context(s,db,planned or result['routine_id'],a.get('path_id'),commit=True)
+  if planned:
+   require(routine and result['program_context'],'The scheduled workout changed. Choose the swap again.')
+   result['program_context']['scheduled_routine_id']=planned
   s.put(db,'active_workout','current',result);return result
  require(old and a.get('id')==old['id'],'This workout is no longer active')
  require(a.get('expected_revision')==old['revision'],'Workout changed on another device; refresh first')

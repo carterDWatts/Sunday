@@ -318,9 +318,10 @@ def offline_context(s, db, workout):
     if not program or day<current['start_date'] or day!=context.get('scheduled_day'):return None
     if context.get('progress_epoch')!=current.get('progress_epoch',current['activation_id']):return None
     if context.get('period')!=period_number(program,current,day):return None
+    if 'scheduled_routine_id' in context and (not context['scheduled_routine_id'] or not workout.get('routine_id')):return None
     from program_paths import choice, offline_context as path_context
     if choice(program):return path_context(s,db,program,current,workout)
-    if type(index) is not int or not 0<=index<len(program['steps']) or program['steps'][index]['routine_id']!=workout.get('routine_id'):return None
+    if type(index) is not int or not 0<=index<len(program['steps']) or program['steps'][index]['routine_id']!=context.get('scheduled_routine_id',workout.get('routine_id')):return None
     if program['mode']=='flexible':
         if type(cursor) is not int or cursor<0 or cursor%len(program['steps'])!=index:return None
     elif index!=position(program,current,day):return None

@@ -23,6 +23,28 @@ class ProgramTests(unittest.TestCase):
   w=self.call('training_session',mode='start',routine_id=rid)
   w['sets'][0]['completed']=True
   return self.call('training_session',mode='finish',id=w['id'],expected_revision=w['revision'],sets=w['sets'],**args)
+ def test_swapped_workout_completes_original_slot_and_expires(self):
+  planned,alternative=(self.routines[i]['id'] for i in (0,2))
+  for mode in ('cycle','flexible'):
+   with self.subTest(mode=mode):
+    self.day='2026-11-18'
+    program=self.save(mode);self.activate(program)
+    live=self.call('training_session',mode='start',routine_id=alternative,scheduled_routine_id=planned)
+    self.assertEqual(live['program_context']['scheduled_routine_id'],planned)
+    self.call('training_session',mode='discard',id=live['id'],expected_revision=1)
+    self.assertEqual(self.today()['routine_id'],planned)
+    self.finish_swap(alternative,planned)
+    self.assertEqual((self.today()['status'],self.today()['name']),('completed','Legs'))
+    self.day='2026-11-19'
+    self.assertEqual(self.today()['name'],'Pull')
+    with self.s.connection() as db:
+     self.assertEqual(self.s.get(db,'training_program',program['id']),program)
+     for routine in self.routines:self.assertEqual(self.s.get(db,'routine',routine['id']),routine)
+ def finish_swap(self,alternative,planned):
+  w=self.call('training_session',mode='start',routine_id=alternative,scheduled_routine_id=planned)
+  w['sets'][0]['completed']=True
+  self.call('training_session',mode='finish',id=w['id'],expected_revision=1,sets=w['sets'])
+
  def test_cycle_offset_rest_wrap_and_missed_days(self):
   p=self.save();self.activate(p,start_index=1)
   for day,name,status in [('2026-11-18','Pull','workout'),('2026-11-19','Legs','workout'),('2026-11-20','Rest day','rest'),('2026-11-21','Push','workout'),('2026-12-01','Legs','workout')]:
