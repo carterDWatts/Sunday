@@ -1175,7 +1175,7 @@ class Store:
         latest={r['routine_id']:r for r in runs if r.get('routine_id')}
         routines=self.all(db,'routine')
         previous={r['id']:last_performed_sets(self,db,latest[r['id']],r['sets']) for r in routines if r['id'] in latest}
-        return {'previous_sets':previous,'routines':[routine_values(self,db,r,previous.get(r['id'],[])) for r in routines],'active':self.get(db,'active_workout','current'),'offline_contexts':{r['id']:start_context(self,db,r['id']) for r in self.all(db,'routine')},'library':library(self,db),**overview(self,db)}
+        return {'previous_sets':previous,'routines':[routine_values(self,db,r,previous.get(r['id'],[]),latest.get(r['id'])) for r in routines],'active':self.get(db,'active_workout','current'),'offline_contexts':{r['id']:start_context(self,db,r['id']) for r in self.all(db,'routine')},'library':library(self,db),**overview(self,db)}
 
     def do_program_save(self,db,a):
         from programs import save

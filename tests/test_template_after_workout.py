@@ -53,3 +53,39 @@ class TemplateAfterWorkout(unittest.TestCase):
  def test_not_finished_rejected(self):
   w=self.call('training_session',mode='start',routine_id=self.r['id'])
   with self.assertRaises(Invalid):self.update({'id':'live:'+w['id']})
+
+ def test_values_only_matches_original_sets_after_reorder_deletion_and_warmup(self):
+  routine=self.call('routine_save',name='Three sets',sets=[dict(exercise='Press',weight=w,reps=8,rest_seconds=90) for w in (100,90,80)])
+  live=self.call('training_session',mode='start',routine_id=routine['id'])
+  first,second,third=live['sets']
+  first.update(weight=105.25,reps=9,completed=True,rest_seconds=30)
+  third.update(weight=85.75,reps=10,completed=True)
+  warm={**first,'client_set_id':'one-off-warm','weight':25,'set_type':'warmup'}
+  extra={**first,'client_set_id':'one-off-work','weight':999}
+  saved=self.call('training_session',mode='finish',id=live['id'],expected_revision=1,sets=[warm,third,extra,first])
+  updated=self.call('routine_save',id=routine['id'],source_workout_id=saved['id'],expected_revision=1,update_scope='values')
+  expected=[(105.25,9),(90,8),(85.75,10)]
+  for template in (updated,self.call('training_session',mode='start',routine_id=routine['id'])):
+   self.assertEqual([(r['weight'],r['reps']) for r in template['sets']],expected)
+   self.assertTrue(all(r['rest_seconds']==90 and r['set_type']=='normal' for r in template['sets']))
+  self.assertEqual([r['weight'] for r in saved['sets']],[25,85.75,999,105.25])
+ def test_one_off_exercise_is_history_only_even_when_saving_layout(self):
+  w=self.call('training_session',mode='start',routine_id=self.r['id'])
+  source=w['sets'][0]
+  swap=dict(exercise='Pulldown',exercise_group='replacement',client_set_id='new-set',swap_for_set=source['client_set_id'],weight=55,reps=10,completed=True)
+  added=dict(exercise='Calf raise',weight=20,reps=12)
+  saved=self.call('training_session',mode='finish',id=w['id'],expected_revision=1,sets=[swap,added])
+  updated=self.update(saved)
+  self.assertEqual([r['exercise'] for r in updated['sets']],['Bench','Calf raise'])
+  self.assertEqual([r['exercise'] for r in saved['sets']],['Pulldown'])
+  self.assertEqual(updated['sets'][0]['weight'],100)
+ def test_values_only_never_imports_the_substitute(self):
+  earlier=self.call('training_session',mode='start',routine_id=self.r['id'])
+  earlier['sets'][0].update(completed=True,weight=122.5)
+  self.call('training_session',mode='finish',id=earlier['id'],expected_revision=1,sets=earlier['sets'])
+  w=self.call('training_session',mode='start',routine_id=self.r['id'])
+  swap={**w['sets'][0],'exercise':'Row','completed':True,'weight':450,'swap_for_set':w['sets'][0]['client_set_id'],'client_set_id':'swap'}
+  saved=self.call('training_session',mode='finish',id=w['id'],expected_revision=1,sets=[swap])
+  self.assertEqual(self.call('training')['routines'][0]['sets'][0]['weight'],122.5)
+  updated=self.update(saved,update_scope='values')
+  self.assertEqual([(r['exercise'],r['weight']) for r in updated['sets']],[('Bench',122.5)])

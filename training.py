@@ -1,6 +1,7 @@
 """Account-scoped routines and resumable training sessions."""
 from datetime import datetime,timezone
 import uuid
+from collections import Counter
 from workouts import exercise_key, set_slots, restore_set_slots
 
 def sets_clean(rows):
@@ -14,7 +15,7 @@ def sets_clean(rows):
   for key in ('weight','reps'):
    row[key]=None if r.get(key) in (None,'') else number(r[key],key)
   if row['reps'] is not None:require(row['reps'].is_integer(),'Reps must be whole numbers')
-  for key in ('movement_id','exercise_group','client_set_id'):
+  for key in ('movement_id','exercise_group','client_set_id','swap_for_set'):
    if r.get(key) is not None:
     require(isinstance(r[key],str) and 0<len(r[key])<=150,'Invalid exercise reference');row[key]=r[key]
   if r.get('tracking_type') is not None:
@@ -52,6 +53,51 @@ def sets_clean(rows):
   groups[key]=config
  return out
 
+PERFORMANCE_FIELDS=('weight','weight_unit','reps','duration_seconds','distance','distance_unit')
+
+def identified_rows(routine):
+ """Give pre-ID templates stable set identities when they are opened on any device."""
+ rows=[dict(row) for row in routine['sets']]
+ used={row['client_set_id'] for row in rows if row.get('client_set_id')}
+ for i,row in enumerate(rows):
+  if row.get('client_set_id'):continue
+  token=f"template-{routine['revision']}-{i}"
+  while token in used:token+='-'
+  row['client_set_id']=token
+  used.add(token)
+ return rows
+
+
+def apply_performance(rows, previous, *, require_id=False, fallback_groups=None):
+ """Match identified sets across reorders. Positional history is for older sessions."""
+ def movement(row):return row.get('movement_id') or row['exercise'].strip().casefold()
+ def identity(row,slot):return (slot[:2],movement(row),row.get('client_set_id'))
+ slots=list(set_slots(rows))
+ recorded=list(zip(set_slots(previous,history=True),previous))
+ positions=dict(recorded)
+ identities={identity(r,k):r for k,r in recorded if r.get('client_set_id')}
+ identified_groups={slot[:2] for slot,row in zip(slots,rows) if identity(row,slot) in identities}
+ for slot,row in zip(slots,rows):
+  prior=identities.get(identity(row,slot))
+  if prior is None and not require_id and slot[:2] not in identified_groups:
+   if fallback_groups is None or slot[:2] in fallback_groups:prior=positions.get(slot)
+  if prior and movement(prior)==movement(row):
+   for field in PERFORMANCE_FIELDS:
+    if prior.get(field) is not None:row[field]=prior[field]
+
+
+def template_layout(routine, performed):
+ """Session-only replacements retain the original row when other layout edits are saved."""
+ original={r['client_set_id']:r for r in identified_rows(routine)}
+ restored=set()
+ for row in performed:
+  token=row.get('swap_for_set')
+  if not token:yield row
+  elif token in original and token not in restored:
+   restored.add(token)
+   yield original[token]
+
+
 def routine_save(s,db,a):
  from grocery import require
  rid=a.get('id') or str(uuid.uuid4());require(isinstance(rid,str) and 0<len(rid)<=150,'Invalid routine ID');old=s.get(db,'routine',rid)
@@ -61,26 +107,41 @@ def routine_save(s,db,a):
   run=s.get(db,'training_run',a['source_workout_id'])
   require(run and run.get('routine_id')==rid and run.get('template_sets'),'Finished workout not found for this template')
   require(run.get('template_revision')==old['revision'],'Template changed since this workout started. Review it before making changes.')
-  # Carry structure only. Last performed values still come from training_run.
-  defaults=dict(zip(set_slots(old['sets']),old['sets']))
-  by_id={r['client_set_id']:r for r in old['sets'] if r.get('client_set_id')}
-  # Legacy templates without set IDs can still identify a single retyped row.
-  from collections import Counter
-  old_sizes=Counter(map(exercise_key,old['sets']))
-  new_sizes=Counter(map(exercise_key,run['template_sets']))
-  only_row={exercise_key(r):r for r in old['sets'] if old_sizes[exercise_key(r)]==1}
-  rows=[]
-  for slot,source in zip(set_slots(run['template_sets']),run['template_sets']):
-   row=dict(source)
-   prior=by_id.get(row.get('client_set_id')) or defaults.get(slot)
-   if prior is None and not row.get('client_set_id') and new_sizes[slot[0]]==1:
-    prior=only_row.get(slot[0])
-   prior=prior or {}
-   for field in ('weight','reps','duration_seconds','distance'):
-    row[field]=prior.get(field)
-   for field in ('weight_unit','distance_unit'):
-    if field in prior:row[field]=prior[field]
-   rows.append(row)
+  scope=a.get('update_scope','layout')
+  require(scope in ('layout','values'),'Choose template layout or set values')
+  if scope=='values':
+   rows=identified_rows(old)
+   for row in rows:row.update(run.get('swap_defaults',{}).get(row['client_set_id'],{}))
+   previous=last_performed_sets(s,db,run,rows)
+   # Unidentified legacy sets need an intact group to safely use their ordinal.
+   before=Counter(slot[:2] for slot in set_slots(rows))
+   after=Counter(slot[:2] for slot in set_slots(run['template_sets']))
+   intact={key for key,size in before.items() if after[key]==size}
+   apply_performance(rows,previous,require_id=run.get('identified_layout',False),fallback_groups=intact)
+  else:
+   # Carry structure only. Last performed values still come from training_run.
+   layout=list(template_layout(old,run['template_sets']))
+   defaults=dict(zip(set_slots(old['sets']),old['sets']))
+   by_id={r['client_set_id']:r for r in identified_rows(old)}
+   # Legacy templates without set IDs can still identify a single retyped row.
+   old_sizes=Counter(map(exercise_key,old['sets']))
+   new_sizes=Counter(map(exercise_key,layout))
+   only_row={exercise_key(r):r for r in old['sets'] if old_sizes[exercise_key(r)]==1}
+   used_ids=Counter(row.get('client_set_id') for row in layout)
+   rows=[]
+   for slot,source in zip(set_slots(layout),layout):
+    row=dict(source)
+    token=row.get('client_set_id')
+    prior=by_id.get(token) if used_ids[token]==1 else None
+    prior=prior or defaults.get(slot)
+    if prior is None and not row.get('client_set_id') and new_sizes[slot[0]]==1:
+     prior=only_row.get(slot[0])
+    prior=prior or {}
+    for field in ('weight','reps','duration_seconds','distance'):
+     row[field]=prior.get(field)
+    for field in ('weight_unit','distance_unit'):
+     if field in prior:row[field]=prior[field]
+    rows.append(row)
   a={**a,'name':old['name'],'sets':rows,'coaching_notes':old.get('coaching_notes','')}
  name=str(a.get('name','')).strip();require(0<len(name)<=200,'Name the routine')
  rows=sets_clean(a.get('sets'))
@@ -93,10 +154,12 @@ def routine_save(s,db,a):
     movement=catalogue[row['movement_id']]
     row['exercise']=movement['name'];row['tracking_type']=movement['tracking_type']
  rows=sets_clean(rows) # Validate against the catalogue's canonical tracking type too.
- for r in rows:r['completed']=False;r.pop('rpe',None)
+ for r in rows:r['completed']=False;r.pop('rpe',None);r.pop('swap_for_set',None)
  notes=a.get('coaching_notes',(old or {}).get('coaching_notes',''))
  require(isinstance(notes,str) and len(notes)<=6000,'Keep coaching notes under 6000 characters')
  result={'id':rid,'name':name,'sets':rows,'coaching_notes':notes,'revision':(old or {}).get('revision',0)+1}
+ if a.get('source_workout_id') and scope=='values' and run.get('identified_layout'):
+  result['values_source']=run['id']
  s.put(db,'routine',rid,result);return result
 
 def routine_delete(s,db,a):
@@ -129,7 +192,9 @@ def last_performed_sets(store,db,run,template_rows):
    key=row.get('movement_id') or row['exercise'].strip().casefold()
    result.setdefault(key,set()).add(exercise_key(row))
   return result
- before=movement_groups(original)
+ swapped={r.get('client_set_id') for r in original if r.get('swap_for_set') and r.get('client_set_id')}
+ rows=[r for r in rows if not r.get('swap_for_set') and r.get('client_set_id') not in swapped]
+ before=movement_groups([r for r in original if not r.get('swap_for_set')])
  after=movement_groups(template_rows)
  for row in rows:
   key=row.get('movement_id') or row['exercise'].strip().casefold()
@@ -140,21 +205,23 @@ def last_performed_sets(store,db,run,template_rows):
  return rows
 
 
-def routine_values(s,db,routine,previous_sets=None):
+def routine_values(s,db,routine,previous_sets=None,latest=None):
  """Carry forward actual completed values independently for warm-ups and working sets."""
  from copy import deepcopy
  result=deepcopy(routine)
  if previous_sets is None:
   runs=[r for r in s.all(db,'training_run') if r.get('routine_id')==routine['id']]
   if not runs:return result
-  previous_sets=last_performed_sets(s,db,max(runs,key=lambda r:(r['date'],r['finished_at'])),routine['sets'])
- previous=dict(zip(set_slots(previous_sets,history=True),previous_sets))
- for row,slot in zip(result['sets'],set_slots(result['sets'])):
-  prior=previous.get(slot)
-  if prior:
-   for field in ('weight','weight_unit','reps','duration_seconds','distance','distance_unit'):
-    if field in prior:row[field]=prior[field]
+  latest=max(runs,key=lambda r:(r['date'],r['finished_at']))
+  previous_sets=last_performed_sets(s,db,latest,routine['sets'])
+ result['sets']=identified_rows(routine)
+ for row in result['sets']:
+  retained=(latest or {}).get('swap_defaults',{}).get(row['client_set_id'])
+  if retained:row.update(retained)
+ apply_performance(result['sets'],previous_sets,require_id=bool(latest and routine.get('values_source')==latest['id']))
+ for original,row in zip(routine['sets'],result['sets']):
   row['completed']=False
+  if not original.get('client_set_id'):row.pop('client_set_id',None)
  return result
 
 def session(s,db,a):
@@ -168,6 +235,7 @@ def session(s,db,a):
   require(not a.get('routine_id') or routine,'Routine not found')
   if routine:
    routine=routine_values(s,db,routine)
+   routine['sets']=identified_rows(routine)
    for row in routine['sets']:row.pop('rpe',None)
   result={'routine_id':routine['id'] if routine else None,'id':str(uuid.uuid4()),'activity':routine['name'] if routine else 'Workout','date':s.current_day(db),'started_at':datetime.now(timezone.utc).isoformat(),'sets':routine['sets'] if routine else [],'revision':1,'template_revision':routine['revision'] if routine else None,'template_baseline':routine}
   # Snapshot actual history separately: targets must never replace remembered inputs.
@@ -204,7 +272,12 @@ def session(s,db,a):
  finished=datetime.fromisoformat(a['_offline_finished_at']) if a.get('_offline_finished_at') else datetime.now(timezone.utc)
  minutes=max(0,round((finished-datetime.fromisoformat(old['started_at'])).total_seconds()/60))
  saved=s.do_workout_save(db,{'session_id':'live:'+old['id'],'expected_revision':0,'date':result['date'],'activity':name,'duration_minutes':minutes,'sets':completed})
- s.put(db,'training_run',saved['id'],{'id':saved['id'],'routine_id':old['routine_id'],'date':result['date'],'finished_at':finished.isoformat(),'sets':remembered,'template_sets':rows,'template_revision':old.get('template_revision'),'program_context':result.get('program_context')})
+ replaced={r['swap_for_set'] for r in rows if r.get('swap_for_set')}
+ baseline=old.get('template_baseline')
+ # Preserve the original exercise's starting values without logging a fictional set.
+ retained={r['client_set_id']:{k:r[k] for k in PERFORMANCE_FIELDS if k in r}
+           for r in identified_rows(baseline) if r['client_set_id'] in replaced} if baseline and replaced else {}
+ s.put(db,'training_run',saved['id'],{'id':saved['id'],'routine_id':old['routine_id'],'date':result['date'],'finished_at':finished.isoformat(),'sets':remembered,'template_sets':rows,'swap_defaults':retained,'identified_layout':bool(old.get('template_baseline')) and all(r.get('client_set_id') for r in old['template_baseline']['sets']),'template_revision':old.get('template_revision'),'program_context':result.get('program_context')})
  from programs import completed as program_completed
  program_completed(s,db,result,saved)
  db.execute('DELETE FROM documents WHERE kind=? AND id=?',('active_workout','current'))
@@ -322,7 +395,10 @@ def offline_commit(s,db,a,old):
    require(revision is None or (isinstance(revision,int) and revision>0),'Invalid template revision')
    old['template_revision']=revision
    routine=s.get(db,'routine',old['routine_id'])
-   old['template_baseline']=routine if routine['revision']==revision else None
+   if routine['revision']==revision:
+    baseline=routine_values(s,db,routine)
+    baseline['sets']=identified_rows(baseline)
+    old['template_baseline']=baseline
   from programs import offline_context
   old['program_context']=offline_context(s,db,w)
   s.put(db,'active_workout','current',old)
