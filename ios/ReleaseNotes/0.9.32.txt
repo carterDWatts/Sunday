@@ -1,0 +1,1 @@
+Save updated weights and reps independently of template edits. Swap today’s scheduled workout or replace an exercise for one session from its options menu.

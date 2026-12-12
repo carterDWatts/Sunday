@@ -1,6 +1,6 @@
 # Sunday development handoff
 
-Updated December 11, 2026, for source version 0.9.31 (57), web shell v247.
+Updated December 11, 2026, for source version 0.9.32 (58), web shell v248.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
@@ -10,6 +10,8 @@ private release receipts under `runtime/`.
 The Mac is the integration/release owner. Server work must be committed and pushed
 on branches, brought into main, and tested in the iOS WebView here before the
 coordinated server/iPhone release. See the cross-machine rules in `AGENTS.md`.
+
+At workout finish, values-only saves copy completed matching sets into the existing template. Session-only exercise replacements stay in history. A one-day program swap credits the scheduled slot and records the workout actually performed. Both workout saves and template choices can sync after reconnecting.
 
 Workout history preserves physical set numbers and derives separate warm-up and working-set positions. Carry-forward uses the latest completed values for the template. Previous compares the same working-set position across sessions. Older live runs recover skipped warm-ups from the saved workout layout.
 
