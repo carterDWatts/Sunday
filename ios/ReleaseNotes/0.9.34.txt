@@ -1,0 +1,1 @@
+Use a signed-in device to get a password reset code. The website accepts existing passwords at sign-in and supports desktop navigation with Back and Forward.
