@@ -28,6 +28,25 @@ final class SundayUITests: XCTestCase {
         XCTAssertFalse(app.buttons["End voice conversation"].exists)
     }
 
+    @MainActor func testGetWebsiteResetCodeFromSignedInPhone() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18768/__test/start?theme=evil-winter"
+        app.launch()
+        let account = app.buttons["Account"]
+        XCTAssertTrue(account.waitForExistence(timeout: 20))
+        account.tap()
+        let issue = app.buttons["Password reset code"]
+        XCTAssertTrue(issue.waitForExistence(timeout: 5))
+        issue.tap()
+        let code = app.textFields["One-time code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        let value = code.value as? String ?? ""
+        XCTAssertNotNil(value.range(of: #"^[A-Z2-9]{4}(-[A-Z2-9]{4}){2}$"#, options: .regularExpression))
+        app.buttons["Close"].tap()
+        XCTAssertFalse(code.exists)
+    }
+
     func testLaunchAndSignInScreen() {
         let app = XCUIApplication()
         app.launch()

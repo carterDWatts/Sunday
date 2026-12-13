@@ -51,3 +51,10 @@ Configure `SUNDAY_DEPLOY_ROOT` to the server checkout and keep its `runtime` dir
 Use `python3 scripts/archive_ios.py` for release archives. It embeds the same commit as `SundaySourceRevision` in both the app and widget. Uploading and confirming Apple processing remain separate steps; an archive is not a distributed release. `backup.py` also makes consistent local SQLite backups; offsite storage and restore checks are separate operational tasks.
 
 Commit reviewed changes and relevant tests before deployment. Record the deployed commit with each release, bump the iOS build number for every upload, and keep database backups separate from source history. Never commit runtime files or private fixtures. Inspect staged changes and run a secret scan before pushing public source.
+
+
+### Password recovery
+
+Choose **Forgot password?** on the sign-in screen. Get the one-time code from **Account → Password reset code** on a signed-in device. Codes expire after ten minutes. A successful reset keeps the account’s records and signs out its previous sessions.
+
+If the user is signed out everywhere, an administrator can verify their identity and run `python3 web.py --issue-reset-code USERNAME` against the service database. Deliver the code privately to that user.
