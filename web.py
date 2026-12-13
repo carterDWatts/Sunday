@@ -38,6 +38,12 @@ def password_hash(value,salt):
     return hashlib.scrypt(value.encode(),salt=bytes.fromhex(salt),n=16384,r=8,p=1,maxmem=64*1024*1024).hex()
 
 
+def new_password_credentials(password):
+    require(len(password)>=12,'Choose a password with at least 12 characters')
+    salt=secrets.token_hex(16)
+    return salt,password_hash(password,salt)
+
+
 class Auth:
     def __init__(self,store):
         self.store=store
@@ -79,6 +85,27 @@ class Auth:
             db.commit()
         return token
 
+    def reset_code(self, *, session=None, account_id=None, username=None):
+        # Only the local administrator supplies a username. The HTTP path always
+        # derives the account from its signed-in session inside this transaction.
+        with self.store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if session is None:
+                user=db.execute("SELECT id,username FROM account_users WHERE username=? AND password_hash<>''",
+                                (username.strip().lower(),)).fetchone()
+            else:
+                user=db.execute("""SELECT u.id,u.username FROM web_sessions s JOIN account_users u ON u.id=s.user_id
+                                   WHERE s.digest=? AND s.expires>? AND u.id=? AND u.password_hash<>''""",
+                                (hash_token(session),time.time(),account_id)).fetchone()
+            require(user,'Sign in to the password account you want to recover')
+            code='-'.join(''.join(secrets.choice('23456789ABCDEFGHJKLMNPQRSTUVWXYZ') for _ in range(4)) for _ in range(3))
+            expires=time.time()+600
+            db.execute("DELETE FROM web_links WHERE scope='reset' AND (user_id=? OR expires<=?)",(user['id'],time.time()))
+            db.execute("INSERT INTO web_links(digest,scope,expires,user_id) VALUES(?,'reset',?,?)",
+                       (hash_token(code.replace('-','')),expires,user['id']))
+            db.commit()
+        return {'username':user['username'],'code':code,'expires':expires}
+
     def rate_limit(self,bucket):
         with self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -108,17 +135,27 @@ class Auth:
                 if scope=='setup':
                     require(not db.execute('SELECT 1 FROM account_users WHERE id=?',(user_id,)).fetchone(),'Account already set up; sign in instead')
                     require(not user,'Username unavailable')
-                    require(len(password)>=12,'Choose a password with at least 12 characters')
-                    salt=secrets.token_hex(16)
-                    db.execute('INSERT INTO account_users VALUES(?,?,?,?)',(user_id,username,salt,password_hash(password,salt)))
+                    salt,hashed=new_password_credentials(password)
+                    db.execute('INSERT INTO account_users VALUES(?,?,?,?)',(user_id,username,salt,hashed))
                 db.execute('DELETE FROM web_links WHERE digest=?',(hash_token(link),))
+            elif scope=='reset':
+                code=body.get('code')
+                require(isinstance(code,str) and len(code)<=64,'Invalid or expired reset code')
+                normalized=re.sub(r'[-\s]','',code).upper()
+                row=db.execute("SELECT user_id FROM web_links WHERE scope='reset' AND digest=? AND expires>?",
+                               (hash_token(normalized),time.time())).fetchone()
+                require(row and user and user_id==row['user_id'] and user['password_hash'],'Invalid or expired reset code')
+                salt,hashed=new_password_credentials(password)
+                db.execute('UPDATE account_users SET salt=?,password_hash=? WHERE id=?',(salt,hashed,user_id))
+                db.execute('DELETE FROM web_links WHERE user_id=?',(user_id,))
+                db.execute('DELETE FROM web_sessions WHERE user_id=?',(user_id,))
             elif scope=='signup':
                 require(not user,'Username unavailable')
-                require(len(password)>=12,'Choose a password with at least 12 characters')
-                user_id=str(uuid.uuid4());salt=secrets.token_hex(16)
+                salt,hashed=new_password_credentials(password)
+                user_id=str(uuid.uuid4())
                 # Each account gets a fresh database, never a copy of the imported owner data.
                 Store(Path(self.store.path).parent/'users'/user_id/'health.sqlite')
-                db.execute('INSERT INTO account_users VALUES(?,?,?,?)',(user_id,username,salt,password_hash(password,salt)))
+                db.execute('INSERT INTO account_users VALUES(?,?,?,?)',(user_id,username,salt,hashed))
             else:
                 hashed=password_hash(password,user['salt'] if user else '0'*32)
                 require(user and hmac.compare_digest(hashed,user['password_hash']),'Incorrect username or password')
@@ -132,8 +169,8 @@ class Auth:
         with self.store.connection() as db:
             row=db.execute('SELECT user_id FROM web_sessions WHERE digest=? AND expires>?',(hash_token(token),time.time())).fetchone()
             if not row:return None
-            user=db.execute('SELECT username FROM account_users WHERE id=?',(row['user_id'],)).fetchone()
-            return {'id':row['user_id'],'username':user[0] if user else 'Account setup'}
+            user=db.execute("SELECT username,password_hash<>'' AS has_password FROM account_users WHERE id=?",(row['user_id'],)).fetchone()
+            return {'id':row['user_id'],'username':user[0] if user else 'Account setup','has_password':bool(user and user['has_password'])}
 
     def user_store(self,token):
         account=self.account(token)
@@ -415,12 +452,14 @@ def make_server(store,host,port,origin,admin_token,dev=False,*,browser_aliases=(
                     auth.rate_limit('google-start')
                     url,browser=google_by_origin[self.browser_origin()].start(self.session(),body.get('setup_token',''),body.get('link') is True)
                     return self.send(200,{'url':url},cookie=self.google_cookie(browser))
-                if path in ('/auth/login','/auth/setup','/auth/pair','/auth/signup'):
+                if path in ('/auth/login','/auth/setup','/auth/pair','/auth/signup','/auth/reset'):
                     # Global single-user rate limit cannot be bypassed by spoofed proxy headers.
-                    auth.rate_limit('auth')
+                    auth.rate_limit('password-reset' if path=='/auth/reset' else 'auth')
                     session=auth.login(body,path.rsplit('/',1)[1])
                     return self.send(200,{'ok':True},cookie=self.cookie(session))
                 if path!='/action' and not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
+                if path=='/api/account/reset-code':
+                    return self.send(200,auth.reset_code(session=self.session(),account_id=body.get('account_id')))
                 if path == '/api/watch/access':
                     return self.send(200, auth.watch_access(self.session(), body.get('account_id')))
                 if path=='/api/endurance/preview':
@@ -505,9 +544,13 @@ if __name__=='__main__':
     p.add_argument('--db',default=os.getenv('GROCERY_DB',str(ROOT/'runtime/health.sqlite')))
     p.add_argument('--host',default='127.0.0.1');p.add_argument('--port',type=int,default=8766)
     p.add_argument('--origin',default=os.getenv('PUBLIC_ORIGIN','http://localhost:8766'))
-    p.add_argument('--dev',action='store_true');p.add_argument('--issue-link',choices=['setup','pair'])
+    p.add_argument('--dev',action='store_true');recovery=p.add_mutually_exclusive_group()
+    recovery.add_argument('--issue-link',choices=['setup','pair'])
+    recovery.add_argument('--issue-reset-code',metavar='USERNAME',help='Issue a 10-minute password reset code')
     a=p.parse_args();store=Store(a.db)
-    if a.issue_link:
+    if a.issue_reset_code:
+        print(Auth(store).reset_code(username=a.issue_reset_code)['code'])
+    elif a.issue_link:
         token=Auth(store).issue(a.issue_link,86400 if a.issue_link=='setup' else 600)
         print(a.origin+'/#'+a.issue_link+'='+token)
     else:

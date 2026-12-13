@@ -103,6 +103,59 @@ class WebTest(unittest.TestCase):
         token=a.issue('setup');a.login({'token':token,'password':'test long password'},'setup')
         self.assertTrue(a.valid(a.login({'password':'test long password'},'login')))
         with self.assertRaises(Invalid):a.login({'password':'wrong'},'login')
+    def test_reset_uses_existing_account_and_signs_out_its_other_sessions(self):
+        a=self.server.auth
+        owner=a.login({'token':a.issue('setup'),'username':'original','password':'original password'},'setup')
+        other=a.login({'username':'second','password':'another old password'},'signup')
+        cookie='__Host-sunday='+owner
+        watch=a.watch_access(owner,'owner')['key']
+        old_pair=a.issue('pair')
+        def issue(body,session=cookie):
+            return self.call('/api/account/reset-code',body,session)
+        self.assertEqual(issue({'account_id':'owner'},None)[0],401)
+        self.assertEqual(issue({'account_id':a.account(other)['id']})[0],400)
+        self.assertEqual(self.call('/api/account/reset-code',{'account_id':'owner'},cookie,origin='https://other.test')[0],403)
+        _,_,raw=issue({'account_id':'owner'})
+        first=json.loads(raw)['code']
+        _,_,raw=issue({'account_id':'owner'})
+        current=json.loads(raw)
+        self.assertEqual(current['username'],'original')
+        self.assertNotEqual(first,current['code'])
+        params={'username':'original','password':'new private password','code':current['code'].lower().replace('-',' ')}
+        for bad in [{'password':'too short'},{'code':first},{'username':'second'},{'username':'missing'}]:
+            self.assertEqual(self.call('/auth/reset',{**params,**bad})[0],400)
+        self.assertTrue(a.valid(owner))
+        status,headers,_=self.call('/auth/reset',params)
+        self.assertEqual(status,200)
+        fresh=headers['Set-Cookie'].split(';')[0]
+        status,_,raw=self.call('/api/state',cookie=fresh)
+        self.assertEqual(status,200)
+        self.assertEqual(json.loads(raw)['account']['id'],'owner')
+        self.assertTrue(json.loads(raw)['recipes'])
+        self.assertFalse(a.valid(owner))
+        self.assertIsNone(a.watch_account(watch))
+        self.assertTrue(a.valid(other))
+        self.assertEqual(self.call('/auth/pair',{'token':old_pair})[0],400)
+        self.assertEqual(self.call('/auth/reset',params)[0],400)
+        self.assertEqual(self.call('/auth/login',{'username':'original','password':'original password'})[0],400)
+        self.assertEqual(self.call('/auth/login',params)[0],200)
+
+    def test_admin_reset_code_expires_and_can_recover_non_owner(self):
+        a=self.server.auth
+        session=a.login({'username':'traveler','password':'previous trusted password'},'signup')
+        account=a.account(session)['id']
+        recovery=a.reset_code(username='TRAVELER')
+        with self.s.connection() as db:
+            db.execute("UPDATE web_links SET expires=0 WHERE scope='reset' AND user_id=?",(account,))
+            db.commit()
+        params={'username':'traveler','password':'replacement password','code':recovery['code']}
+        self.assertEqual(self.call('/auth/reset',params)[0],400)
+        self.assertTrue(a.valid(session))
+        params['code']=a.reset_code(username='traveler')['code']
+        status,headers,_=self.call('/auth/reset',params)
+        self.assertEqual(status,200)
+        self.assertEqual(a.account(headers['Set-Cookie'].split(';')[0].split('=',1)[1])['id'],account)
+
     def test_plan_approval_and_revision(self):
         def write(act,**args):return self.s.dispatch(act,{'request_id':str(args)+act,**args})
         r=write('run_save',run_id='test',meals=[{'recipe_id':'1','servings':2}])
