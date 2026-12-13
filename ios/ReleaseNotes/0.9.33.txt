@@ -1,0 +1,1 @@
+Chat opens at the bottom of the latest reply when you launch Sunday, switch back to Chat, or return from the background.
