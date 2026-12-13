@@ -6,5 +6,6 @@ self.addEventListener('fetch',event=>{
  const url=new URL(event.request.url);
  if(event.request.method!=='GET'||url.origin!==self.location.origin||!ASSETS.includes(url.pathname))return;
  // Installation fetches a complete new shell; use that version without waiting on the network.
- event.respondWith(caches.open(CACHE).then(async cache=>(await cache.match(event.request))||fetch(event.request)));
+ const asset=event.request.mode==='navigate'&&url.pathname==='/'?'/':event.request;
+ event.respondWith(caches.open(CACHE).then(async cache=>(await cache.match(asset))||fetch(event.request)));
 });

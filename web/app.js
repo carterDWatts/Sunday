@@ -16,8 +16,12 @@ let chatReadSequence=0,chatAppliedSequence=0;
 let chatStateNeedsRefresh=false;
 let pendingChatOpen=null,openingChat=null;
 const chatSends=new Map();
+const browserShell=!window.webkit?.messageHandlers?.sunday;
+document.documentElement.dataset.client=browserShell?'web':'iphone';
+const sitePages=new Set(['chat','today','train','endurance','stats','more','goals','food','log','workouts','meals','groceries','health']);
+function sitePage(){const id=new URL(location.href).searchParams.get('view');return sitePages.has(id)?id:null}
 const savedPrimaryView=sessionStorage.getItem('sunday-view');
-let data,view=['chat','today','train','endurance','stats'].includes(savedPrimaryView)?savedPrimaryView:'chat',tab='nutrition',run,shopping,busy=false,authToken='',authMode='login',googleEnabled=false,nativeBrowserLogin=false;
+let data,view=(browserShell&&sitePage())||(['chat','today','train','endurance','stats'].includes(savedPrimaryView)?savedPrimaryView:'chat'),tab='nutrition',run,shopping,busy=false,authToken='',authMode='login',googleEnabled=false,nativeBrowserLogin=false;
 // Canonical scan/health/goal masses stay in pounds; units are a display/input preference.
 const metricUnits=()=>data?.settings?.unit_system==='metric';
 const weightUnit=()=>metricUnits()?'kg':'lb',distanceUnit=()=>metricUnits()?'km':'mi';
@@ -164,6 +168,17 @@ async function refreshNavigation(){
   if(changed&&!busy&&!$('#modal')?.open&&!document.querySelector('.main input:focus,.main textarea:focus,.main select:focus')&&!['more','training','train'].includes(view)){rememberPagePosition();render();restorePagePosition()}
  }catch{/* Keep the loaded page usable on a slow or interrupted connection. */}finally{navigationRefresh=null}
 }
+function recordSitePage(){
+ if(!browserShell||nativeBrowserLogin||!sitePages.has(view)||history.state?.sundayPage===view)return;
+ const url=new URL(location.href);
+ if(view==='chat')url.searchParams.delete('view');else url.searchParams.set('view',view);
+ const previous=history.state?.sundayPage;
+ const state={...history.state,sundayPage:view};
+ if(previous)history.pushState(state,'',url);else history.replaceState(state,'',url);
+}
+window.addEventListener('popstate',()=>{
+ if(browserShell&&data){const page=sitePage()||'chat';if(page!==view)navigate(page)}
+});
 function navigate(id){
  if(id==='training')id='train';
  captureChatDraft();
@@ -220,10 +235,10 @@ function login(username=''){ publishWatchToday(true);closeDialog($('#workout-she
 function cards(recipes,select=false,titleOpensRecipe=false){return `<div class="recipe-grid">${recipes.map(r=>{const m=run?.meals.find(m=>m.recipe_id===r.recipe_id);return `<article class="recipe-entry ${select&&m?'selected':''}" data-search="${E((r.recipe_id+' '+r.name).toLowerCase())}"><div class="list-row">${titleOpensRecipe?'':`<span class="recipe-num">${E(r.recipe_id)}</span>`}<div class="grow"><h3>${titleOpensRecipe?`<button type="button" class="meal-title-button" data-action="${r._plan?'planned-detail':'recipe'}" data-id="${E(r._plan?r._plan.date+':'+r._plan.slot:r.recipe_id)}">${E(r.name)}</button>`:E(r.name)}</h3><div class="recipe-meta">${titleOpensRecipe?'':E(r.time)+' · '}${foodNumber(r.calories,'calories')} cal · ${foodNumber(r.protein)}g protein${!r._plan&&r.yield>1?' per serving':''}</div></div></div><div class="recipe-actions">${titleOpensRecipe?'':btn('Recipe','recipe',r.recipe_id,'secondary small')}${select?`${m?`<span>${servingCount(m.servings)}</span>${btn('−','less',r.recipe_id,'secondary small')}`:''}${btn(m?'+':'Add to plan','add',r.recipe_id,'small')}`:`${btn(!r._plan&&r.yield>1?'Ate 1 serving':'Just ate this',r._plan?'planned-eat':'quick-meal',r._plan?r._plan.date+':'+r._plan.slot:r.recipe_id,'small')}${titleOpensRecipe?'':btn('Date / portions','log',r.recipe_id,'secondary small')}`}</div></article>`}).join('')}</div>`}
 const primaryPages=[['chat','Chat'],['today','Today'],['train','Train'],['endurance','Cardio'],['stats','Stats']];
 const navIcon=k=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${{today:'<rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 3v4m8-4v4M4 10h16"/><circle cx="12" cy="15" r="1"/>',chat:'<path d="M20 11a8 8 0 0 1-8 8H5l-3 3V11a9 9 0 0 1 18 0Z"/><path d="M7 10h8m-8 4h5"/>',train:'<path d="m4 8 4-4m8 16 4-4M2 6l4-4m12 20 4-4M6 10l4-4m4 12 4-4m-10-6 8 8"/>',endurance:'<path d="M3 6h4l1.5 4 4 2 5.5 1a3.5 3.5 0 0 1 3 3.5V19H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z"/><path d="M2 16h19M9 10l-1 2m4-1-1 2"/>',stats:'<path d="M4 4v16h16M8 15l4-5 4 2 4-7"/>',more:'<circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>'}[k]}</svg>`;
-function pageNavigation(){const active=view==='training'?'train':view;return `<nav class="page-tabs" aria-label="Main navigation">${primaryPages.map(([id,label])=>`<button type="button" data-action="nav" data-id="${id}" aria-label="${label}" title="${label}" ${active===id?'aria-current="page"':''}>${navIcon(id)}</button>`).join('')}</nav>`}
+function pageNavigation(){const active=view==='training'?'train':view;return `<nav class="page-tabs" aria-label="Main navigation">${primaryPages.map(([id,label])=>`<button type="button" data-action="nav" data-id="${id}" aria-label="${label}" title="${label}" ${active===id?'aria-current="page"':''}>${navIcon(id)}<span class="tab-label">${E(label)}</span></button>`).join('')}</nav>`}
 function keyboardDownIcon(){return '<svg class="keyboard-down-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="12" rx="2"/><path d="M7 7h.01M11 7h.01M15 7h.01M7 11h10M9 19l3 3 3-3"/></svg>'}
-function render(options={}){if(!data)return;publishWatchToday();const restoreMain=view==='chat'?()=>{}:captureScrollPositions(document.querySelector('.main')||document.createElement('div'),null,false);const chatPosition=view==='chat'?(options.chatEnd?{atEnd:true}:$('.chat-shell')?.dataset.account===data.account.id?currentChatPosition():{atEnd:true}):null;chatScroll.observer?.disconnect();const pendingSunny=new Set([...document.querySelectorAll('.chat-turn:has(.pending-reply)')].map(el=>el.dataset.turnId));applyTheme(data.settings.theme);chatSending=chatUploading||chatState.turns.some(t=>t.status==='pending'||t.status==='queued');
- const shellHTML=`<div class="shell ${view==='chat'?'chat-shell':''}"><header class="app-header"><a class="brand" href="/" data-action="nav" data-id="chat">Sunday</a><div class="header-tools">${view==='chat'?`<button type="button" class="keyboard-dismiss" aria-label="Hide keyboard" title="Hide keyboard">${keyboardDownIcon()}</button>`:''}<button type="button" data-action="nav" data-id="more" aria-label="Account" title="Account" ${view==='more'?'aria-current="page"':''}>${navIcon('more')}</button></div></header><main class="main ${view==='today'?'today-page':''}">${!navigator.onLine?'<p class="notice">You’re offline.</p>':''}${sessionStorage.getItem('sunday-pending')?`<p class="notice">A save needs confirmation. ${btn('Retry save','retry','','small')}</p>`:''}${({goals:goalsView,today:todayView,food:foodLogView,log:logView,train:trainingView,endurance:enduranceView,stats:statsView,training:trainingView,workouts:workoutsView,meals:mealsView,groceries:groceryView,health:healthView,chat:chatView,more:moreView}[view])()}</main>${workoutResumeBar()}${pageNavigation()}</div>`;
+function render(options={}){if(!data)return;recordSitePage();publishWatchToday();const restoreMain=view==='chat'?()=>{}:captureScrollPositions(document.querySelector('.main')||document.createElement('div'),null,false);const chatPosition=view==='chat'?(options.chatEnd?{atEnd:true}:$('.chat-shell')?.dataset.account===data.account.id?currentChatPosition():{atEnd:true}):null;chatScroll.observer?.disconnect();const pendingSunny=new Set([...document.querySelectorAll('.chat-turn:has(.pending-reply)')].map(el=>el.dataset.turnId));applyTheme(data.settings.theme);chatSending=chatUploading||chatState.turns.some(t=>t.status==='pending'||t.status==='queued');
+ const shellHTML=`<div class="shell ${view==='chat'?'chat-shell':''}"><header class="app-header"><a class="brand" href="${browserShell?'/?view=chat':'/'}" data-action="nav" data-id="chat">Sunday</a><div class="header-tools">${view==='chat'?`<button type="button" class="keyboard-dismiss" aria-label="Hide keyboard" title="Hide keyboard">${keyboardDownIcon()}</button>`:''}<button type="button" data-action="nav" data-id="more" aria-label="Account" title="Account" ${view==='more'?'aria-current="page"':''}>${navIcon('more')}</button></div></header><main class="main ${view==='today'?'today-page':''}">${!navigator.onLine?'<p class="notice">You’re offline.</p>':''}${sessionStorage.getItem('sunday-pending')?`<p class="notice">A save needs confirmation. ${btn('Retry save','retry','','small')}</p>`:''}${({goals:goalsView,today:todayView,food:foodLogView,log:logView,train:trainingView,endurance:enduranceView,stats:statsView,training:trainingView,workouts:workoutsView,meals:mealsView,groceries:groceryView,health:healthView,chat:chatView,more:moreView}[view])()}</main>${workoutResumeBar()}${pageNavigation()}</div>`;
  if(!patchChatSurface(shellHTML))$('#app').innerHTML=shellHTML;
  document.querySelectorAll('.chat-turn[data-status="complete"]').forEach(el=>{if(pendingSunny.has(el.dataset.turnId)){const sunny=el.querySelector('.sunny');if(sunny){sunny.classList.add('sunny-arriving');sunny.addEventListener('animationend',function arrived(e){if(e.target!==sunny)return;sunny.classList.remove('sunny-arriving');sunny.removeEventListener('animationend',arrived)})}}});
  if(view==='chat')$('.chat-shell').dataset.account=data.account.id;
@@ -762,7 +777,7 @@ async function saveRun(changes){run=await action('run_save',{run_id:run.run_id,e
 // Convert a Pacific wall time using Intl's date-specific offset, including DST.
 function pacific(day,time){const base=new Date(day+'T'+time+':00Z');const part=new Intl.DateTimeFormat('en-US',{timeZone:data.settings.timezone||'UTC',timeZoneName:'longOffset'}).formatToParts(base).find(p=>p.type==='timeZoneName').value;return day+'T'+time+':00'+(part==='GMT'?'+00:00':part.replace('GMT',''))}
 document.addEventListener('input',e=>{if(e.target.name==='message'){chatDraft=e.target.value;persistChatDraft();sizeComposer()}if(e.target.id==='meal-reference-search')document.querySelectorAll('[data-ref-search]').forEach(el=>el.hidden=!el.dataset.refSearch.includes(e.target.value.toLowerCase()));if(e.target.id==='search')document.querySelectorAll('[data-search]').forEach(el=>el.hidden=!el.dataset.search.includes(e.target.value.toLowerCase()))});
-document.addEventListener('click',async e=>{const el=e.target.closest('[data-action]');if(!el||busy)return;const a=el.dataset.action,id=el.dataset.id,mealSwipeRow=['planned-eat','planned-remove'].includes(el.dataset.action)?el.closest('[data-swipe-commit]'):null;if(el.tagName==='A')e.preventDefault();busy=true;try{
+document.addEventListener('click',async e=>{const el=e.target.closest('[data-action]');if(!el||busy)return;const a=el.dataset.action,id=el.dataset.id,mealSwipeRow=['planned-eat','planned-remove'].includes(el.dataset.action)?el.closest('[data-swipe-commit]'):null;if(el.tagName==='A'){if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;e.preventDefault()}busy=true;try{
  if(a==='target-plan'){targetPlanDialog()}
  else if(a==='target-week'){showTargetWeek(shiftDay($('#target-week').dataset.start,Number(id)))}
  else if(a==='target-day-status'){
@@ -824,7 +839,7 @@ async function boot(){
  authToken=hash.get('setup')||hash.get('pair')||'';authMode=hash.has('setup')?'setup':'login';
  if(hash.has('native_error'))toast('App sign-in expired. Return to Sunday and try again.',true);
  if(hash.has('google_error'))toast('Google sign-in could not finish. Try again.',true);
- if(location.hash)history.replaceState(null,'',location.pathname);
+ if(location.hash)history.replaceState(null,'',location.pathname+location.search);
  if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
  try{
   if(!data&&!hash.toString()){await refresh(options);return}

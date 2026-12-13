@@ -12,6 +12,8 @@ Keep actual content: user records, recipe instructions, requested chat answers, 
 
 Apply this rule to every new or edited screen. Check the rendered result in both themes: no stock openers, helper paragraphs, redundant notes or spacing left behind. Chat remains personable through direct, relevant answers; never append canned encouragement or repeat details already visible in a card.
 
+The desktop website aligns its header and content in a centered column and labels the five navigation icons. Each browser section has a URL and supports Back and Forward. The iPhone keeps its compact icon tabs.
+
 ## Typography
 
 Use regular 400-weight form labels, values, and placeholder text. Placeholders must use the shared muted gray in both themes, never black or the same visual weight as entered values. Bold belongs in headers: page titles, dialog titles and actual section headings use 600 weight. Content sections use 400 weight, including list/meal/workout names, values, descriptions, inline chat text, form labels, and menu choices. Do not style a row as a heading merely because its markup uses `strong` or `h3`. Program and path editors follow the same rule. Semantic emphasis may remain in markup without making the body copy bold.
