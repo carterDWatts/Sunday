@@ -84,6 +84,8 @@ Weight and rep fields use shared replacement entry in templates and active worko
 
 ## Conversation controls
 
+Opening or returning to Chat shows the end of the latest reply. Scrolling up keeps the same passage in view while Chat stays open. An older notification opens its specific reply.
+
 Sending a message clears only that submitted draft. Keep the composer and file picker enabled while replies run. Each message has quiet 44px Stop/Edit touch targets with small line icons; queue state and stopped state are concise labels. Keep the original bubble and attachment nodes mounted when status changes. One character follows the active reply, or the latest completed reply when idle.
 
 Editing stops unfinished work before loading that message into the composer. Preserve an existing draft and restore it after sending or cancelling the edit. Edits to a completed message are explicit corrections with the original saved result in context. Stopping never claims to undo an already committed record. Notification permission is requested from sending or the Account notification control, never as a launch popup. Reply notifications contain no health details.

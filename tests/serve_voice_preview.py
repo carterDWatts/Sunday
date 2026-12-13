@@ -18,6 +18,9 @@ class Preview(Base):
    token=server.auth.login({'username':'voice-'+uuid4().hex,'password':'synthetic-password-only'},'signup')
    server.auth.user_store(token).dispatch('settings',{'request_id':uuid4().hex,'theme':parse_qs(urlsplit(self.path).query).get('theme',['sunday'])[0]})
    chat_history[token]=[{'id':str(i),'seq':i,'status':'complete','user':'What should I eat today?','assistant':'You have a meal planned for later. '+('Keep your usual portions and adjust after training. '*10),'attachment_ids':[]} for i in range(180)] if parse_qs(urlsplit(self.path).query).get('history')==['long'] else []
+   if parse_qs(urlsplit(self.path).query).get('history')==['scroll']:
+    chat_history[token]=[{'id':str(i),'seq':i,'status':'complete','user':f'Question {i}','assistant':'Earlier reply. '*25,'attachment_ids':[]} for i in range(24)]
+    chat_history[token][-1]['assistant']='A long reply. '*500+'\n\nEnd of the latest reply.'
    chat_enabled[token]=parse_qs(urlsplit(self.path).query).get('chat',['enabled'])[0]!='unavailable'
    self.send_response(302);self.send_header('Location','/');self.send_header('Set-Cookie',self.cookie(token));self.end_headers();return
   if path=='/api/chat':return self.send(200,{'enabled':chat_enabled.get(self.session(),True),'turns':chat_history.get(self.session(),[])})

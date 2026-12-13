@@ -105,6 +105,40 @@ final class ChatFlowUITests: XCTestCase {
         }
     }
 
+    @MainActor func testChatOpensAtEndOfLatestReply() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18768/__test/start?history=scroll"
+        app.launch()
+        let end = app.staticTexts["End of the latest reply."]
+        let jump = app.buttons["Scroll to latest message"]
+        let composer = app.webViews.textViews.firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 20))
+        func verifyEnd() {
+            XCTAssertTrue(end.waitForExistence(timeout: 5))
+            XCTAssertTrue(end.isHittable)
+            XCTAssertLessThan(end.frame.maxY, composer.frame.minY)
+            XCTAssertFalse(jump.isHittable)
+        }
+        func readOlderText() {
+            let web = app.webViews.firstMatch
+            let start = web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            let finish = web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            start.press(forDuration: 0.1, thenDragTo: finish)
+            XCTAssertTrue(jump.waitForExistence(timeout: 5))
+            XCTAssertTrue(jump.isHittable)
+        }
+        verifyEnd()
+        readOlderText()
+        app.buttons["Today"].tap()
+        app.buttons["Chat"].tap()
+        verifyEnd()
+        readOlderText()
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        verifyEnd()
+    }
+
     @MainActor func testPhotoOverlayDismissal() {
         continueAfterFailure = false
         for theme in ["sunday", "evil-winter"] {

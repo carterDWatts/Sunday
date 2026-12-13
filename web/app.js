@@ -55,9 +55,10 @@ function adoptState(fresh,fromCache=false){
  }
  stateLoadedAt=fromCache?0:Date.now();restoreChatDraft();run=data.runs.find(r=>r.run_id===run?.run_id)||data.runs.find(r=>r.status!=='received')||null;
 }
-function showReplyPreview(turn){
+function showReplyPreview(turn,atEnd=true){
  if(turn?.assistant&&$('#app').firstElementChild?.dataset.previewTurn!==turn.id){
   $('#app').innerHTML=`<div class="shell chat-shell" data-preview-turn="${E(turn.id)}" aria-busy="true"><header class="app-header"><span class="brand">Sunday</span></header><main class="main"><section class="chat-thread" aria-label="Conversation"><article class="chat-turn"><div class="chat-assistant"><div class="chat-markdown">${chatMarkdown(turn.assistant)}</div></div></article></section></main></div>`;
+  if(atEnd)watchChatPosition({atEnd:true});
  }
 }
 function showOpeningChat(){
@@ -70,7 +71,7 @@ function showOpeningChat(){
   if(cached)localStorage.removeItem(offlineCacheKey);
   // Even a fresh WebView can display the authenticated reply while its first dashboard loads.
   const turn=notified&&history.turns.find(row=>row.id===pendingChatOpen.turn_id&&row.status==='complete');
-  showReplyPreview(turn);
+  showReplyPreview(turn,turn===history.turns.at(-1));
   return;
  }
  if(notified)selectNotificationChat();
@@ -113,6 +114,7 @@ async function refresh(openingOptions=null){
  if(typeof getMovements==='function'&&navigator.onLine)void getMovements().catch(()=>{});
 }
 // Keep a stable reading anchor as photos, fonts and the keyboard change layout.
+let chatWasHidden=false;
 const chatScroll={thread:null,position:null,observer:null,height:0,viewport:0,top:0};
 function readChatPosition(thread){
  const top=thread.getBoundingClientRect().top;
@@ -166,7 +168,9 @@ function navigate(id){
  if(id==='training')id='train';
  captureChatDraft();
  if(view==='chat'&&id!=='chat'&&chatDraftContext&&!chatDraft.trim()&&!chatPhotos.length&&!chatEditing){chatDraftContext=null;persistChatDraft()}
- rememberPagePosition();dismissChatKeyboard();closeDialog($('#modal'));view=id;sessionStorage.setItem('sunday-view',id);render();restorePagePosition();
+ rememberPagePosition();dismissChatKeyboard();closeDialog($('#modal'));view=id;sessionStorage.setItem('sunday-view',id);
+ render({chatEnd:id==='chat'});
+ if(id!=='chat')restorePagePosition();
  void refreshNavigation();void syncChat();
 }
 
@@ -209,7 +213,7 @@ const primaryPages=[['chat','Chat'],['today','Today'],['train','Train'],['endura
 const navIcon=k=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${{today:'<rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 3v4m8-4v4M4 10h16"/><circle cx="12" cy="15" r="1"/>',chat:'<path d="M20 11a8 8 0 0 1-8 8H5l-3 3V11a9 9 0 0 1 18 0Z"/><path d="M7 10h8m-8 4h5"/>',train:'<path d="m4 8 4-4m8 16 4-4M2 6l4-4m12 20 4-4M6 10l4-4m4 12 4-4m-10-6 8 8"/>',endurance:'<path d="M3 6h4l1.5 4 4 2 5.5 1a3.5 3.5 0 0 1 3 3.5V19H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z"/><path d="M2 16h19M9 10l-1 2m4-1-1 2"/>',stats:'<path d="M4 4v16h16M8 15l4-5 4 2 4-7"/>',more:'<circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>'}[k]}</svg>`;
 function pageNavigation(){const active=view==='training'?'train':view;return `<nav class="page-tabs" aria-label="Main navigation">${primaryPages.map(([id,label])=>`<button type="button" data-action="nav" data-id="${id}" aria-label="${label}" title="${label}" ${active===id?'aria-current="page"':''}>${navIcon(id)}</button>`).join('')}</nav>`}
 function keyboardDownIcon(){return '<svg class="keyboard-down-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="12" rx="2"/><path d="M7 7h.01M11 7h.01M15 7h.01M7 11h10M9 19l3 3 3-3"/></svg>'}
-function render(options={}){if(!data)return;publishWatchToday();const restoreMain=view==='chat'?()=>{}:captureScrollPositions(document.querySelector('.main')||document.createElement('div'),null,false);const chatPosition=view==='chat'?(options.chatEnd?{atEnd:true}:$('.chat-shell')?.dataset.account===data.account.id?currentChatPosition():pagePositions.get('chat')||{atEnd:true}):null;chatScroll.observer?.disconnect();const pendingSunny=new Set([...document.querySelectorAll('.chat-turn:has(.pending-reply)')].map(el=>el.dataset.turnId));applyTheme(data.settings.theme);chatSending=chatUploading||chatState.turns.some(t=>t.status==='pending'||t.status==='queued');
+function render(options={}){if(!data)return;publishWatchToday();const restoreMain=view==='chat'?()=>{}:captureScrollPositions(document.querySelector('.main')||document.createElement('div'),null,false);const chatPosition=view==='chat'?(options.chatEnd?{atEnd:true}:$('.chat-shell')?.dataset.account===data.account.id?currentChatPosition():{atEnd:true}):null;chatScroll.observer?.disconnect();const pendingSunny=new Set([...document.querySelectorAll('.chat-turn:has(.pending-reply)')].map(el=>el.dataset.turnId));applyTheme(data.settings.theme);chatSending=chatUploading||chatState.turns.some(t=>t.status==='pending'||t.status==='queued');
  const shellHTML=`<div class="shell ${view==='chat'?'chat-shell':''}"><header class="app-header"><a class="brand" href="/" data-action="nav" data-id="chat">Sunday</a><div class="header-tools">${view==='chat'?`<button type="button" class="keyboard-dismiss" aria-label="Hide keyboard" title="Hide keyboard">${keyboardDownIcon()}</button>`:''}<button type="button" data-action="nav" data-id="more" aria-label="Account" title="Account" ${view==='more'?'aria-current="page"':''}>${navIcon('more')}</button></div></header><main class="main ${view==='today'?'today-page':''}">${!navigator.onLine?'<p class="notice">You’re offline.</p>':''}${sessionStorage.getItem('sunday-pending')?`<p class="notice">A save needs confirmation. ${btn('Retry save','retry','','small')}</p>`:''}${({goals:goalsView,today:todayView,food:foodLogView,log:logView,train:trainingView,endurance:enduranceView,stats:statsView,training:trainingView,workouts:workoutsView,meals:mealsView,groceries:groceryView,health:healthView,chat:chatView,more:moreView}[view])()}</main>${workoutResumeBar()}${pageNavigation()}</div>`;
  if(!patchChatSurface(shellHTML))$('#app').innerHTML=shellHTML;
  document.querySelectorAll('.chat-turn[data-status="complete"]').forEach(el=>{if(pendingSunny.has(el.dataset.turnId)){const sunny=el.querySelector('.sunny');if(sunny){sunny.classList.add('sunny-arriving');sunny.addEventListener('animationend',function arrived(e){if(e.target!==sunny)return;sunny.classList.remove('sunny-arriving');sunny.removeEventListener('animationend',arrived)})}}});
@@ -1021,7 +1025,20 @@ async function syncChat(){
   void markChatRead();
  }catch{if(data?.account.id===account&&view==='chat')render()}finally{chatPollBusy=false}
 }
-setInterval(syncChat,2000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncChat()});window.addEventListener('pageshow',syncChat);window.addEventListener('online',syncChat);
+// Refreshes preserve active reading. A return from the background starts a new visit.
+function resumeChat(){
+ if(document.hidden)return;
+ if(chatWasHidden&&view==='chat'&&!document.querySelector('dialog[open]')&&!chatPickerOpen){
+  if(!focusNotificationReply())restoreChatPosition({atEnd:true});
+ }
+ chatWasHidden=false;
+ void syncChat();
+}
+setInterval(syncChat,2000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)chatWasHidden=true;else resumeChat()});
+window.addEventListener('pagehide',()=>{chatWasHidden=true;captureChatDraft()});
+window.addEventListener('pageshow',resumeChat);
+window.addEventListener('online',syncChat);
 
 // A new offline shell must never interrupt a picker, keyboard, gesture or save.
 let shellRefreshPending=false,shellRefreshing=false,shellRefreshTimer=null,shellLastInteraction=0;
@@ -1348,7 +1365,7 @@ document.addEventListener('click',e=>{if(e.target.closest('.keyboard-dismiss'))d
 document.addEventListener('keydown',e=>{if(e.target.id==='chat-message'&&e.key==='Escape'){e.preventDefault();dismissChatKeyboard()}});
 document.addEventListener('focusin',updateChatViewport);
 window.visualViewport?.addEventListener('resize',updateChatViewport);window.visualViewport?.addEventListener('scroll',updateChatViewport);window.addEventListener('resize',updateChatViewport);window.addEventListener('pageshow',updateChatViewport);document.addEventListener('focusout',()=>requestAnimationFrame(updateChatViewport));
-window.addEventListener('pagehide',captureChatDraft);document.addEventListener('visibilitychange',()=>{if(document.hidden)dismissChatKeyboard();updateChatViewport()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)dismissChatKeyboard();updateChatViewport()});
 
 // Only a deliberate tap that starts in the conversation dismisses the keyboard.
 // Selection drags and releases from the composer keep native text editing intact.
@@ -1573,10 +1590,14 @@ function focusNotificationReply(){
  if(!reply)return false;
  const opened=pendingChatOpen.turn_id;
  pendingChatOpen=null;
- thread.scrollTop+=reply.getBoundingClientRect().top-thread.getBoundingClientRect().top;
- chatScroll.position=readChatPosition(thread);
- chatScroll.top=thread.scrollTop;
- updateChatJumpButton();
+ chatWasHidden=false;
+ if(opened===chatState.turns.at(-1)?.id)restoreChatPosition({atEnd:true});
+ else{
+  thread.scrollTop+=reply.getBoundingClientRect().top-thread.getBoundingClientRect().top;
+  chatScroll.position=readChatPosition(thread);
+  chatScroll.top=thread.scrollTop;
+  updateChatJumpButton();
+ }
  chatNotificationCommand('ack',{turn_id:opened});void markChatRead();
  return true;
 }

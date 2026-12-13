@@ -92,13 +92,22 @@ const assert = require('node:assert/strict');
       let finishFirstState;
       const firstState = new Promise(resolve => { finishFirstState = resolve; });
       await page.route('**/api/state', async route => { await firstState; await route.continue(); });
+      const longReply = 'A long answer. '.repeat(500) + '\n\nEnd of the latest reply.';
+      await page.route('**/api/chat', async route => {
+        const history = await (await route.fetch()).json();
+        history.turns.find(turn => turn.id === tap.turn_id).assistant = longReply;
+        await route.fulfill({json: history});
+      });
       await page.reload({waitUntil: 'domcontentloaded'});
       await page.locator('[data-preview-turn="photo-fixture"]').waitFor();
-      assert.equal(await page.locator('.chat-markdown').innerText(), 'Photo received.');
+      const gap = () => page.locator('.chat-thread').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+      assert.ok(await gap() < 3, 'The preview opens at the bottom before the dashboard is ready');
+      assert.ok((await page.locator('.chat-markdown').innerText()).endsWith('End of the latest reply.'));
       assert.equal(await page.evaluate(() => window.acks), 0);
       finishFirstState();
       await page.waitForFunction(() => window.acks === 1);
       await page.locator('#chat-message').waitFor();
+      assert.ok(await gap() < 3, 'The full chat also opens at the bottom');
       // Both authenticated network reads fail. The delivered turn is the only source of this reply.
       const delivered = {...tap, turn_id:'delivered', turn:{id:'delivered', seq:3, status:'complete',
         user:'Offline question', assistant:'Delivered before opening.'}};
