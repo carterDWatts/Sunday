@@ -13,6 +13,7 @@ const base=process.env.SUNDAY_TEST_BASE||'http://127.0.0.1:18793';
   await page.getByRole('button',{name:'Stats',exact:true}).click();await page.locator('[data-action=stats-tab][data-id=body]').click();
   assert.match(await page.locator('.scan-chart').filter({hasText:'Lean mass'}).innerText(),/120\.75 lb/);
   await page.locator('.body-scan > summary').click();
+  await page.locator('.scan-content > *').first().waitFor({state:'attached'});
   assert.match(await page.locator('.scan-content').innerText(),/18\.55%/);assert.match(await page.locator('.scan-content').innerText(),/1\.27 g\/cm²/);
   await page.locator('[data-action=stats-tab][data-id=strength]').click();
   const chart=page.locator('.interactive-strength').first();await chart.focus();await page.keyboard.press('ArrowRight');
