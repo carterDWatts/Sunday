@@ -28,9 +28,11 @@ def seed_body_scans(store):
                                               'fat_mass_kg':2,'total_mass_kg':11}}
     scan['composition']['arms']={'lean_mass':{'lb':14},'region_fat_pct':17}
     scan['composition'].update({
+        'trunk': {'lean_mass':{'lb':53.25},'fat_mass':{'lb':13.75},'total_mass':{'lb':68.75},
+                  'region_fat_pct':20,'tissue_fat_pct':20.52},
         'l_arm': {'total_mass':{'lb':10},'lean_mass':{'lb':7},'fat_mass':{'lb':2},'bone_mass':{'lb':1},
                   'region_fat_pct':20,'tissue_fat_pct':22.2},
-        'r_arm': {'total_mass':{'lb':10},'lean_mass':{'lb':7.5},'fat_mass':{'lb':1.5},'bone_mass':{'lb':1}},
+        'r_arm': {'total_mass':{'lb':10},'lean_mass':{'lb':7.5},'fat_mass':{'lb':1.5},'bone_mass':{'lb':1},'region_fat_pct':15},
     })
     scan['composition']['left_leg'].update({'total_mass':{'lb':17},'fat_mass':{'lb':0}})
     fields = bodyspec.scan_fields(scan)

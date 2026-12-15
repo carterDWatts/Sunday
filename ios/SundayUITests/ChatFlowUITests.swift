@@ -49,16 +49,22 @@ final class ChatFlowUITests: XCTestCase {
         let edit = app.buttons["Edit charts"]
         XCTAssertTrue(edit.waitForExistence(timeout: 12), app.debugDescription)
         edit.tap()
-        let arm = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Left arm")).firstMatch
-        XCTAssertTrue(arm.waitForExistence(timeout: 5))
-        arm.tap()
+        let choices = ["Left arm lean mass", "Torso lean mass", "Torso fat mass", "Torso body fat %"]
+        for label in choices {
+            let choice = app.switches[label]
+            XCTAssertTrue(choice.waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertTrue(choice.isHittable, label)
+            choice.tap()
+        }
         let pickerShot = XCTAttachment(screenshot: app.screenshot())
         pickerShot.name = "Body chart picker"
         pickerShot.lifetime = .keepAlways
         add(pickerShot)
         app.buttons["Done"].tap()
-        let selected = app.images.matching(NSPredicate(format: "label BEGINSWITH %@", "Left arm lean mass")).firstMatch
-        XCTAssertTrue(selected.waitForExistence(timeout: 5))
+        for label in choices {
+            let selected = app.images.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+            XCTAssertTrue(selected.waitForExistence(timeout: 5), label)
+        }
         XCTAssertFalse(app.images.matching(NSPredicate(format: "label BEGINSWITH %@", "Right arm lean mass")).firstMatch.exists)
         records.tap()
         let scan = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Sat, Nov 14, 2026")).firstMatch
