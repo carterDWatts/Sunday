@@ -23,19 +23,46 @@ class TemplateAfterWorkout(unittest.TestCase):
  def test_finish_does_not_change_template(self):
   self.finish()
   with self.s.connection() as db:self.assertEqual(self.s.get(db,'routine',self.r['id']),self.r)
- def test_accept_carries_structure_and_never_effort_or_unperformed_values(self):
+ def test_default_update_saves_structure_and_completed_values_but_not_effort(self):
   saved=self.finish();updated=self.update(saved)
   self.assertEqual(updated['name'],'Push');self.assertEqual(len(updated['sets']),2)
   self.assertEqual(updated['sets'][0]['set_type'],'warmup');self.assertEqual(updated['sets'][1]['set_type'],'drop')
   self.assertEqual(updated['sets'][0]['rest_seconds'],60);self.assertEqual(updated['sets'][1]['superset_id'],'pair')
-  self.assertEqual(updated['sets'][0]['weight'],100);self.assertIsNone(updated['sets'][1]['weight'])
+  self.assertEqual((updated['sets'][0]['weight'],updated['sets'][0]['reps']),(110,9))
+  self.assertIsNone(updated['sets'][1]['weight']);self.assertIsNone(updated['sets'][1]['reps'])
   self.assertTrue(all(not r['completed'] and 'rpe' not in r for r in updated['sets']))
   self.assertEqual(self.call('workouts',session_id=saved['id']),saved)
   w=self.call('training_session',mode='start',routine_id=self.r['id'])
   self.assertEqual((w['sets'][0]['weight'],w['sets'][0]['reps']),(110,9))
   self.assertNotIn('rpe',w['sets'][0]);self.assertIsNone(w['sets'][1]['reps'])
  def test_offline_finish_can_update(self):
-  saved=self.finish(True);self.assertEqual(len(self.update(saved)['sets']),2)
+  saved=self.finish(True);updated=self.update(saved,update_scope='layout')
+  self.assertEqual([(r['set_type'],r['weight'],r['reps']) for r in updated['sets']],[('warmup',110,9),('drop',None,None)])
+ def test_full_update_persists_added_reordered_and_skipped_sets_across_later_workouts(self):
+  live=self.call('training_session',mode='start',routine_id=self.r['id'])
+  first=live['sets'][0]
+  added={**first,'client_set_id':'new','weight':55.25,'weight_unit':'kg','reps':10,'completed':True}
+  skipped={**first,'client_set_id':'skip','weight':999,'reps':99,'completed':False}
+  first.update(completed=True,weight=115.75,reps=7,rest_seconds=45)
+  timed=dict(exercise='Run',tracking_type='distance_duration',client_set_id='run',duration_seconds=215,distance=0.5,distance_unit='mi',completed=True)
+  saved=self.call('training_session',mode='finish',id=live['id'],expected_revision=1,sets=[skipped,added,first,timed])
+  updated=self.update(saved,update_scope='template')
+  with self.s.connection() as db:self.assertEqual(self.s.get(db,'routine',self.r['id']),updated)
+  self.assertEqual([(r['weight'],r['reps']) for r in updated['sets'][:3]],[(None,None),(55.25,10),(115.75,7)])
+  self.assertEqual(updated['sets'][1]['weight_unit'],'kg')
+  self.assertEqual(updated['sets'][2]['rest_seconds'],45)
+  self.assertEqual([updated['sets'][3][k] for k in ('duration_seconds','distance','distance_unit')],[215,0.5,'mi'])
+  later=self.call('training_session',mode='start',routine_id=self.r['id'])
+  later['sets'][0].update(weight=80,reps=6,completed=True)
+  self.call('training_session',mode='finish',id=later['id'],expected_revision=1,sets=later['sets'])
+  again=self.call('training_session',mode='start',routine_id=self.r['id'])
+  self.assertEqual([(r['weight'],r['reps']) for r in again['sets'][:3]],[(80,6),(55.25,10),(115.75,7)])
+ def test_full_update_uses_corrections_made_before_accepting(self):
+  saved=self.finish()
+  self.call('workout_save',session_id=saved['id'],expected_revision=1,date=saved['day'],activity='Push',
+            sets=[{**saved['sets'][0],'weight':95.5,'reps':12}])
+  updated=self.update(saved,update_scope='template')
+  self.assertEqual((updated['sets'][0]['weight'],updated['sets'][0]['reps']),(95.5,12))
  def test_replay_is_idempotent(self):
   saved=self.finish();args=dict(id=self.r['id'],source_workout_id=saved['id'],expected_revision=1,request_id='stable')
   a=self.s.dispatch('routine_save',args);self.assertEqual(a,self.s.dispatch('routine_save',args));self.assertEqual(a['revision'],2)

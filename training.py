@@ -107,19 +107,19 @@ def routine_save(s,db,a):
   run=s.get(db,'training_run',a['source_workout_id'])
   require(run and run.get('routine_id')==rid and run.get('template_sets'),'Finished workout not found for this template')
   require(run.get('template_revision')==old['revision'],'Template changed since this workout started. Review it before making changes.')
-  scope=a.get('update_scope','layout')
-  require(scope in ('layout','values'),'Choose template layout or set values')
-  if scope=='values':
+  # Older clients omitted the scope or called the full update "layout".
+  scope=a.get('update_scope','template')
+  require(scope in ('template','layout','values'),'Choose template and values or values only')
+  values_only=scope=='values'
+  intact=None
+  if values_only:
    rows=identified_rows(old)
-   for row in rows:row.update(run.get('swap_defaults',{}).get(row['client_set_id'],{}))
-   previous=last_performed_sets(s,db,run,rows)
    # Unidentified legacy sets need an intact group to safely use their ordinal.
    before=Counter(slot[:2] for slot in set_slots(rows))
    after=Counter(slot[:2] for slot in set_slots(run['template_sets']))
    intact={key for key,size in before.items() if after[key]==size}
-   apply_performance(rows,previous,require_id=run.get('identified_layout',False),fallback_groups=intact)
   else:
-   # Carry structure only. Last performed values still come from training_run.
+   # Start skipped sets from their saved defaults, never a draft entered in the workout.
    layout=list(template_layout(old,run['template_sets']))
    defaults=dict(zip(set_slots(old['sets']),old['sets']))
    by_id={r['client_set_id']:r for r in identified_rows(old)}
@@ -132,8 +132,7 @@ def routine_save(s,db,a):
    for slot,source in zip(set_slots(layout),layout):
     row=dict(source)
     token=row.get('client_set_id')
-    prior=by_id.get(token) if used_ids[token]==1 else None
-    prior=prior or defaults.get(slot)
+    prior=by_id.get(token) if token and used_ids[token]==1 else defaults.get(slot)
     if prior is None and not row.get('client_set_id') and new_sizes[slot[0]]==1:
      prior=only_row.get(slot[0])
     prior=prior or {}
@@ -142,6 +141,10 @@ def routine_save(s,db,a):
     for field in ('weight_unit','distance_unit'):
      if field in prior:row[field]=prior[field]
     rows.append(row)
+  for row in rows:
+   row.update(run.get('swap_defaults',{}).get(row.get('client_set_id'),{}))
+  previous=last_performed_sets(s,db,run,rows)
+  apply_performance(rows,previous,require_id=values_only and run.get('identified_layout',False),fallback_groups=intact)
   a={**a,'name':old['name'],'sets':rows,'coaching_notes':old.get('coaching_notes','')}
  name=str(a.get('name','')).strip();require(0<len(name)<=200,'Name the routine')
  rows=sets_clean(a.get('sets'))
@@ -158,7 +161,7 @@ def routine_save(s,db,a):
  notes=a.get('coaching_notes',(old or {}).get('coaching_notes',''))
  require(isinstance(notes,str) and len(notes)<=6000,'Keep coaching notes under 6000 characters')
  result={'id':rid,'name':name,'sets':rows,'coaching_notes':notes,'revision':(old or {}).get('revision',0)+1}
- if a.get('source_workout_id') and scope=='values' and run.get('identified_layout'):
+ if a.get('source_workout_id') and values_only and run.get('identified_layout'):
   result['values_source']=run['id']
  s.put(db,'routine',rid,result);return result
 

@@ -84,7 +84,7 @@ class TrainingMemoryTest(unittest.TestCase):
   live['sets'].insert(1,{**live['sets'][0],'set_type':'warmup','weight':80})
   saved=self.call('training_session',**dict(live,mode='finish',expected_revision=live['revision']))
   updated=self.call('routine_save',id=routine['id'],expected_revision=1,source_workout_id=saved['id'])
-  self.assertEqual([s['weight'] for s in updated['sets']],[101,None,102,103])
+  self.assertEqual([s['weight'] for s in updated['sets']],[180,80,170,103])
   next_workout=self.call('training_session',mode='start',routine_id=routine['id'])
   self.assertEqual([s['weight'] for s in next_workout['sets']],[180,80,170,103])
 
