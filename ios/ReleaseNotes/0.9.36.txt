@@ -1,0 +1,1 @@
+Updating a workout template now saves your completed weights and reps along with the new structure. Choose Update values only to keep the original exercises and sets.

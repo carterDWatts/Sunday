@@ -1,6 +1,6 @@
 # Sunday development handoff
 
-Updated December 14, 2026, for source version 0.9.35 (61), web shell v251.
+Updated December 15, 2026, for source version 0.9.36 (62), web shell v252.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
