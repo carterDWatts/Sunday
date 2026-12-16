@@ -29,7 +29,7 @@ final class OfflineWorkoutUITests: XCTestCase {
         done.tap()
         let values = app.buttons["Update values only"]
         XCTAssertTrue(values.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Update template"].exists)
+        XCTAssertTrue(app.buttons["Update template & values"].exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Choose which template changes to keep"
         shot.lifetime = .keepAlways
@@ -74,8 +74,8 @@ final class OfflineWorkoutUITests: XCTestCase {
         let shot=XCTAttachment(screenshot:app.screenshot());shot.name="Offline workout after cold launch";shot.lifetime = .keepAlways;add(shot)
         app.buttons["Finish"].tap()
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons["Update template"].waitForExistence(timeout:10))
-        app.buttons["Update template"].tap()
+        XCTAssertTrue(app.buttons["Update template & values"].waitForExistence(timeout:10))
+        app.buttons["Update template & values"].tap()
         XCTAssertTrue(app.buttons["Finish"].waitForNonExistence(timeout:15))
         app.terminate();app.launch()
         let pending=app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@","1 workout saved on this device")).firstMatch

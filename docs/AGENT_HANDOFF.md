@@ -11,7 +11,7 @@ The Mac is the integration/release owner. Server work must be committed and push
 on branches, brought into main, and tested in the iOS WebView here before the
 coordinated server/iPhone release. See the cross-machine rules in `AGENTS.md`.
 
-At workout finish, values-only saves copy completed matching sets into the existing template. Session-only exercise replacements stay in history. A one-day program swap credits the scheduled slot and records the workout actually performed. Both workout saves and template choices can sync after reconnecting.
+At workout finish, Update template & values saves the edited structure with completed set values. Update values only copies completed matching sets into the existing structure. Session-only exercise replacements stay in history. A one-day program swap credits the scheduled slot and records the workout actually performed. Both workout saves and template choices can sync after reconnecting.
 
 Workout history preserves physical set numbers and derives separate warm-up and working-set positions. Carry-forward uses the latest completed values for the template. Previous compares the same working-set position across sessions. Older live runs recover skipped warm-ups from the saved workout layout.
 

@@ -1027,7 +1027,7 @@ final class SundayUITests: XCTestCase {
         app.buttons["Finish"].tap()
         XCTAssertTrue(app.staticTexts["Workout complete"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons["Update template"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Update template & values"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Keep template as is"].exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Swipe deletion offers template update after finishing"

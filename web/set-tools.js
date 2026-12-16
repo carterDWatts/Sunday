@@ -99,13 +99,21 @@ function rememberTemplateUpdate(w,account){
 function showTemplateUpdate(id){
  const o=templateUpdates().find(o=>o.id===id);if(!o||['keep','saved'].includes(o.choice))return;
  const note=o.choice==='conflict'?o.error:o.choice==='update'?'Saved on this device · Sync pending':o.changes.join(' · ');
- const option=(choice,label)=>`<button type="button" data-template-update="${choice}" data-id="${E(id)}">${menuIcon('check')}<span>${label}</span></button>`;
- actionMenu(o.name,`${note?`<p class="action-menu-note">${E(note)}</p>`:''}${o.choice==='ask'&&o.values!==false?option('values','Update values only'):''}${o.choice==='ask'&&o.changes.length?option('update','Update template'):''}${o.choice==='update'?option('retry','Retry sync'):option('keep','Keep template as is')}`);
- $('#action-sheet .action-sheet-cancel').textContent='Done';
+ const option=(choice,label)=>`<button type="button" data-template-update="${choice}" data-id="${E(id)}"><span>${E(label)}</span></button>`;
+ const options=[];
+ if(o.choice==='ask'){
+  if(o.changes.length)options.push(option('update','Update template & values'));
+  if(o.values!==false)options.push(option('values','Update values only'));
+ }
+ options.push(o.choice==='update'?option('retry','Retry sync'):option('keep','Keep template as is'));
+ actionMenu(o.name,`${note?`<p class="action-menu-note">${E(note)}</p>`:''}${options.join('')}`);
+ $('#action-sheet .action-sheet-cancel').textContent=o.choice==='ask'?'Decide later':'Done';
 }
 function templateUpdateStatus(){return templateUpdates().filter(o=>['ask','update','conflict'].includes(o.choice)).map(o=>`<button type="button" class="text-btn offline-sync-status" data-template-update="open" data-id="${E(o.id)}">${E(o.name)} · ${o.choice==='ask'?'Review template changes':o.choice==='conflict'?'Template needs review':'Template update waiting to sync'}</button>`).join('')}
 async function flushTemplateUpdates(account){for(const offer of templateUpdates(account).filter(o=>o.choice==='update')){if(data?.account.id!==account)return;
- try{await request('/api/action',{account_id:account,action:'routine_save',args:{...(offer.scope==='values'?{update_scope:'values'}:{}),id:offer.routine_id,expected_revision:offer.revision,source_workout_id:'live:'+offer.id,request_id:'template-from-workout:'+offer.id}});writeTemplateUpdate({...offer,choice:'saved'},account)}
+ // Replay older queued requests with their original payload and request ID.
+ const scope=['template','values'].includes(offer.scope)?{update_scope:offer.scope}:{};
+ try{await request('/api/action',{account_id:account,action:'routine_save',args:{...scope,id:offer.routine_id,expected_revision:offer.revision,source_workout_id:'live:'+offer.id,request_id:'template-from-workout:'+offer.id}});writeTemplateUpdate({...offer,choice:'saved'},account)}
  catch(e){if(!e.confirmed)throw e;writeTemplateUpdate({...offer,choice:'conflict',error:e.message},account)}
 }}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-template-update]');if(!b||!data)return;const offer=templateUpdates().find(o=>o.id===b.dataset.id);if(!offer)return;
@@ -113,6 +121,6 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-template-u
  if(b.dataset.templateUpdate==='retry'){void flushOfflineWorkouts();return}
  if(offer.choice!=='ask'&&!(offer.choice==='conflict'&&b.dataset.templateUpdate==='keep'))return;
  const save=['values','update'].includes(b.dataset.templateUpdate);
- try{writeTemplateUpdate({...offer,choice:save?'update':'keep',scope:b.dataset.templateUpdate==='values'?'values':'layout'});redrawTraining();if(save){toast(navigator.onLine?'Updating template…':'Template will update when connected.');void flushOfflineWorkouts()}}
+ try{writeTemplateUpdate({...offer,choice:save?'update':'keep',scope:b.dataset.templateUpdate==='values'?'values':'template'});redrawTraining();if(save){toast(navigator.onLine?'Updating template…':'Template will update when connected.');void flushOfflineWorkouts()}}
  catch(err){toast('Couldn’t save that choice. Please try again.',true)}
 });
