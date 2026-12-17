@@ -28,7 +28,9 @@ async function applyEverySlot(p,target){
   await p.evaluate(()=>refreshTemplatePrevious());await checkPrevious(p,'template',records);
   assert.equal(await p.locator('[data-template=apply-previous][data-id="1"]').getAttribute('aria-label'),'Apply 180 lb × 9 to Bench Press set 2');
   await p.locator('[data-template=exit]').click();
-  await p.locator('.workout-template-main[data-id=push]').click();await p.locator('.preview-start').click();
+  await p.locator('.workout-template-main[data-id=push]').click();
+  assert.equal(await p.locator('.workout-preview p').textContent(),'3 sets · 120 lb × 12 · 110 lb × 11 · 100 lb × 10','Preview shows the latest values, independent of personal records');
+  await p.locator('.preview-start').click();
   await p.waitForSelector('#workout-sheet[open]');await p.waitForFunction(()=>!trainingSyncRunning&&liveWorkout()?.revision>0);
   assert.deepEqual(await inputs(p,'live'),initial,'Starting still remembers the latest run of this template');
   await p.evaluate(()=>refreshLivePrevious());await checkPrevious(p,'live',records);await applyEverySlot(p,'live');

@@ -7,7 +7,7 @@ function cacheOfflineState(state){try{localStorage.setItem(offlineCacheKey,JSON.
 function restoreOfflineState(){const cached=readLocalJSON(offlineCacheKey);if(!cached?.account?.id)return false;const local=readLocalJSON('sunday-live-workout:'+cached.account.id);if(local)cached.training.active=local;adoptState(cached);view=(browserShell&&sitePage())||(sessionStorage.getItem('sunday-view')==='endurance'?'endurance':'train');render();return true}
 function workoutOutbox(account=data.account.id){return readLocalJSON(offlineQueueKey(account),[])}
 function overlayOfflineWorkouts(fresh){const account=fresh.account.id,queue=workoutOutbox(account),local=readLocalJSON('sunday-live-workout:'+account);if(queue.some(q=>q.workout.id===fresh.training?.active?.id))fresh.training.active=null;if(local?._offlineNew&&!queue.some(q=>q.workout.id===local.id))fresh.training.active=local;for(const q of queue){if(q.intent!=='finish')continue;const id='live:'+q.workout.id;const index=fresh.workouts.findIndex(w=>w.id===id);if(index<0||fresh.workouts[index].pending_sync){const history={...q.workout,id,day:q.workout.date,sets:workoutSetSlots(q.workout.sets,false).filter(s=>s.completed),pending_sync:true};if(index<0)fresh.workouts.push(history);else fresh.workouts[index]=history}}return fresh}
-function offlineStartWorkout(routineId,pathId=null,plannedId=null){
+function workoutStartingSets(routineId){
  const routine=data.training.routines.find(r=>r.id===routineId);
  if(routineId&&!routine)throw Error('This template is not available on this device.');
  const previous=[...data.workouts].reverse().filter(w=>w.routine_id===routineId).sort((a,b)=>(b.day||b.date).localeCompare(a.day||a.date))[0];
@@ -25,6 +25,10 @@ function offlineStartWorkout(routineId,pathId=null,plannedId=null){
   }
   progressionPrevious=history.map(r=>({...r,exercise_key:progressionKey(r)}));
  }
+ return {routine,sets,progressionPrevious};
+}
+function offlineStartWorkout(routineId,pathId=null,plannedId=null){
+ const {routine,sets,progressionPrevious}=workoutStartingSets(routineId);
  const context=offlineProgramContext(plannedId||routineId,pathId);
  if(plannedId){
   const scheduled=pathScheduledWorkout();
