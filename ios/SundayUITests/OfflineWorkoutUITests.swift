@@ -37,6 +37,38 @@ final class OfflineWorkoutUITests: XCTestCase {
         values.tap()
         XCTAssertTrue(values.waitForNonExistence(timeout: 10))
     }
+    @MainActor func testDismissedTemplateChoiceStaysOffTrain() {
+        continueAfterFailure = false
+        for theme in ["sunday", "evil-winter"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18767/__test/start?theme=\(theme)"
+            app.launch()
+            XCTAssertTrue(app.buttons["Train"].waitForExistence(timeout: 25))
+            app.buttons["Train"].tap()
+            let push = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Push")).firstMatch
+            push.tap()
+            app.buttons["Start workout"].tap()
+            app.buttons["Set 1 options"].tap()
+            app.buttons["Drop set"].tap()
+            app.descendants(matching: .any).matching(identifier: "Complete Bench Press set 1").firstMatch.tap()
+            app.buttons["Finish"].tap()
+            app.buttons["Done"].tap()
+            let update = app.buttons["Update template & values"]
+            XCTAssertTrue(update.waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["Decide later"].exists)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.18)).tap()
+            XCTAssertTrue(update.waitForNonExistence(timeout: 5))
+            app.buttons["Train"].tap()
+            XCTAssertTrue(push.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Review template changes")).firstMatch.exists)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "Train after dismissing a template change in \(theme)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            app.terminate()
+        }
+    }
+
     @MainActor func testColdOfflineWorkoutAndRecovery() {
         continueAfterFailure=false
         network(false)

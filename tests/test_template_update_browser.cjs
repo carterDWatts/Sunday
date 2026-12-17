@@ -24,14 +24,14 @@ const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict
  const saved=(await response.json()).result;
  assert.deepEqual(saved.sets.map(s=>[s.weight,s.reps]),[[108.75,11],[null,null]]);
  assert.equal(saved.sets[0].set_type,'drop');
- await page.waitForFunction(()=>templateUpdates().at(-1).choice==='saved');await drained();
+ await page.waitForFunction(()=>!templateUpdates().length);await drained();
  assert.equal(await page.evaluate(()=>data.training.routines.find(r=>r.id==='push').sets.length),2);assert.equal(await page.evaluate(()=>data.training.routines.find(r=>r.id==='push').sets[0].set_type),'drop');assert.equal(await page.evaluate(()=>data.training.routines.find(r=>r.id==='push').sets.some(s=>s.rpe!=null)),false);
  // RPE alone must not prompt to modify a template.
  await start();await page.locator('[data-set-tools=options][data-index="0"]').click();await page.locator('[data-set-tools=rpe]').click();await page.locator('[data-set-tools=effort][data-value="9"]').click();await finish();assert.equal(await page.locator('#action-sheet').evaluate(d=>d.open),false);await drained();
- // Dismissing the choice retains it through reload. Accept offline, then sync once.
- await start();await kind('warmup');await page.waitForFunction(()=>!trainingSyncRunning);await context.setOffline(true);await finish();await page.getByRole('button',{name:'Decide later'}).click();
- await context.setOffline(false);await drained();await page.reload();await ready();await drained();await page.getByRole('button',{name:'Train',exact:true}).click();await page.locator('[data-template-update=open]').click();await context.setOffline(true);await page.locator('[data-template-update=update]').click();
- assert.equal(await page.evaluate(()=>templateUpdates().at(-1).choice),'update');await context.setOffline(false);await page.reload();await ready();await page.waitForFunction(()=>templateUpdates().at(-1).choice==='saved');await drained();
+ // Only an explicit choice survives reload. Accept offline, then sync once.
+ await start();await kind('warmup');await page.waitForFunction(()=>!trainingSyncRunning);await context.setOffline(true);await finish();
+ await page.locator('[data-template-update=update]').click();
+ assert.equal(await page.evaluate(()=>templateUpdates().at(-1).choice),'update');await context.setOffline(false);await page.reload();await ready();await page.waitForFunction(()=>!templateUpdates().length);await drained();
  assert.equal(await page.evaluate(()=>data.training.routines.find(r=>r.id==='push').sets[0].set_type),'warmup');
  // A changed template on another device is never overwritten.
  await start();await kind('normal');await page.evaluate(async()=>{const r=data.training.routines.find(r=>r.id==='push');await request('/api/action',{action:'routine_save',args:{...r,name:'Changed elsewhere',expected_revision:r.revision,request_id:uid()}})});await finish();await page.locator('[data-template-update=update]').click();await page.waitForFunction(()=>templateUpdates().at(-1).choice==='conflict');await drained();
@@ -39,7 +39,7 @@ const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict
  await page.getByRole('button',{name:'Train',exact:true}).click();await page.locator('[data-template-update=open]').click();assert.match(await page.locator('#action-sheet').innerText(),/changed|refresh/i);await page.locator('[data-template-update=keep]').click();
  // The server committed a template update but its reply was lost. Reopening retries the same ID.
  await start();await kind('normal');await finish();await page.evaluate(()=>{window.realFetch=fetch;window.fetch=async(...args)=>{const response=await realFetch(...args);if(args[0]==='/api/action'&&JSON.parse(args[1].body).args?.source_workout_id)throw TypeError('lost template reply');return response}});await page.locator('[data-template-update=update]').click();await page.waitForFunction(()=>!offlineFlush);assert.equal(await page.evaluate(()=>templateUpdates().at(-1).choice),'update');
- await page.reload();await ready();await page.waitForFunction(()=>templateUpdates().at(-1).choice==='saved');await drained();
+ await page.reload();await ready();await page.waitForFunction(()=>!templateUpdates().length);await drained();
  assert.equal(await page.evaluate(()=>data.training.routines.find(r=>r.id==='push').revision),5);assert.equal(await page.evaluate(()=>data.workouts.length),6);
  // With no structural edits there is just one way to apply new values.
  await start();await page.locator('[data-live-set="0"][data-key=weight]').fill('112.5');await finish();

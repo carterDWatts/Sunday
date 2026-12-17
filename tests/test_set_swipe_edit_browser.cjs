@@ -25,7 +25,7 @@ async function swipe(page,locator,dx=-105,dy=0){await locator.scrollIntoViewIfNe
  await page.locator('[data-live-set="0"][data-key=weight]').fill('115');await page.locator('[data-live-set="0"][data-key=reps]').fill('9');await page.locator('[data-training=complete-set][data-id="0"]').click();assert.equal(await page.evaluate(()=>liveWorkout().sets[0].completed),true);
  await page.locator('[data-training=finish]').click();await page.locator('[data-workout-finish=done]').click();await page.waitForSelector('[data-template-update='+choice+']');assert.match(await page.locator('#action-sheet').innerText(),/Set count/);await page.locator('[data-template-update='+choice+']').click();
  if(choice==='update'){await page.waitForFunction(()=>!offlineFlush);await page.unroute('**/api/**');await page.evaluate(()=>flushOfflineWorkouts())}
- await page.waitForFunction(()=>!workoutOutbox().length&&templateUpdates().every(o=>['keep','saved'].includes(o.choice)));
+ await page.waitForFunction(()=>!workoutOutbox().length&&!templateUpdates().length);
  const saved=await page.evaluate(async()=>{const t=await action('training',{},false);return t.routines.find(r=>r.id==='push')});assert.equal(saved.sets.length,choice==='update'?4:6);
  assert.equal(await page.evaluate(()=>data.workouts.length),1);assert.equal(await page.evaluate(()=>data.workouts[0].sets[0].weight),115);assert.equal(await page.evaluate(()=>data.workouts[0].sets[0].reps),9);assert.deepEqual(errors,[]);
  console.log(engine.name()+' '+choice+': swipe from inputs/check, cancel/vertical guards, editing, timer identity, template draft, finish choice and '+(choice==='update'?'offline template update':'unchanged template')+' passed');

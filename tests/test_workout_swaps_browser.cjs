@@ -58,7 +58,7 @@ const assert = require('node:assert/strict');
    await page.getByRole('button',{name:'Update values only',exact:true}).click();
    assert.equal(await page.evaluate(()=>templateUpdates().at(-1).scope),'values');
    await page.context().setOffline(false);
-   await page.waitForFunction(()=>templateUpdates().some(o=>o.choice==='saved')&&!offlineFlush);
+   await page.waitForFunction(()=>!templateUpdates().length&&!offlineFlush);
    const result=await page.evaluate(()=>({template:data.training.routines.find(r=>r.id==='push'),workout:data.workouts.find(w=>w.activity==='Push')}));
    assert.deepEqual(result.template.sets.map(s=>s.exercise),['Bench Press','Bench Press','Bench Press','Seated Row','Seated Row','Lateral Raise']);
    assert.deepEqual(result.template.sets.map(s=>s.weight),[90,103.75,110,70,80,20]);

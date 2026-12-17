@@ -43,6 +43,7 @@ const { webkit } = require('playwright');
   const finish = event('finish',6,{});
   await apply([finish]);
   await page.waitForFunction(()=>!workoutOutbox().length && !liveWorkout());
+  assert.equal(await page.evaluate(()=>templateUpdates().length),0,'Watch finishes cannot leave unanswered prompts on the phone');
   const late = event('complete',7,{token:second.token,values:{...second.values,weight:85.25,reps:7}});
   await apply([late]); await apply([late]);
   const history = await page.evaluate(async id=>(await request('/api/state')).workouts.find(w=>w.id==='live:'+id), id);

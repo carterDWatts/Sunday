@@ -30,7 +30,7 @@ const base=process.env.SUNDAY_TEST_BASE||'http://127.0.0.1:18786';
     await tap('Finish');await page.locator('[data-workout-finish=done]').tap();
     await tap('Update values only');
     if(offline)await context.setOffline(false);
-    await page.waitForFunction(()=>!offlineFlush&&workoutOutbox().length===0&&templateUpdates().at(-1)?.choice==='saved');
+    await page.waitForFunction(()=>!offlineFlush&&!workoutOutbox().length&&!templateUpdates().length);
     await page.reload();
     await tap('Stats');await tap('Weights');
     const card=page.locator('.workout-history-card').filter({hasText:'Decline Crunch'});

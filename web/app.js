@@ -1315,7 +1315,7 @@ document.addEventListener('click',async e=>{const el=e.target.closest('[data-tra
   if(a==='finish'&&!w.sets.some(s=>s.completed))throw new Error('Complete at least one set first.');
   clearTimeout(trainingDebounce);
   const summary=mode==='finish'?makeWorkoutFinish(w,data.workouts,movementCatalogue):null;
-  queueOfflineEnd(w,mode);closeDialog($('#modal'));workoutSheetExpanded=false;trainingError='';if(mode==='finish'){view='stats';statsTab='strength'}redrawTraining();if(summary)showWorkoutFinish(summary);else toast('Workout discarded.');
+  queueOfflineEnd(w,mode);closeDialog($('#modal'));workoutSheetExpanded=false;trainingError='';if(mode==='finish'){view='stats';statsTab='strength'}redrawTraining();if(summary)showWorkoutFinish(summary,templateUpdateOffer(w));else toast('Workout discarded.');
  }
  }catch(err){if(sessionStorage.getItem('sunday-pending'))redrawTraining();if($('#modal [data-training="discard-confirm"]')){let error=$('#modal .form-error');if(!error){error=document.createElement('p');error.className='form-error';error.setAttribute('role','alert');$('#modal').append(error)}error.textContent=err.message}toast(err.message,true)}finally{trainingBusy=false}});
 

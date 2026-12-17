@@ -41,10 +41,26 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-set-tools]
  if(action==='warmup-add'){const groups=liveGroups({sets:rows}),g=groups.find(g=>g.id===b.dataset.group);if(!g)return;const first=g.sets.find(s=>s.row.set_type!=='warmup')||g.sets[0];rows.splice(first.index,0,{...first.row,client_set_id:uid(),weight:null,reps:null,duration_seconds:null,distance:null,completed:false,rpe:null,set_type:'warmup'});saveSetTools(target,rows)}
 });
 
-// Finishing always saves the workout first. Template changes are a separate choice.
+// Only user-approved writes survive the finish sheet. Older clients also kept
+// dismissed suggestions and receipts here. Never touch the workout outbox.
 const templateUpdateKey=account=>'sunday-template-updates:'+account;
-function templateUpdates(account=data.account.id){return readLocalJSON(templateUpdateKey(account),[])}
-function writeTemplateUpdate(offer,account=data.account.id){const all=templateUpdates(account),i=all.findIndex(o=>o.id===offer.id);if(i<0)all.push(offer);else all[i]=offer;localStorage.setItem(templateUpdateKey(account),JSON.stringify(all))}
+function storeTemplateUpdates(account,items){
+ if(items.length)localStorage.setItem(templateUpdateKey(account),JSON.stringify(items));
+ else localStorage.removeItem(templateUpdateKey(account));
+}
+function templateUpdates(account=data.account.id){
+ const stored=readLocalJSON(templateUpdateKey(account),[]);
+ const pending=stored.filter(o=>o.choice==='update'||o.choice==='conflict');
+ if(pending.length!==stored.length){
+  try{storeTemplateUpdates(account,pending)}catch{/* Retry cleanup when storage is writable. */}
+ }
+ return pending;
+}
+function writeTemplateUpdate(offer,account=data.account.id){
+ const pending=templateUpdates(account).filter(o=>o.id!==offer.id);
+ if(offer.choice==='update'||offer.choice==='conflict')pending.push(offer);
+ storeTemplateUpdates(account,pending);
+}
 function workoutStructure(sets){const pairs=new Map();return (sets||[]).map(s=>{if(s.superset_id&&!pairs.has(s.superset_id))pairs.set(s.superset_id,pairs.size+1);return {exercise:s.movement_id||s.exercise,group:s.exercise_group||s.movement_id||s.exercise,type:s.set_type||'normal',rest:s.rest_seconds??120,range:s.rep_range?{min:s.rep_range.min,max:s.rep_range.max,increment:s.rep_range.increment??null,unit:s.rep_range.unit??null}:null,pair:s.superset_id?pairs.get(s.superset_id):null}})}
 function identifiedTemplateRows(template){
  const rows=template?.sets||[],used=new Set(rows.map(s=>s.client_set_id).filter(Boolean));
@@ -90,16 +106,17 @@ function templateValueChanges(w){
  }
  return {matched,changed};
 }
-function rememberTemplateUpdate(w,account){
- if(!w.routine_id||!w.template_baseline||templateUpdates(account).some(o=>o.id===w.id))return;
+function templateUpdateOffer(w){
+ if(!w.routine_id||!w.template_baseline)return;
  const changes=templateChanges(w),values=templateValueChanges(w);
  if(!changes.length&&!values.changed)return;
- writeTemplateUpdate({id:w.id,routine_id:w.routine_id,name:w.template_baseline.name,revision:w.template_revision,changes,values:values.matched,choice:'ask'},account);
+ return {id:w.id,routine_id:w.routine_id,name:w.template_baseline.name,revision:w.template_revision,changes,values:values.matched,choice:'ask'};
 }
-function showTemplateUpdate(id){
- const o=templateUpdates().find(o=>o.id===id);if(!o||['keep','saved'].includes(o.choice))return;
+function showTemplateUpdate(o){
+ if(!o)return;
+ const account=data.account.id;
  const note=o.choice==='conflict'?o.error:o.choice==='update'?'Saved on this device · Sync pending':o.changes.join(' · ');
- const option=(choice,label)=>`<button type="button" data-template-update="${choice}" data-id="${E(id)}"><span>${E(label)}</span></button>`;
+ const option=(choice,label)=>`<button type="button" data-menu-stay data-template-update="${choice}"><span>${E(label)}</span></button>`;
  const options=[];
  if(o.choice==='ask'){
   if(o.changes.length)options.push(option('update','Update template & values'));
@@ -107,20 +124,41 @@ function showTemplateUpdate(id){
  }
  options.push(o.choice==='update'?option('retry','Retry sync'):option('keep','Keep template as is'));
  actionMenu(o.name,`${note?`<p class="action-menu-note">${E(note)}</p>`:''}${options.join('')}`);
- $('#action-sheet .action-sheet-cancel').textContent=o.choice==='ask'?'Decide later':'Done';
+ const sheet=$('#action-sheet');
+ if(o.choice==='ask')sheet.querySelector('.action-sheet-cancel').remove();
+ for(const button of sheet.querySelectorAll('[data-template-update]'))button.addEventListener('click',()=>{
+  if(data?.account.id!==account){closeDialog(sheet);return}
+  const choice=button.dataset.templateUpdate;
+  if(choice==='retry'){closeDialog(sheet);void flushOfflineWorkouts();return}
+  const save=choice==='values'||choice==='update';
+  try{
+   if(save)writeTemplateUpdate({...o,choice:'update',scope:choice==='values'?'values':'template'},account);
+   else if(o.choice==='conflict')writeTemplateUpdate({...o,choice:'keep'},account);
+  }catch{toast('Couldn’t save that choice. Please try again.',true);return}
+  closeDialog(sheet);
+  if(save||o.choice==='conflict')redrawTraining();
+  if(save){toast(navigator.onLine?'Updating template…':'Template will update when connected.');void flushOfflineWorkouts()}
+ });
 }
-function templateUpdateStatus(){return templateUpdates().filter(o=>['ask','update','conflict'].includes(o.choice)).map(o=>`<button type="button" class="text-btn offline-sync-status" data-template-update="open" data-id="${E(o.id)}">${E(o.name)} · ${o.choice==='ask'?'Review template changes':o.choice==='conflict'?'Template needs review':'Template update waiting to sync'}</button>`).join('')}
+function templateUpdateStatus(){
+ const pending=templateUpdates(),conflicts=pending.filter(o=>o.choice==='conflict');
+ // The workout sync button already retries both queues.
+ if(!pending.length||(!conflicts.length&&workoutOutbox().length))return '';
+ const label=conflicts.length
+  ?(conflicts.length===1?'Template update needs review':conflicts.length+' template updates need review')
+  :(pending.length===1?'Template update waiting to sync':pending.length+' template updates waiting to sync');
+ return `<button type="button" class="text-btn offline-sync-status" data-template-update="open">${label}</button>`;
+}
 async function flushTemplateUpdates(account){for(const offer of templateUpdates(account).filter(o=>o.choice==='update')){if(data?.account.id!==account)return;
+ // Another finish can join the queue while the previous workout is syncing.
+ if(workoutOutbox(account).some(q=>q.workout.id===offer.id))continue;
  // Replay older queued requests with their original payload and request ID.
  const scope=['template','values'].includes(offer.scope)?{update_scope:offer.scope}:{};
  try{await request('/api/action',{account_id:account,action:'routine_save',args:{...scope,id:offer.routine_id,expected_revision:offer.revision,source_workout_id:'live:'+offer.id,request_id:'template-from-workout:'+offer.id}});writeTemplateUpdate({...offer,choice:'saved'},account)}
  catch(e){if(!e.confirmed)throw e;writeTemplateUpdate({...offer,choice:'conflict',error:e.message},account)}
 }}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-template-update]');if(!b||!data)return;const offer=templateUpdates().find(o=>o.id===b.dataset.id);if(!offer)return;
- if(b.dataset.templateUpdate==='open'){showTemplateUpdate(offer.id);return}
- if(b.dataset.templateUpdate==='retry'){void flushOfflineWorkouts();return}
- if(offer.choice!=='ask'&&!(offer.choice==='conflict'&&b.dataset.templateUpdate==='keep'))return;
- const save=['values','update'].includes(b.dataset.templateUpdate);
- try{writeTemplateUpdate({...offer,choice:save?'update':'keep',scope:b.dataset.templateUpdate==='values'?'values':'template'});redrawTraining();if(save){toast(navigator.onLine?'Updating template…':'Template will update when connected.');void flushOfflineWorkouts()}}
- catch(err){toast('Couldn’t save that choice. Please try again.',true)}
+document.addEventListener('click',e=>{
+ if(!e.target.closest('[data-template-update="open"]')||!data)return;
+ const pending=templateUpdates();
+ showTemplateUpdate(pending.find(o=>o.choice==='conflict')||pending[0]);
 });
