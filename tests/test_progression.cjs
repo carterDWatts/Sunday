@@ -5,6 +5,13 @@ const workout=()=>({sets:Array.from({length:3},row),progression_previous:Array.f
 const group=w=>({id:'bench',sets:w.sets.map((row,index)=>({row,index}))}),suggest=w=>ctx.progressionSuggestion(w,group(w));
 let cases=0;function check(name,fn){fn();cases++;console.log(name)}
 check('all 12: offer 105 × 8 without mutating defaults',()=>{const w=workout(),before=JSON.stringify(w),s=suggest(w);assert.equal(s.weight,105);assert.equal(s.reps,8);assert.equal(JSON.stringify(w),before)});
+check('zero added weight can progress to the first increment',()=>{
+ const w=workout();
+ for(const s of [...w.sets,...w.progression_previous])s.weight=0;
+ assert.equal(suggest(w).weight,5);
+ w.progression_previous[1].weight=null;
+ assert.equal(suggest(w),null);
+});
 check('Apply explicit, no completion, no reoffer',()=>{const w=workout();ctx.applyProgression(w,group(w),true);assert.deepEqual(w.sets.map(s=>s.weight),[105,105,105]);assert.deepEqual(w.sets.map(s=>s.reps),[8,8,8]);assert.ok(w.sets.every(s=>!s.completed));assert.equal(suggest(w),null)});
 check('Dismiss survives serialization with unchanged loads',()=>{let w=workout();ctx.applyProgression(w,group(w),false);w=JSON.parse(JSON.stringify(w));assert.equal(suggest(w),null);assert.equal(w.sets[0].weight,100)});
 for(const reps of [[12,12,11],[12,8,12],[11,12,12]])check('no increase '+reps,()=>{const w=workout();reps.forEach((r,i)=>w.progression_previous[i].reps=r);assert.equal(suggest(w),null)});

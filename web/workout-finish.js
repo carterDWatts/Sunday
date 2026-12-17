@@ -12,10 +12,10 @@ function workoutRecordMetrics(workout,catalogue=[]){
   const g=groups.get(key);
   if(!valid(row.reps)||!Number.isInteger(row.reps))continue;
   if(kind==='reps'){g.reps=Math.max(g.reps||0,row.reps);continue}
-  if(kind!=='weight_reps'||!valid(row.weight)||!['lb','kg'].includes(row.weight_unit))continue;
+  if(kind!=='weight_reps'||!Number.isFinite(row.weight)||row.weight<0||!['lb','kg'].includes(row.weight_unit))continue;
   const weight=row.weight*(row.weight_unit==='kg'?2.2046226218488:1);
   g.weight=Math.max(g.weight||0,weight);g.volume=(g.volume||0)+weight*row.reps;
-  if(row.reps<=12)g.e1rm=Math.max(g.e1rm||0,weight*(row.reps===1?1:1+row.reps/30));
+  if(weight>0&&row.reps<=12)g.e1rm=Math.max(g.e1rm||0,weight*(row.reps===1?1:1+row.reps/30));
  }
  return [...groups.values()];
 }

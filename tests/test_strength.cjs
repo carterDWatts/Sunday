@@ -10,6 +10,8 @@ const series=c.strengthSeries(sourceData);assert.equal(series.length,1);assert.e
 assert.equal(c.strengthSeries({today:'2026-11-16',workouts:[w('2026-11-15',[set()])]}).length,1);
 assert.equal(c.strengthSeries({today:'2027-11-16',workouts:sourceData.workouts}).length,0);
 assert.equal(c.workoutBest([set(100,6,{set_type:'warmup'}),set(80,6)]).weight,80);
+assert.equal(c.workoutBest([set(null,15),set(0,9),set(0,12)]).reps,12);
+assert.equal(c.workoutBest([set(5,6),set(0,12)]).weight,5);
 console.log('Strength estimates, exclusions, daily aggregation and automatic selection passed');
 
 const all=c.strengthSeries({today:'2026-11-16',workouts:[w('2026-11-12',Array.from({length:9},(_,i)=>set(100,6,{exercise:'Exercise '+i})))]});assert.equal(all.length,9);assert.ok(all.every(g=>g.points.length===1));

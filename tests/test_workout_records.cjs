@@ -20,7 +20,12 @@ assert.equal(metrics(session('drop',[row(110,10,{set_type:'drop'})]))[0].volume,
 assert.deepEqual(badges(session('assisted',[row(110,10,{tracking_type:'assisted_reps'})]),[session('old',[row(100,8,{tracking_type:'assisted_reps'})])]),[]);
 assert.equal(badges(session('high-reps',[row(110,20)]),[old]).some(r=>r.metric==='e1rm'),false);
 assert.equal(metrics(session('single',[row(110,1)]))[0].e1rm,110);
-for(const invalid of [null,NaN,Infinity,-1,0])assert.deepEqual(badges(session('invalid',[row(invalid,8)])),[]);
+for(const invalid of [null,NaN,Infinity,-1])assert.deepEqual(badges(session('invalid',[row(invalid,8)])),[]);
+const unloaded=session('unloaded',[row(0,12)]);
+const zero=metrics(unloaded)[0];
+assert.deepEqual([zero.weight,zero.volume,zero.e1rm],[0,0,null]);
+assert.deepEqual(badges(unloaded),[]);
+assert.deepEqual(badges(current,[unloaded]).map(r=>r.metric),['weight','volume']);
 assert.deepEqual(badges(session('invalid-reps',[row(1000,2.5),row(1000,null)])),[]);
 const kg=100/2.2046226218488;
 assert.deepEqual(badges(session('units',[row(kg,8,{weight_unit:'kg'}),row(kg,8,{weight_unit:'kg'}),row(kg,8,{weight_unit:'kg'})])),[]);

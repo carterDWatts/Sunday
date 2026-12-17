@@ -39,6 +39,10 @@ class Preview(Base):
     call('health_log',date=day,weight_lb=150)
     call('workout_save',session_id=str(uuid4()),expected_revision=0,date=day,activity='Strength fixture '+str(days),sets=[{'exercise':name,'weight':weight,'weight_unit':'kg','reps':6} for name in ['Bench Press (Barbell)','Squat (Barbell)','Deadlift (Barbell)','Iso-Lateral Bench Press (Machine)','Incline Bench Press (Barbell)','Lateral Raise (Cable)']])
   routines=[call('routine_save',id=rid,name=name,sets=[{'exercise':'Bench Press (Barbell)' if parse_qs(urlsplit(self.path).query).get('volume')==['1'] else 'Bench Press','weight':100,'weight_unit':'lb','reps':8,'rest_seconds':120}]) for rid,name in [('push','Push'),('pull','Pull'),('legs','Legs')]]
+  if parse_qs(urlsplit(self.path).query).get('zero')==['1']:
+   crunch=next(m for m in call('movements') if m['name']=='Decline Crunch')
+   routines[0]=call('routine_save',id='push',name='Core',expected_revision=1,sets=[
+    dict(exercise=crunch['name'],movement_id=crunch['id'],weight=10,weight_unit='lb',reps=8,rest_seconds=0)])
   if parse_qs(urlsplit(self.path).query).get('records')==['1']:
    from datetime import date,timedelta
    with account.connection() as db:today=date.fromisoformat(account.current_day(db))

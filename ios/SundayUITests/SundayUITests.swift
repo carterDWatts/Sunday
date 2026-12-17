@@ -704,6 +704,53 @@ final class SundayUITests: XCTestCase {
     }
 
     @MainActor
+    func testZeroWeightPersistsIntoNextWorkout() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18786/__test/start?zero=1&theme=evil-winter"
+        app.launch()
+        XCTAssertTrue(app.buttons["Train"].waitForExistence(timeout: 25))
+        app.buttons["Train"].tap()
+        let weight = app.textFields["Decline Crunch set 1 weight in lb"]
+        let reps = app.textFields["Decline Crunch set 1 reps"]
+        func startCore() {
+            let core = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Core", "exercises")).firstMatch
+            XCTAssertTrue(core.waitForExistence(timeout: 10))
+            core.tap()
+            app.buttons["Start workout"].tap()
+            XCTAssertTrue(weight.waitForExistence(timeout: 5))
+        }
+        startCore()
+        for (field, value) in [(weight, "0"), (reps, "12")] {
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+            app.typeText(value)
+            XCTAssertEqual(field.value as? String, value)
+            app.buttons["Hide keyboard"].tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        }
+        app.descendants(matching: .any).matching(identifier: "Complete Decline Crunch set 1").firstMatch.tap()
+        app.buttons["Finish"].tap()
+        XCTAssertTrue(app.staticTexts["Workout complete"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        let save = app.buttons["Update values only"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+        let history = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Decline Crunch", "0 lb × 12")).firstMatch
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        app.buttons["Train"].tap()
+        startCore()
+        XCTAssertEqual(weight.value as? String, "0")
+        XCTAssertEqual(reps.value as? String, "12")
+        XCTAssertTrue(app.buttons["Apply 0 lb × 12 to Decline Crunch set 1"].waitForExistence(timeout: 5))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Zero added weight in Previous and the next workout"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    @MainActor
     func testPreviousRecordsAreIndependentForEachSet() {
         continueAfterFailure = false
         for theme in ["sunday", "evil-winter"] {

@@ -6,6 +6,10 @@ for(const name of ['workoutEstimate','workoutExercises','workoutReview','workout
 const html=context.workoutReview({activity:'Press',date:'2026-11-15',sets:[{exercise:'Bench',set_number:1,weight:135,weight_unit:'lb',reps:8},{exercise:'Crunch',set_number:1,weight:null,reps:12}]});
 assert.ok(html.includes('135 lb × 8'));assert.ok(html.includes('12 reps'));assert.ok(!html.includes('workout-set-heading'));assert.ok(!html.includes('undefined'));assert.ok(context.workoutGoalsForm().includes('workout-goals'));
 console.log('Workout rendering: passed');
+const zero=context.workoutReview({activity:'Core',sets:[{exercise:'Decline Crunch',weight:0,weight_unit:'lb',reps:12}]});
+assert.ok(zero.includes('0 lb × 12'));
+assert.ok(!zero.includes('Est. 1RM'));
+assert.ok(!html.includes('0 lb × 12'),'A blank weight is not zero');
 
 const grouped=context.workoutReview({activity:'Strength',date:'2026-11-15',sets:[{exercise:'Bench',set_number:1,weight:135,weight_unit:'lb',reps:8},{exercise:'Bench',set_number:2,weight:135,weight_unit:'lb',reps:7},{exercise:'Crunch',set_number:1,reps:12}]});
 assert.equal((grouped.match(/<h4>Bench<\/h4>/g)||[]).length,1);

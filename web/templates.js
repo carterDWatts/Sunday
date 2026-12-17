@@ -52,20 +52,33 @@ function matchWorkoutGroups(rows,previous,current){
 }
 function previousTemplateSets(g){
  const first=g.sets[0].row,movement=movementCatalogue.find(m=>m.id===first.movement_id),names=new Set([g.name,...(movement?.aliases||[])].map(n=>n.trim().replace(/\s+/g,' ').toLowerCase())),best=[];
- const score=s=>{const reps=Number(s.reps)||0,weight=Number(s.weight)*(s.weight_unit==='kg'?2.2046226218488:1);switch(first.tracking_type){case 'reps':return reps;case 'duration':return Number(s.duration_seconds)||0;case 'distance_duration':return Number(s.distance)*(s.distance_unit==='mi'?1609.344:s.distance_unit==='km'?1000:1)||0;case 'assisted_reps':return s.weight==null||!reps?-Infinity:-weight+reps*.00001;default:return weight>0&&reps>0?weight*(reps===1?1:1+reps/30):-Infinity}};
+ function score(s){
+  const reps=Number(s.reps)||0;
+  switch(first.tracking_type){
+   case 'reps':return reps;
+   case 'duration':return Number(s.duration_seconds)||0;
+   case 'distance_duration':return Number(s.distance)*(s.distance_unit==='mi'?1609.344:s.distance_unit==='km'?1000:1)||0;
+  }
+  if(!Number.isFinite(s.weight)||s.weight<0||reps<=0)return -Infinity;
+  const weight=s.weight*(s.weight_unit==='kg'?2.2046226218488:1);
+  if(first.tracking_type==='assisted_reps')return -weight+reps*.00001;
+  return weight*(reps===1?1:1+reps/30);
+ }
  for(const w of data.workouts||[]){
   if(w.day>data.today)continue;
   for(const row of workoutSetSlots(w.sets||[])){
    if(row.completed===false||/(warm|assist)/i.test(row.set_type||''))continue;
    if(row.movement_id&&first.movement_id?row.movement_id!==first.movement_id:!names.has(row.exercise.trim().replace(/\s+/g,' ').toLowerCase()))continue;
-   const slot=row.performance_set_index;if(score(row)>-Infinity&&(!best[slot]||score(row)>score(best[slot])))best[slot]=row;
+   const slot=row.performance_set_index,prior=best[slot],value=score(row);
+   if(value===-Infinity)continue;
+   if(!prior||value>score(prior)||(row.weight===0&&prior.weight===0&&row.reps>prior.reps))best[slot]=row;
   }
  }
  return workoutSetSlots(g.sets.map(s=>s.row),false).map(row=>isWorkoutWarmup(row)?null:best[row.performance_set_index]||null)
 }
 function previousGroupSet(g,index){return g?previousTemplateSets(g)[g.sets.findIndex(s=>s.index===index)]||null:null}
 function refreshTemplatePrevious(){if(!routineDraft||!$('#modal')?.open)return;for(const g of templateGroups()){const previous=previousTemplateSets(g);document.querySelectorAll(`[data-group="${g.id}"] .template-previous`).forEach(el=>{const i=g.sets.findIndex(s=>s.index===Number(el.dataset.id)),best=previous[i];el.textContent=previousSetText(best);el.disabled=!best;el.setAttribute('aria-label',best?'Apply '+previousSetText(best)+' to '+g.name+' set '+(i+1):'No previous set')})}}
-function previousSetText(s){if(!s)return '';return [s.weight!=null?weightText(s.weight,s.weight_unit):'',s.reps!=null?(s.weight!=null?'× ':'')+s.reps+(s.weight==null?' reps':''):'',s.duration_seconds!=null?s.duration_seconds+' sec':'',s.distance!=null?num(distanceValue(s.distance,s.distance_unit))+' '+distanceUnit():''].filter(Boolean).join(' ')}
+function previousSetText(s){if(!s)return '';return [workoutLoadText(s),s.duration_seconds!=null?s.duration_seconds+' sec':'',s.distance!=null?num(distanceValue(s.distance,s.distance_unit))+' '+distanceUnit():''].filter(Boolean).join(' ')}
 function templateExercise(g){
  const kind=g.sets[0].row.tracking_type,weighted=['weight_reps','assisted_reps'].includes(kind),timed=['duration','distance_duration'].includes(kind),distance=kind==='distance_duration',previous=previousTemplateSets(g);
  return `<section class="template-exercise" ${supersetDecoration(g,'template')} data-group="${E(g.id)}"><div class="template-exercise-head"><h3>${E(g.name)}</h3>${supersetLink(g,'template')}${workoutOrderHandle('exercise','template',g.id,g.name)}<details class="template-options"><summary aria-label="Options for ${E(g.name)}">•••</summary><div>${setGroupOptions(g,'template')}<button data-template="move-up" data-id="${E(g.id)}">Move up</button><button data-template="move-down" data-id="${E(g.id)}">Move down</button><button data-template="remove-exercise" data-id="${E(g.id)}">Remove exercise</button></div></details></div>${supersetCaption(g,'template')}${repRangeControl(g,'template')}<div class="template-set-head ${weighted||distance?'':'single-target'}"><span>Set</span><span>Previous</span>${weighted?`<span>${kind==='assisted_reps'?'- ':''}${weightUnit()}</span>`:distance?`<span>${distanceUnit()}</span>`:''}<span>${timed?'Seconds':'Reps'}</span><span></span></div>${g.sets.map(({row,index},i)=>swipeRow(`<div class="template-set ${weighted||distance?'':'single-target'}">${setNumberControl(row,index,i+1,'template')}<button type="button" class="template-previous" title="Apply best for set ${i+1}" data-template="apply-previous" data-id="${index}" aria-label="${previous[i]?'Apply '+E(previousSetText(previous[i]))+' to '+E(g.name)+' set '+(i+1):'No previous set'}" ${previous[i]?'':'disabled'}>${E(previousSetText(previous[i]))}</button>${weighted?workoutInput(row,index,'weight',g.name+' set '+(i+1)+' weight in '+weightUnit(),displayInputWeight(row.weight,row.weight_unit),'template'):distance?`<input type="number" inputmode="decimal" min="0" step="any" data-template-set="${index}" data-key="distance" aria-label="${E(g.name)} set ${i+1} distance in ${distanceUnit()}" value="${row.distance==null?'':Number(distanceValue(row.distance,row.distance_unit).toFixed(3))}">`:''}${workoutInput(row,index,timed?'duration_seconds':'reps',g.name+' set '+(i+1)+(timed?' seconds':' reps'),timed?row.duration_seconds:row.reps,'template')}${workoutOrderHandle('set','template',index,g.name+' set '+(i+1))}</div>${restTimeControl('template',index,row.rest_seconds,g.name+' set '+(i+1))}`,`<button class="swipe-delete" data-template="remove-set" data-id="${index}">Delete</button>`,`${g.name} set ${i+1}`)).join('')}<button class="template-add-set" data-template="add-set" data-id="${E(g.id)}">+ Add Set (${restLabel(g.sets.at(-1).row.rest_seconds)})</button></section>`

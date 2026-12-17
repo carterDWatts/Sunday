@@ -16,6 +16,12 @@ assert.deepEqual(best(group(4)),[[200,8],[180,9],[160,10],null],'Never fill an u
 context.data.workouts.push(run([set(999),set(999),set(999)],'2026-11-21'));
 assert.deepEqual(best(),[[200,8],[180,9],[160,10]],'Future entries are excluded');
 
+// Explicit zero is a load. Keep the higher reps for tied zeroes and prefer a positive working weight.
+context.data.workouts=[run([set(0,8),set(0,12),set(null,14)]),run([set(0,12),set(0,9),set(null,12)])];
+assert.deepEqual(best(),[[0,12],[0,12],null]);
+context.data.workouts.push(run([set(5,6),set(0,20,{completed:false}),set(0,0)]));
+assert.deepEqual(best(),[[5,6],[0,12],null]);
+
 // Sparse explicit numbers and older live-run metadata must not collapse slots.
 context.data.workouts=[run([set(150,8,{set_number:1}),set(140,7,{set_number:3})]),run([set(145,9,{set_number:1,exercise_set_index:1})])];
 assert.deepEqual(best(),[[150,8],[145,9],[140,7]]);
