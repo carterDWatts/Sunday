@@ -28,7 +28,7 @@ const base=process.env.SUNDAY_TEST_BASE||'http://127.0.0.1:18786';
     await check.tap();
     assert.deepEqual(await page.evaluate(()=>{const s=liveWorkout().sets[0];return [s.completed,s.weight,s.reps]}),[true,0,12]);
     await tap('Finish');await page.locator('[data-workout-finish=done]').tap();
-    await tap('Update values only');
+    assert.equal(await page.locator('#action-sheet[open] [data-template-update]').count(),0);
     if(offline)await context.setOffline(false);
     await page.waitForFunction(()=>!offlineFlush&&!workoutOutbox().length&&!templateUpdates().length);
     await page.reload();

@@ -29,30 +29,50 @@ const base=process.env.SUNDAY_TEST_BASE||'http://127.0.0.1:18767';
     assert.deepEqual(await stored(),[]);
     assert.equal(await page.evaluate(()=>readLocalJSON(templateUpdateKey('another-account')).length),6);
     const baseline=await page.evaluate(()=>data.training.routines.find(r=>r.id==='push').revision);
-    for(const dismiss of ['backdrop','escape','reload','keep']){
+    for(const change of ['weight','reps','layout','offline']){
      await page.locator('.workout-template-main[data-id=push]').tap();
      await page.getByRole('button',{name:'Start workout',exact:true}).tap();
      await page.waitForFunction(()=>!trainingSyncRunning&&liveWorkout()?.revision>0);
-     await page.locator('[data-live-set="0"][data-key=weight]').fill(String(110+['backdrop','escape','reload','keep'].indexOf(dismiss)));
+     const edited=change==='layout'||change==='offline';
+     if(edited)await page.locator('[data-training=add-set]').first().tap();
+     if(change==='reps')await page.locator('[data-live-set="0"][data-key=reps]').fill('9');
+     else await page.locator('[data-live-set="0"][data-key=weight]').fill('110');
      await page.locator('[data-training=complete-set][data-id="0"]').tap();
-     if(dismiss==='backdrop'){await ready();await context.setOffline(true)}
-     await page.locator('[data-training=finish]').tap();
-     await page.locator('[data-workout-finish=done]').tap();
-     await page.locator('#action-sheet[open] [data-template-update=values]').waitFor();
-     assert.equal(await page.getByText('Decide later',{exact:true}).count(),0);
-     assert.deepEqual(await stored(),[]);
-     if(dismiss==='backdrop'){
+     if(change==='offline'){await ready();await context.setOffline(true)}
+     const finish=page.getByRole('button',{name:'Finish',exact:true});
+     await finish.tap();
+     if(edited){
+      const choose=page.locator('#action-sheet[open] [data-template-update=values]');
+      await choose.waitFor();
+      assert.equal(await page.getByText('Decide later',{exact:true}).count(),0);
       await page.touchscreen.tap(4,4);
-      await page.waitForSelector('#action-sheet[open]',{state:'hidden'});
-      await train();
-      assert.equal(await notices.count(),0);
+      await page.keyboard.press('Escape');
+      assert.ok(await choose.isVisible());
+      assert.ok(await page.evaluate(()=>liveWorkout()&&!workoutOutbox().length));
+      await page.getByRole('button',{name:'Back to workout'}).tap();
+      assert.equal(await page.locator('#action-sheet[open]').count(),0);
+      if(change==='layout'){
+       await ready();await page.reload();await ready();await train();
+       if(!await finish.isVisible())await page.getByRole('button',{name:'Resume workout',exact:true}).first().tap();
+      }
+      await finish.tap();
+      await page.locator('#action-sheet[open] [data-template-update=keep]').tap();
+     }
+     await page.locator('[data-workout-finish=done]').tap();
+     assert.equal(await page.locator('#action-sheet[open] [data-template-update]').count(),0);
+     assert.deepEqual(await stored(),[]);
+     if(change==='offline'){
+      await train();assert.equal(await notices.count(),0);
       assert.equal(await page.locator('[data-offline-sync]').count(),1);
       await context.setOffline(false);
-     }else if(dismiss==='escape')await page.keyboard.press('Escape');
-     else if(dismiss==='keep')await page.locator('[data-template-update=keep]').tap();
+     }
      await ready();await page.reload();await ready();await train();
      assert.equal(await notices.count(),0);
      assert.deepEqual(await stored(),[]);
+     const next=await page.evaluate(()=>offlineStartWorkout('push').sets);
+     assert.equal(next.length,1);
+     assert.equal(next[0].weight,110);
+     assert.equal(next[0].reps,change==='weight'?8:9);
     }
     assert.equal(saves.length,0);
     assert.deepEqual(await page.evaluate(()=>[data.workouts.length,data.training.routines.find(r=>r.id==='push').revision]),[4,baseline]);
@@ -72,7 +92,7 @@ const base=process.env.SUNDAY_TEST_BASE||'http://127.0.0.1:18767';
     assert.deepEqual((await stored()).map(o=>o.choice),['update']);
     assert.deepEqual(errors,[]);
     await context.close();
-    console.log(engine.name(),theme,'legacy cleanup, dismissal, reload, offline replay, history and pending saves passed');
+    console.log(engine.name(),theme,'automatic values, mandatory choice, legacy cleanup, reload, offline replay, history and pending saves passed');
    }
   }finally{await browser.close()}
  }

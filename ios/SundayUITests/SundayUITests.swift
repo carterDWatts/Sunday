@@ -733,10 +733,7 @@ final class SundayUITests: XCTestCase {
         app.buttons["Finish"].tap()
         XCTAssertTrue(app.staticTexts["Workout complete"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
-        let save = app.buttons["Update values only"]
-        XCTAssertTrue(save.waitForExistence(timeout: 10))
-        save.tap()
-        XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Update values only"].exists)
         let history = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Decline Crunch", "0 lb × 12")).firstMatch
         XCTAssertTrue(history.waitForExistence(timeout: 5))
         app.buttons["Train"].tap()
@@ -1072,15 +1069,15 @@ final class SundayUITests: XCTestCase {
         }
         app.descendants(matching: .any).matching(identifier: "Complete Bench Press set 1").firstMatch.tap()
         app.buttons["Finish"].tap()
-        XCTAssertTrue(app.staticTexts["Workout complete"].waitForExistence(timeout: 5))
-        app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Update template & values"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Keep template as is"].exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "Swipe deletion offers template update after finishing"
+        shot.name = "Swipe deletion requires a template choice before finishing"
         shot.lifetime = .keepAlways
         add(shot)
         app.buttons["Keep template as is"].tap()
+        XCTAssertTrue(app.staticTexts["Workout complete"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
     }
 
     @MainActor

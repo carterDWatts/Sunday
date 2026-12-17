@@ -1313,9 +1313,18 @@ document.addEventListener('click',async e=>{const el=e.target.closest('[data-tra
   const mode=a==='finish'?'finish':'discard';
   const w=liveWorkout();if(!w)return;
   if(a==='finish'&&!w.sets.some(s=>s.completed))throw new Error('Complete at least one set first.');
+  const choice=el.dataset.templateUpdate;
+  if(choice&&id!==w.id)return;
+  const offer=mode==='finish'?templateUpdateOffer(w):null;
+  if(offer&&!(choice==='keep'||choice==='update'||(choice==='values'&&offer.values))){
+   chooseTemplateAtFinish(offer);return;
+  }
   clearTimeout(trainingDebounce);
   const summary=mode==='finish'?makeWorkoutFinish(w,data.workouts,movementCatalogue):null;
-  queueOfflineEnd(w,mode);closeDialog($('#modal'));workoutSheetExpanded=false;trainingError='';if(mode==='finish'){view='stats';statsTab='strength'}redrawTraining();if(summary)showWorkoutFinish(summary,templateUpdateOffer(w));else toast('Workout discarded.');
+  queueOfflineEnd(w,mode,{offer,choice});
+  closeDialog($('#modal'));workoutSheetExpanded=false;trainingError='';
+  if(mode==='finish'){view='stats';statsTab='strength'}
+  redrawTraining();if(summary)showWorkoutFinish(summary);else toast('Workout discarded.');
  }
  }catch(err){if(sessionStorage.getItem('sunday-pending'))redrawTraining();if($('#modal [data-training="discard-confirm"]')){let error=$('#modal .form-error');if(!error){error=document.createElement('p');error.className='form-error';error.setAttribute('role','alert');$('#modal').append(error)}error.textContent=err.message}toast(err.message,true)}finally{trainingBusy=false}});
 

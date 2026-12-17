@@ -32,13 +32,29 @@ function offlineStartWorkout(routineId,pathId=null,plannedId=null){
   context.scheduled_routine_id=plannedId;
  }
  return {id:crypto.randomUUID(),routine_id:routineId||null,template_revision:routine?.revision??null,template_baseline:routine?{...structuredClone(routine),sets:structuredClone(identifiedTemplateRows(routine))}:null,activity:routine?.name||'Workout',date:new Intl.DateTimeFormat('en-CA',{timeZone:data.settings.timezone||'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),started_at:new Date().toISOString(),sets:sets.map(s=>({...s,rpe:null,completed:false})),revision:0,_offlineNew:true,progression_previous:progressionPrevious,progression_decisions:{},program_context:context}}
-function queueOfflineEnd(w,intent,finishedAt=new Date().toISOString()){const account=data.account.id,queue=workoutOutbox(account);if(!queue.some(q=>q.workout.id===w.id))queue.push({request_id:'offline-end:'+w.id,intent,workout:structuredClone(w),pending_save:readLocalJSON(livePendingKey()),finished_at:finishedAt});localStorage.setItem(offlineQueueKey(account),JSON.stringify(queue));data.training.active=null;for(const key of [liveKey(),livePendingKey(),liveRestKey()])localStorage.removeItem(key);overlayOfflineWorkouts(data);cacheOfflineState(data);void flushOfflineWorkouts();}
+function queueOfflineEnd(w,intent,{finishedAt=new Date().toISOString(),offer,choice}={}){
+ const account=data.account.id,queue=workoutOutbox(account);
+ if(!queue.some(q=>q.workout.id===w.id)){
+  const entry={request_id:'offline-end:'+w.id,intent,workout:structuredClone(w),pending_save:readLocalJSON(livePendingKey()),finished_at:finishedAt};
+  // Commit the user's decision and workout in one local write, even offline.
+  if(intent==='finish'&&offer?.id===w.id&&(choice==='update'||(choice==='values'&&offer.values))){
+   entry.template_update={...offer,choice:'update',scope:choice==='values'?'values':'template'};
+  }
+  queue.push(entry);
+ }
+ localStorage.setItem(offlineQueueKey(account),JSON.stringify(queue));
+ data.training.active=null;
+ for(const key of [liveKey(),livePendingKey(),liveRestKey()])localStorage.removeItem(key);
+ overlayOfflineWorkouts(data);cacheOfflineState(data);void flushOfflineWorkouts();
+}
 async function flushOfflineWorkouts(){if(!data||!navigator.onLine)return;if(offlineFlush)return offlineFlush.catch(()=>{});const account=data.account.id;clearTimeout(offlineRetry);let retry=false,synced=false;
  const pending=(async()=>{for(const entry of workoutOutbox(account)){
   if(data?.account.id!==account)return;
   if(entry.pending_save){await request('/api/action',{account_id:account,action:'training_session',args:entry.pending_save})}
   // The snapshot stays byte-for-byte stable for retries after a lost response.
-  await request('/api/action',{account_id:account,action:'training_session',args:{mode:'offline_commit',...entry}});
+  const {template_update,...commit}=entry;
+  await request('/api/action',{account_id:account,action:'training_session',args:{mode:'offline_commit',...commit}});
+  if(template_update)writeTemplateUpdate(template_update,account);
   const remaining=workoutOutbox(account).filter(q=>q.request_id!==entry.request_id);localStorage.setItem(offlineQueueKey(account),JSON.stringify(remaining));
  }
  if(data?.account.id===account){await flushTemplateUpdates(account);const fresh=await request('/api/state');if(data?.account.id===account){adoptState(fresh);if(liveWorkout())void queueTrainingSave().catch(()=>{});if(!busy&&!trainingBusy&&!$('#modal')?.open){rememberPagePosition();render();restorePagePosition()}}}

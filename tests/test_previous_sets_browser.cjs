@@ -50,9 +50,8 @@ async function applyEverySlot(p,target){
   await p.locator('[data-live-set="3"][data-key=weight]').fill('190');
   await p.locator('[data-training=complete-set][data-id="3"]').tap();
   assert.deepEqual(await p.evaluate(()=>liveWorkout().sets.map(s=>s.completed)),[false,false,false,true]);
-  await p.locator('[data-training=finish]').click();await p.waitForFunction(()=>!liveWorkout());
+  await p.locator('[data-training=finish]').click();await p.locator('[data-template-update=keep]').click();await p.waitForFunction(()=>!liveWorkout());
   await p.locator('[data-workout-finish=done]').click();
-  await p.locator('[data-template-update=keep]').click();
   if(!offline)await p.waitForFunction(()=>workoutOutbox().length===0);
   else await p.evaluate(()=>{const legacy=data.workouts.find(w=>w.pending_sync);legacy.sets[0].set_number=1;delete legacy.sets[0].exercise_set_index;delete legacy.sets[0].performance_set_index;overlayOfflineWorkouts(data)});
   assert.deepEqual(await p.evaluate(()=>{const w=data.workouts.find(w=>w.day===data.today);return w.sets.map(s=>[s.exercise_set_index??s.set_number-1,s.performance_set_index,s.weight,s.reps])}),[[3,2,190,10]],'Finishing only set 3 must not turn it into set 1');

@@ -10,7 +10,7 @@ const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict
  await page.reload();await page.waitForSelector('.training-content');assert.equal(await page.evaluate(()=>liveWorkout().sets[0].completed),true);
  await page.evaluate(()=>{workoutSheetExpanded=true;redrawTraining()});await page.locator('[data-training=finish]').click();
  await page.waitForFunction(()=>workoutOutbox().length===1);assert.equal(await page.evaluate(()=>liveWorkout()),null);assert.equal(await page.evaluate(()=>data.workouts.filter(w=>w.pending_sync).length),1);
- await page.reload();await page.waitForSelector('.training-content');assert.equal(await page.evaluate(()=>workoutOutbox().length),1);
+ await page.reload();await page.getByRole('button',{name:'Train',exact:true}).click();await page.waitForSelector('.training-content');assert.equal(await page.evaluate(()=>workoutOutbox().length),1);
  await fetch("http://127.0.0.1:18767/__test/network?offline=0");await page.evaluate(()=>flushOfflineWorkouts());await page.waitForFunction(()=>workoutOutbox().length===0);
  assert.equal(await page.evaluate(()=>data.workouts.length),1);assert.equal(await page.evaluate(()=>data.workouts[0].sets[0].reps),8);
  await page.evaluate(()=>flushOfflineWorkouts());assert.equal(await page.evaluate(()=>data.workouts.length),1);
@@ -21,7 +21,7 @@ const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict
  // An already-acknowledged online session must still recover from the device cache.
  await page.evaluate(async()=>{const w=offlineStartWorkout('push');data.training.active=w;keepLive(w);await queueTrainingSave()});
  await fetch("http://127.0.0.1:18767/__test/network?offline=1");await page.reload();await page.waitForSelector('.training-content');assert.ok(await page.evaluate(()=>liveWorkout()?.id));
- await page.evaluate(()=>{workoutSheetExpanded=true;redrawTraining()});await page.locator('[data-training=complete-set]').first().click();await page.locator('[data-training=finish]').click();await page.waitForFunction(()=>workoutOutbox().length===1);
+ await page.evaluate(()=>{workoutSheetExpanded=true;redrawTraining()});await page.locator('[data-training=complete-set]').first().click();await page.locator('[data-training=finish]').click();await page.locator('[data-workout-finish=done]').click();await page.waitForFunction(()=>workoutOutbox().length===1);
  await fetch("http://127.0.0.1:18767/__test/network?offline=0");await page.evaluate(()=>flushOfflineWorkouts());await page.waitForFunction(()=>workoutOutbox().length===0);assert.equal(await page.evaluate(()=>data.workouts.length),4);
  // A lost finish acknowledgement is retried with the original immutable request ID.
  await page.evaluate(async()=>{let w=offlineStartWorkout('push');data.training.active=w;keepLive(w);await queueTrainingSave();w=liveWorkout();window.originalFetch=fetch;window.fetch=async(...args)=>{const r=await originalFetch(...args);if(args[0]==='/api/action'&&JSON.parse(args[1].body).args?.intent==='finish')throw TypeError('lost acknowledgement');return r};w.sets[0].completed=true;keepLive(w);workoutSheetExpanded=true;redrawTraining()});

@@ -1,7 +1,19 @@
 /* Lock-screen actions use stable set IDs and the same local save queue as the workout UI. */
 let nativeWorkoutSignature='';
 function nativeWorkoutRows(w){const groups=liveGroups(w),seen=new Set(),rows=[];for(const g of groups){if(seen.has(g.id))continue;const pair=g.sets[0].row.superset_id,peers=pair?groups.filter(x=>x.sets[0].row.superset_id===pair):[g];peers.forEach(x=>seen.add(x.id));rows.push(...peers.flatMap(p=>p.sets.filter(s=>s.row.set_type==='warmup')));const working=peers.map(p=>p.sets.filter(s=>s.row.set_type!=='warmup'));for(let i=0;i<Math.max(...working.map(x=>x.length));i++)for(const p of working)if(p[i])rows.push(p[i])}return rows}
-function publishNativeWorkout(){if(!window.webkit?.messageHandlers?.sunday||!data)return;const w=liveWorkout(),rest=currentRest();let snapshot=null;if(w){for(const row of w.sets)row.client_set_id ||= uid();localStorage.setItem(liveKey(),JSON.stringify(w));snapshot={account:data.account.id,id:w.id,title:w.activity,started:Date.parse(w.started_at)/1000,dark:document.documentElement.dataset.theme==='evil-winter',sets:watchRows(w),restEnd:rest?.until/1000||null,restDuration:rest?.duration_ms/1000||null,restSet:rest?w.sets[rest.set_index]?.client_set_id:null}}const signature=JSON.stringify(snapshot);if(signature===nativeWorkoutSignature)return;nativeWorkoutSignature=signature;window.webkit.messageHandlers.sunday.postMessage({action:'workout',snapshot})}
+function publishNativeWorkout(){
+ if(!window.webkit?.messageHandlers?.sunday||!data)return;
+ const w=liveWorkout(),rest=currentRest();let snapshot=null;
+ if(w){
+  for(const row of w.sets)row.client_set_id ||= uid();
+  localStorage.setItem(liveKey(),JSON.stringify(w));
+  snapshot={account:data.account.id,id:w.id,title:w.activity,started:Date.parse(w.started_at)/1000,dark:document.documentElement.dataset.theme==='evil-winter',sets:watchRows(w),restEnd:rest?.until/1000||null,restDuration:rest?.duration_ms/1000||null,restSet:rest?w.sets[rest.set_index]?.client_set_id:null};
+  // The Watch can complete matching sets after losing its connection.
+  if(templateChanges(w).length)snapshot.templateValueTokens=matchingTemplateSets(w).map(s=>s.client_set_id);
+ }
+ const signature=JSON.stringify(snapshot);if(signature===nativeWorkoutSignature)return;
+ nativeWorkoutSignature=signature;window.webkit.messageHandlers.sunday.postMessage({action:'workout',snapshot});
+}
 window.SundayWorkoutNative={openWorkout(id){if(typeof data==='undefined'||!data)return false;if(liveWorkout()?.id===id){workoutSheetExpanded=true;syncWorkoutSheet()}return true},receive(actions){if(!data||!Array.isArray(actions))return;const w=liveWorkout(),ids=[];for(const a of actions){ids.push(a.id);if(a.account!==data.account.id||a.workoutID!==w?.id)continue;const row=w.sets.find(r=>r.client_set_id===a.setToken);if(a.action==='complete'){if(!row||!validWorkoutSet(row))continue;row.completed=true;}const index=w.sets.findIndex(r=>r.client_set_id===a.restSet);if(a.restEnd&&index>=0)localStorage.setItem(liveRestKey(),JSON.stringify({id:w.id,set_index:index,until:a.restEnd*1000,duration_ms:a.restDuration*1000}));else localStorage.removeItem(liveRestKey());keepLive(w)}if(ids.length){if(w){queueTrainingSave().catch(()=>{});syncWorkoutSheet(true)}window.webkit?.messageHandlers?.sunday.postMessage({action:'workout',kind:'ack',ids});nativeWorkoutSignature='';publishNativeWorkout()}}};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)window.webkit?.messageHandlers?.sunday.postMessage({action:'workout',kind:'poll'})});
 
@@ -95,7 +107,9 @@ window.SundayWorkoutNative.applyWatch=async function(batch){
    }
    if(event.kind==='finish'||event.kind==='discard'){
     if(event.kind==='finish'&&!w.sets.some(r=>r.completed))break;
-    clearTimeout(trainingDebounce);queueOfflineEnd(w,event.kind,new Date(event.time*1000).toISOString());workoutSheetExpanded=false;
+    clearTimeout(trainingDebounce);
+    queueOfflineEnd(w,event.kind,{finishedAt:new Date(event.time*1000).toISOString(),offer:templateUpdateOffer(w),choice:event.templateChoice});
+    workoutSheetExpanded=false;
    }
   }else if(!w&&!data.training)break;
   last=event.number;localStorage.setItem(key,String(last));

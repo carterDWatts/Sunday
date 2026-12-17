@@ -13,7 +13,7 @@ const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict
  await page.locator('[data-training=complete-set][data-id="0"]').click();assert.equal(await page.evaluate(()=>currentRest()?.set_index),0);
  await page.locator('[data-training=complete-set][data-id="1"]').click();assert.equal(await page.evaluate(()=>currentRest()),null);
  await page.locator('[data-training=complete-set][data-id="3"]').click();assert.equal(await page.evaluate(()=>currentRest()?.set_index),3);
- await page.waitForFunction(()=>!trainingSyncRunning);await page.reload();await page.waitForSelector('#chat-message');await page.getByRole('button',{name:'Resume workout',exact:true}).click();
+ await page.waitForFunction(()=>!trainingSyncRunning);await page.reload();await page.waitForFunction(()=>typeof data!=='undefined'&&data?.training&&liveWorkout());if(!await page.locator('#workout-sheet[open]').count())await page.getByRole('button',{name:'Resume workout',exact:true}).first().click();
  assert.equal(await page.evaluate(()=>liveWorkout().sets[0].set_type),'warmup');assert.equal(await page.evaluate(()=>liveWorkout().sets[1].rpe),8);assert.equal(await page.evaluate(()=>liveWorkout().sets[2].set_type),'drop');
  // New set identity must not alias its copied neighbor. Native actions target stable IDs after a deletion.
  await page.locator('[data-training=add-set][data-id=g0]').click();assert.equal(await page.evaluate(()=>new Set(liveWorkout().sets.map(s=>s.client_set_id)).size),7);
@@ -24,7 +24,7 @@ const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict
  assert.equal(await page.evaluate(token=>liveWorkout().sets.find(s=>s.client_set_id===token).completed,token),true);
  assert.equal(await page.evaluate(()=>liveWorkout().sets[2].completed),false);
  for(const theme of ['sunday','evil-winter']){await page.evaluate(theme=>applyTheme(theme),theme);await page.screenshot({path:`/tmp/sunday-set-tools-${engine.name()}-${theme}.png`});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
- await page.locator('[data-training=finish]').click();await page.locator('[data-template-update=keep]').click();await page.waitForFunction(()=>workoutOutbox().length===0);assert.equal(await page.evaluate(()=>data.workouts.length),1);
+ await page.locator('[data-training=finish]').click();await page.locator('[data-template-update=keep]').click();await page.locator('[data-workout-finish=done]').click();await page.waitForFunction(()=>workoutOutbox().length===0);assert.equal(await page.evaluate(()=>data.workouts.length),1);
  assert.equal(await page.evaluate(()=>data.workouts[0].sets[0].set_type),'warmup');assert.equal(await page.evaluate(()=>data.workouts[0].sets[1].rpe),8);assert.ok(await page.evaluate(()=>data.workouts[0].sets[1].superset_id));
  // Program breakdown is behind one disclosure and reflects only actually finished sets.
  await page.getByRole('button',{name:'Train',exact:true}).click();await page.locator('[data-program=detail]').first().click();await page.locator('.program-volume > summary').click();assert.match(await page.locator('.program-volume').innerText(),/Chest/);await page.screenshot({path:`/tmp/sunday-program-volume-${engine.name()}.png`});

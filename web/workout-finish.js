@@ -41,10 +41,10 @@ function workoutRecordBadge(record){
  const label={weight:'Weight',volume:'Volume',e1rm:'Est. 1RM',reps:'Reps'}[record.metric],value=record.metric==='reps'?num(record.value):weightText(record.value,'lb');
  return `<span class="workout-pr" role="img" aria-label="${E(label+' personal record: '+value)}"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="7" r="4.5"/><path d="m6.5 11-1 6 4.5-2 4.5 2-1-6"/></svg><span>${label} PR <span class="workout-pr-value">${E(value)}</span></span></span>`;
 }
-function showWorkoutFinish(summary,offer){
- const account=data.account.id,records=summary.exercises.filter(g=>g.records.length),minutes=Math.floor(summary.seconds/60),duration=minutes+':'+String(summary.seconds%60).padStart(2,'0');
+function showWorkoutFinish(summary){
+ const records=summary.exercises.filter(g=>g.records.length),minutes=Math.floor(summary.seconds/60),duration=minutes+':'+String(summary.seconds%60).padStart(2,'0');
  modal('Workout complete',`<section class="workout-finish"><h3>${E(summary.activity)}</h3><dl class="workout-finish-totals"><div><dt>Time</dt><dd>${duration}</dd></div><div><dt>Sets</dt><dd>${summary.sets}</dd></div>${summary.volume>0?`<div><dt>Working volume</dt><dd>${E(weightText(summary.volume,'lb'))}</dd></div>`:''}</dl>${records.length?`<section class="workout-finish-records" aria-label="Personal records">${records.map(g=>`<div class="workout-finish-exercise"><h4>${E(g.name)}</h4><div class="workout-pr-list">${g.records.map(workoutRecordBadge).join('')}</div></div>`).join('')}</section>`:''}${!navigator.onLine?'<span class="workout-finish-sync" role="status">Saved offline</span>':''}<footer><button type="button" class="btn small" data-workout-finish="done">Done</button></footer></section>`);
  const dialog=$('#modal');dialog.classList.add('workout-finish-sheet');
- dialog.addEventListener('close',()=>{dialog.classList.remove('workout-finish-sheet');if(data?.account.id===account)showTemplateUpdate(offer)},{once:true});
+ dialog.addEventListener('close',()=>dialog.classList.remove('workout-finish-sheet'),{once:true});
 }
 document.addEventListener('click',event=>{if(event.target.closest('[data-workout-finish="done"]'))closeDialog($('#modal'))});

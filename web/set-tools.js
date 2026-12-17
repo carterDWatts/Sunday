@@ -93,51 +93,46 @@ function templateChanges(w){
  return changed.length?changed:['Set order'];
 }
 const workoutValueFields=['weight','weight_unit','reps','duration_seconds','distance','distance_unit'];
-function templateValueChanges(w){
+function matchingTemplateSets(w){
  const baseline=w.template_baseline?.sets||[],byId=new Map(baseline.map(row=>[row.client_set_id,row]));
- let matched=false,changed=false;
  const slots=workoutSetSlots(baseline,false);
- for(const row of workoutSetSlots(w.sets,false)){
-  if(!row.completed||row.swap_for_set)continue;
+ return workoutSetSlots(w.sets,false).filter(row=>{
+  if(row.swap_for_set)return false;
   const prior=byId.get(row.client_set_id)||slots.find(s=>!s.client_set_id&&workoutExerciseKey(s)===workoutExerciseKey(row)&&isWorkoutWarmup(s)===isWorkoutWarmup(row)&&s.performance_set_index===row.performance_set_index);
-  if(!prior||(prior.movement_id||prior.exercise)!==(row.movement_id||row.exercise)||isWorkoutWarmup(prior)!==isWorkoutWarmup(row))continue;
-  matched=true;
-  if(workoutValueFields.some(k=>row[k]!=null&&row[k]!==prior[k]))changed=true;
- }
- return {matched,changed};
+  return prior&&(prior.movement_id||prior.exercise)===(row.movement_id||row.exercise)&&isWorkoutWarmup(prior)===isWorkoutWarmup(row);
+ });
 }
 function templateUpdateOffer(w){
- if(!w.routine_id||!w.template_baseline)return;
- const changes=templateChanges(w),values=templateValueChanges(w);
- if(!changes.length&&!values.changed)return;
- return {id:w.id,routine_id:w.routine_id,name:w.template_baseline.name,revision:w.template_revision,changes,values:values.matched,choice:'ask'};
+ // Completed performance already carries forward from workout history.
+ const changes=templateChanges(w);
+ if(!changes.length)return;
+ return {id:w.id,routine_id:w.routine_id,name:w.template_baseline.name,revision:w.template_revision,changes,values:matchingTemplateSets(w).some(s=>s.completed)};
 }
-function showTemplateUpdate(o){
+function chooseTemplateAtFinish(offer){
+ const option=(choice,label)=>`<button type="button" data-training="finish" data-id="${E(offer.id)}" data-template-update="${choice}"><span>${E(label)}</span></button>`;
+ const options=[option('update','Update template & values')];
+ if(offer.values)options.push(option('values','Update values only'));
+ options.push(option('keep','Keep template as is'));
+ actionMenu(offer.name,`<p class="action-menu-note">${E(offer.changes.join(' · '))}</p>${options.join('')}`);
+ $('#action-sheet .action-sheet-cancel').textContent='Back to workout';
+}
+// A backdrop tap or Escape cannot silently select an outcome. Back to workout
+// leaves the session active and asks again on the next Finish.
+document.addEventListener('cancel',event=>{
+ if(event.target.id==='action-sheet'&&event.target.querySelector('[data-template-update][data-training="finish"]'))event.preventDefault();
+},true);
+function showTemplateSync(o){
  if(!o)return;
  const account=data.account.id;
- const note=o.choice==='conflict'?o.error:o.choice==='update'?'Saved on this device · Sync pending':o.changes.join(' · ');
- const option=(choice,label)=>`<button type="button" data-menu-stay data-template-update="${choice}"><span>${E(label)}</span></button>`;
- const options=[];
- if(o.choice==='ask'){
-  if(o.changes.length)options.push(option('update','Update template & values'));
-  if(o.values!==false)options.push(option('values','Update values only'));
- }
- options.push(o.choice==='update'?option('retry','Retry sync'):option('keep','Keep template as is'));
- actionMenu(o.name,`${note?`<p class="action-menu-note">${E(note)}</p>`:''}${options.join('')}`);
+ const retry=o.choice==='update',note=retry?'Saved on this device · Sync pending':o.error;
+ actionMenu(o.name,`<p class="action-menu-note">${E(note)}</p><button type="button" data-menu-stay data-template-update="${retry?'retry':'keep'}"><span>${retry?'Retry sync':'Keep template as is'}</span></button>`);
  const sheet=$('#action-sheet');
- if(o.choice==='ask')sheet.querySelector('.action-sheet-cancel').remove();
- for(const button of sheet.querySelectorAll('[data-template-update]'))button.addEventListener('click',()=>{
+ sheet.querySelector('[data-template-update]').addEventListener('click',()=>{
   if(data?.account.id!==account){closeDialog(sheet);return}
-  const choice=button.dataset.templateUpdate;
-  if(choice==='retry'){closeDialog(sheet);void flushOfflineWorkouts();return}
-  const save=choice==='values'||choice==='update';
-  try{
-   if(save)writeTemplateUpdate({...o,choice:'update',scope:choice==='values'?'values':'template'},account);
-   else if(o.choice==='conflict')writeTemplateUpdate({...o,choice:'keep'},account);
-  }catch{toast('Couldn’t save that choice. Please try again.',true);return}
-  closeDialog(sheet);
-  if(save||o.choice==='conflict')redrawTraining();
-  if(save){toast(navigator.onLine?'Updating template…':'Template will update when connected.');void flushOfflineWorkouts()}
+  if(retry){closeDialog(sheet);void flushOfflineWorkouts();return}
+  try{writeTemplateUpdate({...o,choice:'keep'},account)}
+  catch{toast('Couldn’t save that choice. Please try again.',true);return}
+  closeDialog(sheet);redrawTraining();
  });
 }
 function templateUpdateStatus(){
@@ -160,5 +155,5 @@ async function flushTemplateUpdates(account){for(const offer of templateUpdates(
 document.addEventListener('click',e=>{
  if(!e.target.closest('[data-template-update="open"]')||!data)return;
  const pending=templateUpdates();
- showTemplateUpdate(pending.find(o=>o.choice==='conflict')||pending[0]);
+ showTemplateSync(pending.find(o=>o.choice==='conflict')||pending[0]);
 });
