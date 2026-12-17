@@ -42,7 +42,20 @@ const dateLabel=d=>new Date(d+'T12:00:00').toLocaleDateString('en-US',{weekday:'
 let toastTimer;const quickLogs=new Map(),removedPlans=new Map();
 let stateEpoch=0,stateLoadedAt=0,navigationRefresh=null;const pagePositions=new Map();
 function toast(t,error=false,undoId=null,undoAction='undo-meal'){clearTimeout(toastTimer);$('#toast').innerHTML=`<span>${E(t)}</span>${undoId?btn('Undo',undoAction,undoId,'small toast-undo'):''}`;$('#toast').className='visible'+(error?' error':'');toastTimer=setTimeout(()=>$('#toast').className='',undoId?15000:6500)}
-async function request(path,body){const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),10000);let r,j;try{r=await fetch(path,body===undefined?{credentials:'same-origin',signal:controller.signal}:{method:'POST',credentials:'same-origin',signal:controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});j=await r.json()}finally{clearTimeout(timeout)};if(!r.ok){const e=new Error(j.error||'Could not connect');e.status=r.status;e.confirmed=r.status<500;throw e}return j}
+async function request(path,body,etag){
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),10000);
+ try{
+  const options={credentials:'same-origin',signal:controller.signal};
+  if(body!==undefined)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  else if(etag)options.headers={'If-None-Match':etag};
+  const r=await fetch(path,options);
+  if(etag&&r.status===304)return null;
+  const j=await r.json();
+  if(!r.ok){const e=new Error(j.error||'Could not connect');e.status=r.status;e.confirmed=r.status<500;throw e}
+  if(path==='/api/chat')j.etag=r.headers?.get?.('ETag');
+  return j;
+ }finally{clearTimeout(timeout)}
+}
 async function action(action,args={},write=true){if(!navigator.onLine)throw new Error('Reconnect before saving. Nothing has been queued.');if(!write)return (await request('/api/action',{action,args})).result;
  stateEpoch++;stateLoadedAt=0;
  const stored=sessionStorage.getItem('sunday-pending');let p=stored?JSON.parse(stored):null;
@@ -52,6 +65,10 @@ async function action(action,args={},write=true){if(!navigator.onLine)throw new 
 function adoptState(fresh,fromCache=false){
  if(data&&data.account.id!==fresh.account.id){chatStateNeedsRefresh=false;run=null;chatState={enabled:false,turns:[]};chatDraft='';chatEditing=null;sessionStorage.removeItem('sunday-pending');workoutMonth=null;workoutDay=null;pagePositions.clear();workoutSheetExpanded=false;workoutSheetScroll=0}
  data=overlayOfflineWorkouts(fresh);
+ if(typeof fresh.chat_enabled==='boolean'&&fresh.chat_enabled!==chatState.enabled){
+  chatState.enabled=fresh.chat_enabled;
+  delete chatState.etag;
+ }
  const openWeek=$('#modal[open] #target-week');
  if(openWeek){
   if(openWeek.dataset.account===data.account.id)showTargetWeek(openWeek.dataset.start);
@@ -101,10 +118,25 @@ async function refresh(openingOptions=null){
   }
   return chat;
  });
- let fresh,chat;
- try{[fresh,chat]=await Promise.all([request('/api/state'),loadChat])}
+ let fresh,chat,openingTimer;
+ const dashboard=Promise.all([request('/api/state'),openingOptions]).then(([state])=>{
+  // Keep the composer usable if history is slower than the signed-in dashboard.
+  if(openingOptions&&wantsChat&&!nativeBrowserLogin&&!data&&epoch===stateEpoch){
+   openingTimer=setTimeout(()=>{
+    if(data||epoch!==stateEpoch||pendingChatOpen)return;
+    adoptState(state);
+    chatOutbox().forEach(addQueuedChatTurn);
+    render();
+   },400);
+  }
+  return state;
+ });
+ try{[fresh,chat]=await Promise.all([dashboard,loadChat.catch(error=>{
+  if(error.status===401||error.status===403)throw error;
+  return null;
+ })])}
  catch(error){if(epoch===stateEpoch)stateEpoch++;throw error}
- finally{if(openingChat?.epoch===epoch)openingChat=null}
+ finally{clearTimeout(openingTimer);if(openingChat?.epoch===epoch)openingChat=null}
  if(epoch!==stateEpoch)return;
  if(nativeBrowserLogin){location.replace('/auth/native/finish');return}
  if(pendingChatOpen?.account===fresh.account.id)selectNotificationChat();
@@ -115,7 +147,7 @@ async function refresh(openingOptions=null){
   if(!alreadyShown)adoptChatHistory(chat,chatSequence);
   // The parallel dashboard read may predate a save already visible in the early conversation.
   else if(openingOptions&&chat.turns.some(turn=>turn.saved))chatStateNeedsRefresh=true;
- }
+ }else if(!chat&&wantsChat)chatOutbox().forEach(addQueuedChatTurn);
  const editing=alreadyShown&&($('#modal')?.open||(view!=='chat'&&document.querySelector('.main :is(input,textarea,select):focus')));
  if(!editing)render();
  if(chatStateNeedsRefresh)await refreshChatSavedState();
@@ -722,7 +754,7 @@ function chatView(){
  const current=chatState.turns.find(t=>t.status==='pending')||chatState.turns.find(t=>t.status==='queued');
  const responding=current&&(!current.local||current.accepted);
  const avatarTurn=(responding&&current)||chatState.turns.findLast(t=>t.status==='complete')||chatState.turns.at(-1);
- return `<div class="chat-workspace ${mealReferenceOpen?'reference-open':''}"><div class="chat-layout">${!chatState.enabled?'<p class="notice">Assistant not connected.</p>':''}<section class="chat-thread" aria-label="Conversation" aria-live="polite" aria-busy="${chatSending}">${chatState.turns.length?chatState.turns.map(t=>`<article class="chat-turn" data-turn-id="${E(t.id)}" data-status="${E(t.status)}">${chatUserMessage(t,current)}<div class="chat-assistant"><span class="sr-only">Sunday</span><div class="chat-markdown">${['pending','queued','cancelled'].includes(t.status)?'':chatMarkdown(t.status==='failed'?(t.delivery_error||t.assistant||'Sunday couldn’t finish this reply. Your message is available to edit or retry.'):t.assistant,t.proposal?.args?.meals?[]:t.meal_cards||[],recipes)}</div>${t.connect_bodyspec && t===chatState.turns.at(-1) ? window.sundayBodySpec?.chatButton(t)||'' : ''}${t.status==='failed'||t.save_error?chatFailureControls(t):''}${t.workout_cards?.length?`<div class="chat-workout-cards">${t.workout_cards.map(w=>workoutSummary({...w,date:w.day})).join('')}</div>`:''}${showChatProposal(t)?`<div class="chat-proposal ${t.proposal.action==='workout_save'?'workout-proposal':''}">${proposalView(t.proposal)}${t.saved?'<p class="save-status">✓ Saved</p>':t.seq!==chatState.turns.at(-1).seq?'<p class="trailing-note">Earlier draft</p>':`${data.settings.chat_auto_save?'':btn(t.proposal.action==='grocery_plan'?'Save plan':t.proposal.action==='workout_save'?'Save workout':'Save this','chat-save',t.id)}`}</div>`:''}${t.shopping_list?`<details class="chat-shopping-list" open><summary>Saved recipe shopping list</summary>${t.shopping_list.items.map(i=>`<p><strong>${E(i.name)}</strong> · ${i.required?num(i.required)+' '+E(i.unit):E(i.unit)||'to taste'}${i.on_hand==null?' · stock unknown':''}</p>`).join('')}</details>`:''}${t.handoff?handoffView(t.handoff):''}${t===avatarTurn?`<div class="sunny-footer">${responding&&t===current?pendingReply():sunnyAvatar(t.status==='complete'?'idle':'still')}</div>`:''}</div></article>`).join(''):''}</section><div class="compose-wrap"><button type="button" class="chat-jump-bottom" aria-label="Scroll to latest message" title="Scroll to latest message" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></button><div class="compose-attachments">${chatEditing?`<div class="chat-editing"><span>Editing message</span><button type="button" data-chat-control="cancel-edit" aria-label="Cancel editing">×</button></div>`:''}${photoStrip(chatPhotos,true)}</div>${window.SundayVoice?.panel()||''}<form data-form="chat" class="chat-compose"><label class="sr-only" for="chat-message">Message Sunday</label><textarea id="chat-message" name="message" rows="1" maxlength="8000" placeholder="Message Sunday…">${E(chatDraft)}</textarea><label class="photo-button" title="Attach a file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg><input id="chat-photos" type="file" accept="image/*,application/pdf,.pdf" multiple aria-label="Attach a file" ${chatUploading?'disabled':''}></label>${window.SundayVoice?.button()||''}<button class="btn send-button" aria-label="Send message" ${!chatState.enabled||chatUploading?'disabled':''}>↑</button></form></div></div>${mealReferenceView()}</div>`}
+ return `<div class="chat-workspace ${mealReferenceOpen?'reference-open':''}"><div class="chat-layout">${!chatState.enabled?'<p class="notice">'+(chatState.account_id||data.chat_enabled===false?'Assistant not connected.':'Connecting…')+'</p>':''}<section class="chat-thread" aria-label="Conversation" aria-live="polite" aria-busy="${chatSending}">${chatState.turns.length?chatState.turns.map(t=>`<article class="chat-turn" data-turn-id="${E(t.id)}" data-status="${E(t.status)}">${chatUserMessage(t,current)}<div class="chat-assistant"><span class="sr-only">Sunday</span><div class="chat-markdown">${['pending','queued','cancelled'].includes(t.status)?'':chatMarkdown(t.status==='failed'?(t.delivery_error||t.assistant||'Sunday couldn’t finish this reply. Your message is available to edit or retry.'):t.assistant,t.proposal?.args?.meals?[]:t.meal_cards||[],recipes)}</div>${t.connect_bodyspec && t===chatState.turns.at(-1) ? window.sundayBodySpec?.chatButton(t)||'' : ''}${t.status==='failed'||t.save_error?chatFailureControls(t):''}${t.workout_cards?.length?`<div class="chat-workout-cards">${t.workout_cards.map(w=>workoutSummary({...w,date:w.day})).join('')}</div>`:''}${showChatProposal(t)?`<div class="chat-proposal ${t.proposal.action==='workout_save'?'workout-proposal':''}">${proposalView(t.proposal)}${t.saved?'<p class="save-status">✓ Saved</p>':t.seq!==chatState.turns.at(-1).seq?'<p class="trailing-note">Earlier draft</p>':`${data.settings.chat_auto_save?'':btn(t.proposal.action==='grocery_plan'?'Save plan':t.proposal.action==='workout_save'?'Save workout':'Save this','chat-save',t.id)}`}</div>`:''}${t.shopping_list?`<details class="chat-shopping-list" open><summary>Saved recipe shopping list</summary>${t.shopping_list.items.map(i=>`<p><strong>${E(i.name)}</strong> · ${i.required?num(i.required)+' '+E(i.unit):E(i.unit)||'to taste'}${i.on_hand==null?' · stock unknown':''}</p>`).join('')}</details>`:''}${t.handoff?handoffView(t.handoff):''}${t===avatarTurn?`<div class="sunny-footer">${responding&&t===current?pendingReply():sunnyAvatar(t.status==='complete'?'idle':'still')}</div>`:''}</div></article>`).join(''):''}</section><div class="compose-wrap"><button type="button" class="chat-jump-bottom" aria-label="Scroll to latest message" title="Scroll to latest message" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></button><div class="compose-attachments">${chatEditing?`<div class="chat-editing"><span>Editing message</span><button type="button" data-chat-control="cancel-edit" aria-label="Cancel editing">×</button></div>`:''}${photoStrip(chatPhotos,true)}</div>${window.SundayVoice?.panel()||''}<form data-form="chat" class="chat-compose"><label class="sr-only" for="chat-message">Message Sunday</label><textarea id="chat-message" name="message" rows="1" maxlength="8000" placeholder="Message Sunday…">${E(chatDraft)}</textarea><label class="photo-button" title="Attach a file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg><input id="chat-photos" type="file" accept="image/*,application/pdf,.pdf" multiple aria-label="Attach a file" ${chatUploading?'disabled':''}></label>${window.SundayVoice?.button()||''}<button class="btn send-button" aria-label="Send message" ${!chatState.enabled||chatUploading?'disabled':''}>↑</button></form></div></div>${mealReferenceView()}</div>`}
 function accountLink(label,id){return `<button type="button" class="settings-link" data-action="nav" data-id="${id}"><span>${label}</span><span aria-hidden="true">›</span></button>`}
 function accountConnections(){
  const rows=(window.sundayStrava?.accountRow(data.strava)||'')+(window.sundayBodySpec?.accountRow(data.bodyspec)||'');
@@ -954,7 +986,14 @@ function adoptChatHistory(fresh,sequence,checkSaved=true){
  const previous=new Map(chatState.turns.map(t=>[t.id,t]));
  if(checkSaved&&fresh.turns.some(t=>(t.saved&&!previous.get(t.id)?.saved)||(t.connect_bodyspec&&!previous.get(t.id)?.connect_bodyspec))){chatStateNeedsRefresh=true;stateLoadedAt=0;stateEpoch++}
  const turns=fresh.turns.map(t=>{const old=previous.get(t.id);previous.delete(t.id);return old&&!old.save_error&&['complete','cancelled'].includes(old.status)&&['pending','queued'].includes(t.status)?old:t});
- turns.push(...previous.values());turns.sort((a,b)=>(a.seq||0)-(b.seq||0));
+ // A send can precede the first history download. Keep it after the older replies
+ // until the server assigns its sequence number.
+ let last=turns.reduce((n,t)=>Math.max(n,t.seq||0),0);
+ for(const turn of previous.values()){
+  if(turn.local&&turn.status==='queued')turns.push({...turn,seq:++last});
+  else turns.push(turn);
+ }
+ turns.sort((a,b)=>(a.seq||0)-(b.seq||0));
  const queued=chatOutbox().filter(r=>r.cancelRequested?!fresh.turns.some(t=>t.id===r.request_id&&['cancelled','complete'].includes(t.status)):!fresh.turns.some(t=>t.id===r.request_id));
  saveChatOutbox(queued);
  const before=JSON.stringify(chatState);chatState={...fresh,turns};queued.forEach(addQueuedChatTurn);
@@ -965,7 +1004,8 @@ async function sendQueuedChat(req,account){
  if(req.accepted&&!req.cancelRequested)return;
  if(chatSends.has(sendKey))return chatSends.get(sendKey);
  const sending=(async()=>{
-  const result=await request(req.cancelRequested?'/api/chat/cancel':'/api/chat/send',req.cancelRequested?{request_id:req.request_id}:{request_id:req.request_id,message:req.message,attachment_ids:req.attachment_ids||[],...(req.chat_context?{chat_context:req.chat_context}:{}),...(req.edit_of?{edit_of:req.edit_of}:{})});
+  const id={account_id:account,request_id:req.request_id};
+  const result=await request(req.cancelRequested?'/api/chat/cancel':'/api/chat/send',req.cancelRequested?id:{...id,message:req.message,attachment_ids:req.attachment_ids||[],...(req.chat_context?{chat_context:req.chat_context}:{}),...(req.edit_of?{edit_of:req.edit_of}:{})});
   const rows=chatOutbox(account),entry=rows.find(r=>r.request_id===req.request_id);
   if(entry){if(req.cancelRequested||result.status==='cancelled')saveChatOutbox(rows.filter(r=>r!==entry),account);else{entry.accepted=true;saveChatOutbox(rows,account)}}
   if(data?.account.id===account){const turn=chatState.turns.find(t=>t.id===req.request_id);if(turn){turn.accepted=true;if(result.status==='cancelled')turn.status='cancelled'}}
@@ -996,7 +1036,7 @@ async function stopChatTurn(turn){
  const rows=chatOutbox(account);let req=rows.find(r=>r.request_id===turn.id);
  if(!req){req={request_id:turn.id,message:turn.user,attachment_ids:turn.attachment_ids||[],accepted:true};rows.push(req)}
  req.cancelRequested=true;saveChatOutbox(rows,account);
- const result=await request('/api/chat/cancel',{request_id:turn.id});
+ const result=await request('/api/chat/cancel',{account_id:account,request_id:turn.id});
  if(data?.account.id!==account)return;
  saveChatOutbox(chatOutbox(account).filter(r=>r.request_id!==turn.id),account);
  turn.status=result.status;turn.local=false;
@@ -1040,8 +1080,10 @@ let currentChatRead=null;
 function readCurrentChat(account){
  if(currentChatRead?.account===account)return currentChatRead.promise;
  const sequence=++chatReadSequence;
- const promise=request('/api/chat').then(history=>{
-  if(data?.account.id!==account||(history.account_id&&history.account_id!==account))return false;
+ const etag=chatState.account_id===account&&!chatOutbox(account).length?chatState.etag:null;
+ const promise=request('/api/chat',undefined,etag).then(history=>{
+  if(data?.account.id!==account||(history?.account_id&&history.account_id!==account))return false;
+  if(!history){focusNotificationReply();return true}
   const changed=adoptChatHistory(history,sequence);
   if(changed&&view==='chat')render();else focusNotificationReply();
   return true;
@@ -1053,9 +1095,13 @@ async function syncChat(){
  if(!data||document.hidden||chatPollBusy||(view!=='chat'&&!chatStateNeedsRefresh&&!chatState.turns.some(t=>['pending','queued'].includes(t.status))&&!chatOutbox().length))return;
  chatPollBusy=true;const account=data.account.id;
  try{
+  // Retry delivery independently of history. The server checks the account on both writes.
+  if(chatState.enabled&&chatOutbox(account).some(r=>!r.accepted||r.cancelRequested)){
+   await flushChatOutbox(account).catch(()=>{});
+   if(data?.account.id!==account)return;
+  }
   if(!await readCurrentChat(account))return;
   chatNotificationCommand('status');
-  await flushChatOutbox(account);
   if(data?.account.id!==account)return;
   await refreshChatSavedState();
   void markChatRead();

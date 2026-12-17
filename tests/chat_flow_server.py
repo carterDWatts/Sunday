@@ -22,8 +22,9 @@ def main():
     store=Store(Path(temp.name)/'health.sqlite')
     server=make_server(store,'127.0.0.1',args.port,'http://127.0.0.1:'+str(args.port),'test',dev=True)
     Chat.connection=lambda self:{'name':'Synthetic chat'}
-    gates={};sessions={};failed_once=set();offline_accounts=set()
+    gates={};sessions={};failed_once=set();offline_accounts=set();history_outages=set()
     def model(self,messages,images=None):
+        history_outages.discard(self.account_id)
         message=messages[-1]['content']
         if message.startswith('Timeout once ') and message not in failed_once:
             failed_once.add(message)
@@ -50,6 +51,8 @@ def main():
             parsed=urlsplit(self.path);q=parse_qs(parsed.query)
             if parsed.path in ('/api/chat', '/api/state'):
                 account = server.auth.account(self.session())
+                if parsed.path=='/api/chat' and account and account['id'] in history_outages:
+                    return self.send(503, {'error':'Synthetic history outage until first send'})
                 if account and account['id'] in offline_accounts:
                     return self.send(503, {'error': 'Synthetic offline notification test'})
             if parsed.path=='/__test/start':
@@ -63,6 +66,8 @@ def main():
                     token=sessions[fixture]
                 else:token=server.auth.login({'token':server.auth.issue('pair')},'pair')
                 account_store=server.auth.user_store(token)
+                if fixture and fixture.startswith('history-outage-'):
+                    history_outages.add(server.auth.account(token)['id'])
                 account_store.dispatch('settings',{'request_id':str(time.time()),'theme':q.get('theme',['sunday'])[0]})
                 if fixture=='native-push':
                     with account_store.connection() as db:

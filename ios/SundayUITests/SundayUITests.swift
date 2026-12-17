@@ -164,6 +164,26 @@ final class SundayUITests: XCTestCase {
     }
 
     @MainActor
+    func testChatSendDuringHistoryOutage() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let fixture = "history-outage-" + UUID().uuidString.prefix(8).lowercased()
+        app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18869/__test/start?test=\(fixture)&theme=evil-winter"
+        app.launch()
+        let input = app.webViews.textViews.firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts["Assistant not connected."].exists)
+        input.tap()
+        input.typeText("Connection check")
+        let send = app.buttons["Send message"]
+        XCTAssertTrue(send.isEnabled)
+        send.tap()
+        let reply = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Reply: Connection check"))
+        XCTAssertTrue(reply.firstMatch.waitForExistence(timeout: 12))
+        XCTAssertEqual(reply.count, 1)
+    }
+
+    @MainActor
     func testComposerWhileChatUnavailable() {
         continueAfterFailure = false
         let app = XCUIApplication()

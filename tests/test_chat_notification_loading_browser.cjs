@@ -50,7 +50,8 @@ const assert = require('node:assert/strict');
       let releaseChat;
       const chatGate = new Promise(resolve => { releaseChat = resolve; });
       await page.route('**/api/chat', async route => {
-        const original = await route.fetch();
+        // The mock is about to append a new reply, so it needs a body even on an unchanged poll.
+        const original = await route.fetch({headers:{...route.request().headers(),'if-none-match':''}});
         const history = await original.json();
         await chatGate;
         history.turns.push({id:'new-reply',seq:2,user:'New question',assistant:'New reply',status:'complete'});
