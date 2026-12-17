@@ -1,11 +1,13 @@
 # Sunday development handoff
 
-Updated for source version 0.9.41 (67), web shell v257.
+Updated for source version 0.9.42 (68), web shell v258.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
 
 ## Product and architecture
+
+Chat availability is included in the signed-in dashboard. The composer and account-specific outbox can work while chat history loads or retries. Chat polls use a private, account-specific ETag and return 304 when unchanged. Run the chat connection browser test against `tests/chat_flow_server.py` on port 18799 and the iOS history outage test on port 18869.
 
 The Mac is the integration/release owner. Server work must be committed and pushed
 on branches, brought into main, and tested in the iOS WebView here before the

@@ -1,0 +1,1 @@
+Send messages while earlier replies load. Sunday retries interrupted sends and skips downloading unchanged chat history.
