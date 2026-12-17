@@ -122,21 +122,31 @@ let libraryBusy=false,libraryRearranging=false;
 function templateSignature(r){return JSON.stringify({name:(r.name||'').trim(),sets:(r.sets||[]).map(s=>({exercise:s.exercise,movement_id:s.movement_id||null,tracking_type:s.tracking_type||'weight_reps',weight:s.weight??null,reps:s.reps??null,weight_unit:s.weight_unit||'lb',rest_seconds:s.rest_seconds??120,rep_range:s.rep_range||null,set_type:s.set_type||'normal',superset_id:s.superset_id||null,rpe:s.rpe??null,duration_seconds:s.duration_seconds??null,distance:s.distance??null,distance_unit:s.distance_unit||'mi'}))})}
 function readTemplateDraft(){let draft;try{draft=JSON.parse(localStorage.getItem(templateDraftKey()))}catch{}if(!draft)return null;const signature=templateSignature(draft),saved=data.training?.routines||[];if((!draft.name?.trim()&&!draft.sets?.length)||draft._baseline===signature||saved.some(r=>(r.id===draft.id||(!draft.id&&r.name===draft.name))&&templateSignature(r)===signature)){localStorage.removeItem(templateDraftKey());return null}return draft}
 function workoutLibrary(){const routines=data.training?.routines||[],layout=structuredClone(data.training?.library||{revision:0,folders:[{id:'workouts',name:'Workouts',routine_ids:[]}]}),seen=new Set();for(const f of layout.folders)f.routine_ids=f.routine_ids.filter(id=>routines.some(r=>r.id===id)&&!seen.has(id)&&seen.add(id));if(!layout.folders.length)layout.folders.push({id:'workouts',name:'Workouts',routine_ids:[]});layout.folders[0].routine_ids.push(...routines.filter(r=>!seen.has(r.id)).map(r=>r.id));return layout}
-function workoutTemplateTile(r){const groups=new Set(r.sets.map(s=>s.exercise_group||s.exercise));return `<article class="template-card workout-template" data-routine-tile="${E(r.id)}"><button class="workout-template-main" data-library="preview" data-id="${E(r.id)}"><strong>${E(r.name)}</strong><span>${E([...new Set(r.sets.map(s=>s.exercise))].join(', '))}</span><small>${groups.size} exercises · ${r.sets.length} sets</small></button><button class="workout-template-edit" data-library="options" data-id="${E(r.id)}" aria-label="Options for ${E(r.name)}">•••</button>${libraryRearranging?`<button class="template-drag-handle" aria-label="Drag ${E(r.name)}" data-drag-template="${E(r.id)}">⠿</button>`:''}</article>`}
+function workoutPreviewSets(sets){return sets.filter(row=>!isWorkoutWarmup(row))}
+function workoutTemplateTile(r){
+ const sets=workoutPreviewSets(r.sets),groups=liveGroups({sets});
+ return `<article class="template-card workout-template" data-routine-tile="${E(r.id)}"><button class="workout-template-main" data-library="preview" data-id="${E(r.id)}"><strong>${E(r.name)}</strong><span>${E([...new Set(groups.map(g=>g.name))].join(', '))}</span><small>${groups.length} ${groups.length===1?'exercise':'exercises'} · ${sets.length} ${sets.length===1?'set':'sets'}</small></button><button class="workout-template-edit" data-library="options" data-id="${E(r.id)}" aria-label="Options for ${E(r.name)}">•••</button>${libraryRearranging?`<button class="template-drag-handle" aria-label="Drag ${E(r.name)}" data-drag-template="${E(r.id)}">⠿</button>`:''}</article>`
+}
 function templateHome(){const draft=readTemplateDraft(),layout=workoutLibrary();return `<section class="template-home workout-library ${libraryRearranging?'is-rearranging':''}"><button class="template-add-exercises workout-quick-start" data-training="start">+ Start empty workout</button>${offlineSyncStatus()}${templateUpdateStatus()}${programHome()}<div class="template-list-head"><h2>My workouts</h2><div class="library-tools"><button class="text-btn" data-training="new-routine">+ Template</button><button class="text-btn folder-new" data-library="new-folder" aria-label="New folder">${folderIcon}</button><button class="text-btn" data-library="rearrange">${libraryRearranging?'Done':'Arrange'}</button></div></div>${draft?`<div class="template-draft"><button data-template="resume">Resume ${draft.id?'changes to':'draft:'} <strong>${E(draft.name||'Untitled workout')}</strong></button><button data-library="discard-draft" aria-label="Discard unsaved draft">×</button></div>`:''}${layout.folders.map(f=>`<section class="workout-folder" data-folder="${E(f.id)}"><header><h3>${folderIcon}<span>${E(f.name)} <small>(${f.routine_ids.length})</small></span></h3><button data-library="folder-options" data-id="${E(f.id)}" aria-label="Options for folder ${E(f.name)}">•••</button></header><div class="template-grid">${f.routine_ids.map(id=>workoutTemplateTile(data.training.routines.find(r=>r.id===id))).join('')}</div>${!f.routine_ids.length?'<p class="folder-empty">Move a workout here</p>':''}</section>`).join('')}</section>`}
 async function saveWorkoutLibrary(layout){if(libraryBusy)return;libraryBusy=true;const previous=data.training.library;data.training.library=layout;redrawTraining();try{const result=await action('training_library',{folders:layout.folders,expected_revision:layout.revision});data.training.library=result;redrawTraining()}catch(e){data.training.library=previous;toast(e.message,true);redrawTraining()}finally{libraryBusy=false}}
 function moveLibraryTemplate(id,folderId,beforeId=null){const layout=workoutLibrary();const destination=layout.folders.find(f=>f.id===folderId);if(!destination||beforeId===id)return;for(const f of layout.folders)f.routine_ids=f.routine_ids.filter(x=>x!==id);const index=destination.routine_ids.indexOf(beforeId);destination.routine_ids.splice(index<0?destination.routine_ids.length:index,0,id);return saveWorkoutLibrary(layout)}
-function workoutPreviewDetails(sets){
- const rows=sets.map(s=>s.row),count=rows.length+' '+(rows.length===1?'set':'sets');
+function workoutPreviewValues(rows){
  const loads=rows.map(s=>weightText(s.weight,s.weight_unit));
  if(loads.every(load=>load===loads[0])){
   const reps=rows.map(s=>num(s.reps));
   const hasReps=rows.some(s=>s.reps!=null);
   const summary=hasReps&&(reps.every(r=>r===reps[0])?reps[0]:reps.join(' / '));
   const detail=summary?(loads[0]?loads[0]+' × '+summary:summary+' reps'):loads[0];
-  return E(detail?count+' · '+detail:count);
+  return E(detail);
  }
- return count+rows.map(s=>` <span>· ${E(workoutLoadText(s)||'—')}</span>`).join('');
+ return rows.map((s,i)=>`<span>${i?'· ':''}${E(workoutLoadText(s)||'—')}</span>`).join(' ');
+}
+function workoutPreviewExercise(group){
+ const rows=group.sets.map(s=>s.row),range=rows[0].rep_range;
+ const count=rows.length+(rows.length===1?' working set':' working sets');
+ const target=range?(range.min===range.max?num(range.min):num(range.min)+'–'+num(range.max))+(range.max===1?' rep':' reps'):'';
+ const values=workoutPreviewValues(rows);
+ return `<section><h3>${E(group.name)}</h3><p class="preview-target">${count}${target?' · '+E(target):''}</p>${values?`<p class="preview-values">${values}</p>`:''}</section>`;
 }
 function previewWorkout(id,pathId=null,plannedId=null){
  if(!pathId&&!plannedId){
@@ -144,8 +154,8 @@ function previewWorkout(id,pathId=null,plannedId=null){
   if(node?.paths?.filter(p=>p.steps[0].routine_id===id).length>1){programPathPicker();return}
  }
  if(!data.training.routines.some(r=>r.id===id))return;
- const start=workoutStartingSets(id),groups=liveGroups(start);
- modal(start.routine.name,`<div class="workout-preview">${groups.map(g=>`<section><h3>${E(g.name)}</h3><p>${workoutPreviewDetails(g.sets)}</p></section>`).join('')}<button class="btn preview-start" data-planned="${E(plannedId||'')}" data-path-id="${E(pathId||'')}" data-training="start" data-id="${E(id)}">Start workout</button></div>`);
+ const start=workoutStartingSets(id),groups=liveGroups({sets:workoutPreviewSets(start.sets)});
+ modal(start.routine.name,`<div class="workout-preview">${groups.map(workoutPreviewExercise).join('')}<button class="btn preview-start" data-planned="${E(plannedId||'')}" data-path-id="${E(pathId||'')}" data-training="start" data-id="${E(id)}">Start workout</button></div>`);
 }
 function libraryNameForm(folder=null){modal(folder?'Rename folder':'New folder',`<form id="library-name-form" data-folder-id="${E(folder?.id||'')}"><label class="field">Folder name<input name="name" maxlength="100" required autocomplete="off" value="${E(folder?.name||'')}"></label><button class="btn">${folder?'Save':'Create folder'}</button></form>`)}
 document.addEventListener('submit',async e=>{if(e.target.id!=='library-name-form')return;e.preventDefault();const name=new FormData(e.target).get('name').trim();if(!name)return;const layout=workoutLibrary(),id=e.target.dataset.folderId;if(id)layout.folders.find(f=>f.id===id).name=name;else layout.folders.push({id:uid(),name,routine_ids:[]});closeDialog($('#modal'));await saveWorkoutLibrary(layout)});

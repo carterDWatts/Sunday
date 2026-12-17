@@ -41,12 +41,15 @@ class Preview(Base):
   routines=[call('routine_save',id=rid,name=name,sets=[{'exercise':'Bench Press (Barbell)' if parse_qs(urlsplit(self.path).query).get('volume')==['1'] else 'Bench Press','weight':100,'weight_unit':'lb','reps':8,'rest_seconds':120}]) for rid,name in [('push','Push'),('pull','Pull'),('legs','Legs')]]
   if parse_qs(urlsplit(self.path).query).get('preview')==['1']:
    routines[0]=call('routine_save',id='push',name='Push',expected_revision=1,sets=[
-    dict(exercise=name,exercise_group=name,weight=w,weight_unit='lb',reps=r)
-    for name,values in [('Bench Press',[(135,10),(135,9),(135,8)]),
-                        ('Seated Row',[(120,12),(110,11),(100,10)]),
-                        ('Lateral Raise',[(16.25,10)]*3),
-                        ('Decline Crunch',[(0,12)])]
-    for w,r in values])
+    dict(exercise=name,exercise_group=name,weight=w,weight_unit='lb',reps=r,set_type=kind,
+         rep_range=dict(min=target[0],max=target[1],increment=5,unit='lb') if target else None)
+    for name,target,values in [
+     ('Bench Press',(8,12),[(45,15,'warmup'),(135,10,'normal'),(135,9,'normal'),(135,8,'normal')]),
+     ('Seated Row',(10,12),[(120,12,'normal'),(110,11,'normal'),(100,10,'drop')]),
+     ('Lateral Raise',None,[(16.25,10,'normal')]*3),
+     ('Decline Crunch',(12,12),[(0,12,'failure')]),
+     ('Band Pull Apart',None,[(5,20,'warmup')])]
+    for w,r,kind in values])
   if parse_qs(urlsplit(self.path).query).get('zero')==['1']:
    crunch=next(m for m in call('movements') if m['name']=='Decline Crunch')
    routines[0]=call('routine_save',id='push',name='Core',expected_revision=1,sets=[

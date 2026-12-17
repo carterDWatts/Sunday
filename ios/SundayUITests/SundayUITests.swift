@@ -752,24 +752,30 @@ final class SundayUITests: XCTestCase {
         continueAfterFailure = false
         for theme in ["sunday", "evil-winter"] {
             let app = XCUIApplication()
-            app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18866/__test/start?preview=1&theme=\(theme)"
+            app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18867/__test/start?preview=1&theme=\(theme)"
             app.launch()
             XCTAssertTrue(app.buttons["Train"].waitForExistence(timeout: 25))
             app.buttons["Train"].tap()
-            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Push")).firstMatch.tap()
+            let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Push")).firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 5))
+            XCTAssertTrue(card.label.contains("4 exercises · 10 sets"))
+            card.tap()
             XCTAssertTrue(app.buttons["Start workout"].waitForExistence(timeout: 5))
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "Compact workout preview in \(theme)"
             shot.lifetime = .keepAlways
             add(shot)
-            for text in ["135 lb × 10 / 9 / 8", "110 lb × 11", "16.25 lb × 10", "0 lb × 12"] {
+            for text in ["3 working sets · 8–12 reps", "135 lb × 10 / 9 / 8", "110 lb × 11", "16.25 lb × 10", "0 lb × 12"] {
                 XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists, text)
             }
+            XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "45 lb")).firstMatch.exists)
+            XCTAssertFalse(app.staticTexts["Band Pull Apart"].exists)
             app.buttons["Start workout"].tap()
-            let weight = app.textFields["Bench Press set 1 weight in lb"]
-            XCTAssertTrue(weight.waitForExistence(timeout: 5))
-            XCTAssertEqual(weight.value as? String, "135")
-            XCTAssertEqual(app.textFields["Bench Press set 1 reps"].value as? String, "10")
+            let warmup = app.textFields["Bench Press set 1 weight in lb"]
+            XCTAssertTrue(warmup.waitForExistence(timeout: 5))
+            XCTAssertEqual(warmup.value as? String, "45")
+            XCTAssertEqual(app.textFields["Bench Press set 2 weight in lb"].value as? String, "135")
+            XCTAssertEqual(app.textFields["Bench Press set 2 reps"].value as? String, "10")
             app.terminate()
         }
     }

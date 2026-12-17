@@ -1078,10 +1078,11 @@ dialog.strength-benchmark-dialog{width:min(360px,calc(100vw - 32px));max-height:
 #modal:has(.workout-preview) .modal-head{gap:8px;margin-bottom:6px;align-items:center}
 #modal:has(.workout-preview) .modal-head h2{font-size:17px;font-weight:var(--weight-heading);line-height:1.4;letter-spacing:-.2px}
 #modal:has(.workout-preview) .modal-close{flex:none;border-radius:50%;margin-right:-8px;font-size:21px;color:var(--muted)}
-.workout-preview section{padding:12px 0;border-bottom:0}
+.workout-preview section{padding:9px 0;border-bottom:0}
 .workout-preview section+section{border-top:1px solid color-mix(in srgb,var(--line) 55%,var(--paper))}
 .workout-preview h3{font-size:15px;line-height:1.4;margin-bottom:3px;letter-spacing:0;font-weight:var(--weight-body)}
-.workout-preview p{font-size:12px;line-height:1.5;color:var(--previous-ink,var(--muted))}
+.workout-preview p{font-size:12px;line-height:1.45;color:var(--previous-ink,var(--muted))}
+.workout-preview .preview-values{color:color-mix(in srgb,var(--ink) 75%,var(--paper))}
 .workout-preview p span{white-space:nowrap}
 .workout-preview .btn.preview-start{display:flex;width:auto;min-width:150px;min-height:44px;margin:16px 0 0 auto;padding:10px 20px;border-radius:22px;font-size:14px;font-weight:var(--weight-body)}
 /* A connected sequence with distinct alternative routes, shared by all program views. */

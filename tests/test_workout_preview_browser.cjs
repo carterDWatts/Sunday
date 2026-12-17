@@ -15,14 +15,19 @@ const base=process.env.SUNDAY_TEST_BASE||'http://127.0.0.1:18767';
     await page.getByRole('button',{name:'Train',exact:true}).click();
     const tile=page.locator('.workout-template-main[data-id=push]');
     const lines=page.locator('.workout-preview p');
+    const values=page.locator('.workout-preview .preview-values');
+    assert.equal(await tile.locator('small').textContent(),'4 exercises · 10 sets');
+    assert.ok(!(await tile.textContent()).includes('Band Pull Apart'));
     await tile.tap();
     await page.locator('.preview-start').waitFor();
+    assert.deepEqual(await page.locator('.workout-preview h3').allTextContents(),['Bench Press','Seated Row','Lateral Raise','Decline Crunch']);
     assert.deepEqual(await lines.allTextContents(),[
-     '3 sets · 135 lb × 10 / 9 / 8',
-     '3 sets · 120 lb × 12 · 110 lb × 11 · 100 lb × 10',
-     '3 sets · 16.25 lb × 10',
-     '1 set · 0 lb × 12'
+     '3 working sets · 8–12 reps','135 lb × 10 / 9 / 8',
+     '3 working sets · 10–12 reps','120 lb × 12 · 110 lb × 11 · 100 lb × 10',
+     '3 working sets','16.25 lb × 10',
+     '1 working set · 12 reps','0 lb × 12'
     ]);
+    assert.ok(await values.evaluateAll(els=>els.every(el=>el.getBoundingClientRect().top>=el.previousElementSibling.getBoundingClientRect().bottom)));
     assert.ok(await lines.evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth)));
     if(width===393)assert.ok(await lines.evaluateAll(els=>els.every(el=>el.offsetHeight<=parseFloat(getComputedStyle(el).lineHeight)+1)));
     await page.touchscreen.tap(5,5);
@@ -31,8 +36,8 @@ const base=process.env.SUNDAY_TEST_BASE||'http://127.0.0.1:18767';
 
     await page.evaluate(()=>{data.settings.unit_system='metric'});
     await tile.tap();
-    assert.equal(await lines.first().textContent(),'3 sets · 61.23 kg × 10 / 9 / 8');
-    assert.equal(await lines.last().textContent(),'1 set · 0 kg × 12');
+    assert.equal(await values.first().textContent(),'61.23 kg × 10 / 9 / 8');
+    assert.equal(await values.last().textContent(),'0 kg × 12');
     assert.ok(await lines.evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth)));
     await page.locator('#modal [aria-label=Close]').tap();
 
@@ -40,18 +45,21 @@ const base=process.env.SUNDAY_TEST_BASE||'http://127.0.0.1:18767';
     await page.evaluate(()=>{
      data.settings.unit_system='imperial';
      const workout=offlineStartWorkout('push');
-     Object.assign(workout.sets[0],{weight:137.5,reps:11,completed:true});
+     workout.sets[0].completed=true;
+     Object.assign(workout.sets[1],{weight:137.5,reps:11,completed:true});
      queueOfflineEnd(workout,'finish');
     });
     await tile.tap();
-    assert.equal(await lines.first().textContent(),'3 sets · 137.5 lb × 11 · 135 lb × 9 · 135 lb × 8');
+    assert.equal(await lines.first().textContent(),'3 working sets · 8–12 reps');
+    assert.equal(await values.first().textContent(),'137.5 lb × 11 · 135 lb × 9 · 135 lb × 8');
     await page.locator('.preview-start').tap();
     await page.waitForSelector('#workout-sheet[open]');
-    assert.deepEqual(await page.evaluate(()=>liveWorkout().sets.slice(0,3).map(s=>[s.weight,s.reps])),[[137.5,11],[135,9],[135,8]]);
+    assert.deepEqual(await page.evaluate(()=>liveWorkout().sets.slice(0,4).map(s=>[s.weight,s.reps])),[[45,15],[137.5,11],[135,9],[135,8]]);
+    assert.equal(await page.evaluate(()=>liveWorkout().sets.at(-1).exercise),'Band Pull Apart');
     const examples=await page.evaluate(()=>[
      [{reps:10},{reps:8}], [{},{}], [{},{weight:0,reps:12}], [{weight:20}], [{weight:15,reps:12},{weight:15}]
-    ].map(rows=>workoutPreviewDetails(rows.map(row=>({row}))).replace(/<\/?span>/g,'')));
-    assert.deepEqual(examples,['2 sets · 10 / 8 reps','2 sets','2 sets · — · 0 lb × 12','1 set · 20 lb','2 sets · 15 lb × 12 / —']);
+    ].map(rows=>workoutPreviewValues(rows).replace(/<\/?span>/g,'')));
+    assert.deepEqual(examples,['10 / 8 reps','','— · 0 lb × 12','20 lb','15 lb × 12 / —']);
     assert.deepEqual(errors,[]);
     console.log(engine.name(),theme,width,'compact preview, metric, dismiss, offline finish and restart passed');
     await context.close();
