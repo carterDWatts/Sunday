@@ -130,10 +130,12 @@ final class WatchConnection: NSObject, ObservableObject, WCSessionDelegate {
                           token: token, values: values, previousValues: row.values))
     }
 
-    func endWorkout(_ workoutID: String, discard: Bool) {
+    func endWorkout(_ workoutID: String, discard: Bool, choice: WristEvent.TemplateChoice? = nil) {
         guard let account = dashboard.today?.account, let lift = dashboard.workout, lift.id == workoutID,
               discard || lift.completed > 0 else { return }
-        append(WristEvent(kind: discard ? .discard : .finish, account: account, workoutID: lift.id, time: Date().timeIntervalSince1970))
+        if !discard && lift.templateValueTokens != nil && choice == nil { return }
+        append(WristEvent(kind: discard ? .discard : .finish, account: account, workoutID: lift.id,
+                          time: Date().timeIntervalSince1970, templateChoice: choice))
     }
 
     func perform(_ action: WatchCommand.Action) {

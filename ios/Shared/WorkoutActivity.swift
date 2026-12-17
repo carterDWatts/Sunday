@@ -27,6 +27,7 @@ struct LockWorkout: Codable {
     var restEnd: Double?
     var restDuration: Double?
     var restSet: String?
+    var templateValueTokens: [String]?
     var content: WorkoutActivityAttributes.ContentState {
         let next=sets.first { !$0.completed }
         let end=restEnd.flatMap { $0 > Date().timeIntervalSince1970 ? Date(timeIntervalSince1970:$0) : nil }

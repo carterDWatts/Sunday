@@ -55,6 +55,7 @@ struct WatchReceipt: Codable, Equatable {
 }
 
 struct WristEvent: Codable, Equatable {
+    enum TemplateChoice: String, Codable { case update, values, keep }
     enum Kind: String, Codable { case start, edit, complete, rest, finish, discard }
     var kind: Kind
     var account: String
@@ -68,6 +69,7 @@ struct WristEvent: Codable, Equatable {
     var previousEnd: Double?
     var end: Double?
     var duration: Double?
+    var templateChoice: TemplateChoice?
 }
 
 extension WatchLift {

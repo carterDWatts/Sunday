@@ -106,8 +106,16 @@ struct WatchHome: View {
             WatchRoutinePreview(routine: routine, accent: accent) { connection.start(routine) }
         }
         .confirmationDialog("End workout?", isPresented: Binding(get: { endingWorkout != nil }, set: { if !$0 { endingWorkout = nil } }), presenting: endingWorkout) { id in
-            if (connection.dashboard.workout?.completed ?? 0) > 0 {
-                Button("Save workout") { connection.endWorkout(id, discard: false) }
+            if let lift = connection.dashboard.workout, lift.completed > 0 {
+                if lift.templateValueTokens != nil {
+                    Button("Update template & values") { connection.endWorkout(id, discard: false, choice: .update) }
+                    if lift.canUpdateValues {
+                        Button("Update values only") { connection.endWorkout(id, discard: false, choice: .values) }
+                    }
+                    Button("Keep template as is") { connection.endWorkout(id, discard: false, choice: .keep) }
+                } else {
+                    Button("Save workout") { connection.endWorkout(id, discard: false) }
+                }
             }
             Button("Discard workout", role: .destructive) { connection.endWorkout(id, discard: true) }
         }

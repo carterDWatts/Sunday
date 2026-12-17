@@ -50,7 +50,8 @@ final class SundayWatchPhone: NSObject, WCSessionDelegate {
             lift = WatchLift(id: w.id, title: w.title, completed: w.sets.filter(\.completed).count,
                              total: w.sets.count, exercise: next?.exercise, detail: next?.detail,
                              nextToken: next?.valid == true ? next?.token : nil, restSet: w.restSet,
-                             restEnd: w.restEnd, restDuration: w.restDuration, rows: w.sets)
+                             restEnd: w.restEnd, restDuration: w.restDuration, rows: w.sets,
+                             templateValueTokens: w.templateValueTokens)
         }
         guard dashboard.today != today || dashboard.workout != lift else { return }
         if dashboard.today?.account != today?.account {

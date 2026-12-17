@@ -29,6 +29,7 @@ const { webkit } = require('playwright');
   const complete = event('complete',3,{token:first.token,values:edit.values,end:now+123,duration:120});
   await apply([start,edit,complete]);
   await page.evaluate(()=>trainingQueue);
+  assert.equal(await page.evaluate(()=>watchMessages.workout.snapshot?.templateValueTokens),undefined);
   assert.deepEqual(await page.evaluate(()=>liveWorkout().sets.map(r=>[r.reps,r.completed])),[[9,true],[12,false],[12,false]]);
   const originalEnd = await page.evaluate(()=>currentRest().until);
   await apply([start,edit,complete]);
@@ -49,6 +50,26 @@ const { webkit } = require('playwright');
   const history = await page.evaluate(async id=>(await request('/api/state')).workouts.find(w=>w.id==='live:'+id), id);
   assert.deepEqual(history.sets.map(r=>[r.client_set_id,r.reps,r.weight]),[[first.token,9,100],[second.token,7,85.25]]);
   assert.equal(await apply([{...complete,number:8,account:'different'}]),null);
+  // A layout edited on the phone can be finished on the Watch while offline.
+  // No template mutation is sent until the finished session is acknowledged.
+  await page.waitForFunction(()=>!offlineFlush);
+  const edited=await page.evaluate(async()=>{
+   const w=offlineStartWorkout('push');
+   w.sets[0].rest_seconds=50;w.sets[0].completed=true;w.sets[0].weight=123.75;
+   data.training.active=w;keepLive(w);await queueTrainingSave();publishNativeWorkout();
+   return {id:w.id,token:w.sets[0].client_set_id,eligible:watchMessages.workout.snapshot.templateValueTokens};
+  });
+  assert.ok(edited.eligible.includes(edited.token));
+  const watchFinish=event('finish',8,{workoutID:edited.id,time:Date.now()/1000,templateChoice:'values'});
+  await page.context().setOffline(true);
+  await apply([watchFinish]);await apply([watchFinish]);
+  assert.deepEqual(await page.evaluate(()=>workoutOutbox().map(q=>q.template_update.scope)),['values']);
+  await page.context().setOffline(false);
+  await page.waitForFunction(()=>!offlineFlush&&!workoutOutbox().length&&!templateUpdates().length);
+  const result=await page.evaluate(()=>data.training.routines.find(r=>r.id==='push'));
+  assert.equal(result.sets[0].weight,123.75);
+  assert.notEqual(result.sets[0].rest_seconds,50);
+  assert.equal(result.revision,JSON.parse(routine.seed).template_revision+1);
   await page.goto('http://127.0.0.1:18769/__test/start?targets=1&case='+randomUUID());
   await page.waitForFunction(()=>window.watchMessages.watchToday?.snapshot?.calorieGoal==='1,725');
   const budget=await page.evaluate(()=>watchMessages.watchToday.snapshot);

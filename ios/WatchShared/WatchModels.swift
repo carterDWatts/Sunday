@@ -37,6 +37,13 @@ struct WatchLift: Codable, Equatable {
     var restEnd: Double?
     var restDuration: Double?
     var rows: [WatchSetRow]?
+    // Only present when a phone edit changed the workout layout.
+    var templateValueTokens: [String]?
+    var canUpdateValues: Bool {
+        guard let templateValueTokens else { return false }
+        let tokens = Set(templateValueTokens)
+        return rows?.contains { $0.completed && tokens.contains($0.token) } == true
+    }
 }
 
 struct WatchDashboard: Codable, Equatable {

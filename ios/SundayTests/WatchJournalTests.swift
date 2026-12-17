@@ -10,6 +10,22 @@ final class WatchJournalTests: XCTestCase {
         return WatchRoutine(id: "push", title: "Push", rows: rows, seed: "{}")
     }
 
+    func testTemplateChoiceSurvivesOfflineFinish() throws {
+        var lift = WatchLift(id: "work", title: "Push", completed: 0, total: 3, rows: routine.rows)
+        XCTAssertNil(lift.templateValueTokens)
+        lift.templateValueTokens = ["b"]
+        lift.rows?[0].completed = true
+        XCTAssertFalse(lift.canUpdateValues)
+        lift.rows?[1].completed = true
+        XCTAssertTrue(lift.canUpdateValues)
+        for choice in [WristEvent.TemplateChoice.keep, .values, .update] {
+            var journal = WatchWorkoutJournal()
+            journal.append(WristEvent(kind: .finish, account: "local", workoutID: lift.id, time: 100, templateChoice: choice))
+            let restored = try JSONDecoder().decode(WatchWorkoutJournal.self, from: JSONEncoder().encode(journal))
+            XCTAssertEqual(restored.pending.first?.templateChoice, choice)
+        }
+    }
+
     func testDisconnectedEditsRelaunchAndOrderedAcknowledgements() throws {
         let initial = WatchDashboard(revision: 10, today: today, library: [routine], catalogID: "library")
         var journal = WatchWorkoutJournal(base: initial)
