@@ -63,6 +63,20 @@ class TemplateAfterWorkout(unittest.TestCase):
             sets=[{**saved['sets'][0],'weight':95.5,'reps':12}])
   updated=self.update(saved,update_scope='template')
   self.assertEqual((updated['sets'][0]['weight'],updated['sets'][0]['reps']),(95.5,12))
+ def test_explicit_zero_replaces_a_positive_weight_in_either_save_mode(self):
+  for scope in ('values','template'):
+   with self.subTest(scope=scope):
+    r=self.call('routine_save',name=scope,sets=[dict(exercise='Decline Crunch',weight=10,reps=8,rest_seconds=90)])
+    w=self.call('training_session',mode='start',routine_id=r['id'])
+    w['sets'][0].update(weight=0,reps=12,completed=True,rest_seconds=60)
+    saved=self.call('training_session',mode='finish',id=w['id'],expected_revision=1,sets=w['sets'])
+    updated=self.call('routine_save',id=r['id'],expected_revision=1,source_workout_id=saved['id'],update_scope=scope)
+    restarted=self.call('training_session',mode='start',routine_id=r['id'])
+    for source in [saved,updated,restarted]:
+     row=source['sets'][0]
+     self.assertEqual((row['weight'],row['weight_unit'],row['reps']),(0,'lb',12))
+    self.assertEqual(restarted['sets'][0]['rest_seconds'],60 if scope=='template' else 90)
+    self.call('training_session',mode='discard',id=restarted['id'],expected_revision=1)
  def test_replay_is_idempotent(self):
   saved=self.finish();args=dict(id=self.r['id'],source_workout_id=saved['id'],expected_revision=1,request_id='stable')
   a=self.s.dispatch('routine_save',args);self.assertEqual(a,self.s.dispatch('routine_save',args));self.assertEqual(a['revision'],2)

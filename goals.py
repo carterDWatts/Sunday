@@ -22,10 +22,10 @@ def measurement(store,db,goal):
    if exercise_key(row['exercise'])!=exercise_key(goal.get('exercise','')):continue
    if re.search('warm|assist',row.get('set_type') or '',re.I) or re.search('assisted',row['exercise'],re.I):continue
    weight=row.get('weight');reps=row.get('reps');unit=row.get('weight_unit')
-   if weight is None or weight<=0 or reps is None or reps<1 or int(reps)!=reps or unit not in ('lb','lbs','kg'):continue
+   if weight is None or weight<0 or reps is None or reps<1 or int(reps)!=reps or unit not in ('lb','lbs','kg'):continue
    lb=weight*(2.2046226218 if unit=='kg' else 1)
    if metric=='strength_e1rm':
-    if reps>12:continue
+    if weight==0 or reps>12:continue
     value=lb*(1 if reps==1 else 1+reps/30)
    else:
     if reps<goal['target_reps']:continue

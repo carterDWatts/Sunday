@@ -28,6 +28,15 @@ class GoalsTest(unittest.TestCase):
   g=self.save(metric='body_fat_pct',target=20);self.assertIsNone(g['current']);self.assertIsNone(g['progress_percent'])
   self.scan('one','2026-11-18',body_fat_fraction=.24)
   self.assertFalse(self.s.dispatch('goals',{})[0]['target_met'])
+ def test_zero_added_weight_is_a_working_weight_but_not_a_max_estimate(self):
+  self.workout('zero','2026-11-15','Decline Crunch',0,12)
+  self.workout('blank','2026-11-17','Decline Crunch',None,13)
+  goal=self.save(metric='strength_weight',exercise='Decline Crunch',target_reps=12,target=10)
+  self.assertEqual(goal['baseline']['value'],0)
+  self.assertEqual(goal['current']['source_id'],'zero')
+  self.assertEqual(goal['current']['set']['reps'],12)
+  estimate=self.save(request_id='estimated',metric='strength_e1rm',exercise='Decline Crunch',target=15)
+  self.assertIsNone(estimate['current'])
  def test_strength_uses_matching_exercise_reps_and_sources(self):
   self.workout('one','2026-11-01','Barbell Bench Press',150,5)
   self.workout('wrong','2026-11-18','Machine Bench Press',300,8)
