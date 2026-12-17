@@ -1,5 +1,6 @@
 """Authenticated website/PWA for the independent database; no Google connection."""
 import argparse
+import gzip
 import hashlib
 import hmac
 import json
@@ -257,10 +258,24 @@ def make_server(store,host,port,origin,admin_token,dev=False,*,browser_aliases=(
             if self.path=='/api/share/incoming' and isinstance(data,dict) and data.get('error'):
                 data={**data,'message':'Could not send to Sunday: '+data['error']}
             if not isinstance(data,bytes): data=canonical(data).encode()
+            # History is authenticated and account-specific. Revalidate only after building
+            # the current view, including job transitions, edits and saved actions.
+            history=code==200 and self.path=='/api/chat'
+            compressible=history or (code==200 and self.path=='/api/state')
+            if history:
+                etag='W/"'+hashlib.sha256(data).hexdigest()+'"'
+                if self.headers.get('If-None-Match')==etag:
+                    code,data=304,b''
+            encodings={value.strip().lower() for value in self.headers.get('Accept-Encoding','').split(',')}
+            compressed=compressible and len(data)>1024 and 'gzip' in encodings
+            if compressed:data=gzip.compress(data,compresslevel=4)
             self.send_response(code)
+            if history:self.send_header('ETag',etag)
+            if compressible:self.send_header('Vary','Accept-Encoding')
+            if compressed:self.send_header('Content-Encoding','gzip')
             self.send_header('Content-Type',ctype)
             if self.path=='/share-with-sunday.shortcut':self.send_header('Content-Disposition','attachment; filename="Share with Sunday.shortcut"')
-            self.send_header('Content-Length',str(len(data)))
+            if code!=304:self.send_header('Content-Length',str(len(data)))
             self.send_header('Cache-Control','no-store' if self.path.startswith(('/api','/auth','/action')) else 'no-cache')
             self.send_header('X-Content-Type-Options','nosniff')
             self.send_header('X-Frame-Options','DENY')
@@ -399,6 +414,9 @@ def make_server(store,host,port,origin,admin_token,dev=False,*,browser_aliases=(
                         'settings':user_store.get(db,'meta','settings',{}),
                         'account':auth.account(self.session())}
                 result['today']=datetime.now(ZoneInfo(result['settings'].get('timezone','UTC'))).date().isoformat()
+                # A failed chat history download must not disable an otherwise available composer.
+                try:result['chat_enabled']=Chat(user_store,result['account']['id']).enabled
+                except (OSError,ValueError,AttributeError):pass  # Keep the dashboard usable during a configuration outage.
                 result['bodyspec'] = bodyspec.view(user_store)
                 result['strava']=strava.view(result['account']['id'])
                 return self.send(200,result)
@@ -494,17 +512,17 @@ def make_server(store,host,port,origin,admin_token,dev=False,*,browser_aliases=(
                 if path=='/api/voice/speech':
                     from voice import reply_audio
                     return self.send(200,reply_audio(auth.user_store(self.session()),body))
-                if path=='/api/chat/send':
+                if path in ('/api/chat/send','/api/chat/cancel'):
                     account = auth.account(self.session())['id']
                     if 'account_id' in body:
                         require(body['account_id'] == account, 'Account changed. Reopen Sunday on your iPhone.')
+                    if path=='/api/chat/cancel':
+                        return self.send(200,chat_jobs.cancel(auth.user_store(self.session()),account,body.get('request_id')))
                     return self.send(202,chat_jobs.enqueue(auth.user_store(self.session()),account,body))
                 if path=='/api/chat/device':
                     return self.send(200,push.register(self.session(),auth.account(self.session())['id'],body))
                 if path=='/api/chat/read':
                     return self.send(200,push.read(auth.user_store(self.session()),body))
-                if path=='/api/chat/cancel':
-                    return self.send(200,chat_jobs.cancel(auth.user_store(self.session()),auth.account(self.session())['id'],body.get('request_id')))
                 if path=='/api/chat/accept':
                     return self.send(200,Chat(auth.user_store(self.session()),auth.account(self.session())['id']).accept(body.get('turn_id')))
                 if path=='/api/agent-key':

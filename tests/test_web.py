@@ -1,3 +1,4 @@
+import gzip
 import http.client
 import json
 import tempfile
@@ -17,9 +18,10 @@ class WebTest(unittest.TestCase):
         self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start()
     def tearDown(self):
         self.server.shutdown();self.server.server_close();self.tmp.cleanup()
-    def call(self,path,body=None,cookie=None,origin='https://sunday.test',bearer=None,host=None):
+    def call(self,path,body=None,cookie=None,origin='https://sunday.test',bearer=None,host=None,extra_headers=None):
         c=http.client.HTTPConnection('127.0.0.1',self.server.server_port)
         headers={'Origin':origin,'Content-Type':'application/json'}
+        headers.update(extra_headers or {})
         if host:headers['Host']=host
         if bearer:headers['Authorization']='Bearer '+bearer
         if cookie:headers['Cookie']=cookie
@@ -167,6 +169,43 @@ class WebTest(unittest.TestCase):
     def test_static_assets(self):
         for path in ['/','/app.js','/style.css','/sw.js','/manifest.webmanifest','/apple-touch-icon.png']:
             self.assertEqual(self.call(path)[0],200,path)
+
+    def test_chat_connection_and_private_history_revalidation(self):
+        from unittest.mock import patch
+        from chat import Chat
+        auth=self.server.auth
+        owner='__Host-sunday='+auth.login({'token':auth.issue('pair')},'pair')
+        other='__Host-sunday='+auth.login({'username':'second-user','password':'another-long-password'},'signup')
+        turn={'id':'a','seq':1,'user':'Question','assistant':'Text. '*500,'status':'complete'}
+        with self.s.connection() as db:
+            self.s.put(db,'chat_turn','a',turn)
+            db.commit()
+        with patch.object(Chat,'connection',lambda chat: {'name':'Test'} if chat.account_id=='owner' else None):
+            self.assertTrue(json.loads(self.call('/api/state',cookie=owner)[2])['chat_enabled'])
+            self.assertFalse(json.loads(self.call('/api/state',cookie=other)[2])['chat_enabled'])
+            _,headers,plain=self.call('/api/chat',cookie=owner,extra_headers={'Accept-Encoding':'gzip;q=0'})
+            self.assertNotIn('Content-Encoding',headers)
+            _,compressed,body=self.call('/api/chat',cookie=owner,extra_headers={'Accept-Encoding':'br, gzip'})
+            self.assertEqual(compressed['Content-Encoding'],'gzip')
+            self.assertEqual(compressed['Vary'],'Accept-Encoding')
+            self.assertEqual(gzip.decompress(body),plain)
+            self.assertLess(len(body),len(plain))
+            check={'If-None-Match':compressed['ETag']}
+            status,headers,body=self.call('/api/chat',cookie=owner,extra_headers=check)
+            self.assertEqual((status,body),(304,b''))
+            self.assertEqual(headers['Cache-Control'],'no-store')
+            self.assertEqual(self.call('/api/chat',extra_headers=check)[0],401)
+            status,_,body=self.call('/api/chat',cookie=other,extra_headers=check)
+            self.assertEqual(status,200)
+            self.assertEqual(json.loads(body)['turns'],[])
+            with self.s.connection() as db:
+                self.s.put(db,'chat_turn','a',{**turn,'assistant':'Updated answer'})
+                db.commit()
+            status,headers,body=self.call('/api/chat',cookie=owner,extra_headers=check)
+            self.assertEqual(status,200)
+            self.assertNotEqual(headers['ETag'],compressed['ETag'])
+            self.assertEqual(json.loads(body)['turns'][0]['assistant'],'Updated answer')
+            self.assertEqual(self.call('/api/chat/cancel',{'account_id':'owner','request_id':'a'},other)[0],400)
 
     def test_accounts_are_isolated_even_when_ids_collide(self):
         a=self.server.auth
