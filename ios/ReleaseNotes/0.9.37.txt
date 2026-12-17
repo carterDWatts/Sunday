@@ -1,0 +1,1 @@
+Workout history and Previous now show sets with zero added weight. Tap a set like 0 lb × 12 in Previous to reuse it.

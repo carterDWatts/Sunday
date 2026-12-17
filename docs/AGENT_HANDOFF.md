@@ -1,6 +1,6 @@
 # Sunday development handoff
 
-Updated December 15, 2026, for source version 0.9.36 (62), web shell v252.
+Updated December 16, 2026, for source version 0.9.37 (63), web shell v253.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
@@ -13,7 +13,7 @@ coordinated server/iPhone release. See the cross-machine rules in `AGENTS.md`.
 
 At workout finish, Update template & values saves the edited structure with completed set values. Update values only copies completed matching sets into the existing structure. Session-only exercise replacements stay in history. A one-day program swap credits the scheduled slot and records the workout actually performed. Both workout saves and template choices can sync after reconnecting.
 
-Workout history preserves physical set numbers and derives separate warm-up and working-set positions. Carry-forward uses the latest completed values for the template. Previous compares the same working-set position across sessions. Older live runs recover skipped warm-ups from the saved workout layout.
+Workout history preserves physical set numbers and derives separate warm-up and working-set positions. Carry-forward uses the latest completed values for the template. Previous compares the same working-set position across sessions. Zero added weight counts as a recorded load. When two sets have zero added weight, Previous shows the one with more reps. Blank weights stay unset. Estimated one-rep max requires positive weight. Older live runs recover skipped warm-ups from the saved workout layout.
 
 The subscription chat adapter uses GPT-6.2 Astra with high reasoning effort. Chat derives its advertised actions from the same set used in proposal validation. Run `tests/evaluate_chat_reasoning.py` for a synthetic comparison, a corrected premise, a simple save, and a workout template that requires clarification.
 
