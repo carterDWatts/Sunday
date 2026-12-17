@@ -1,0 +1,1 @@
+Old template reminders clear from Start workout. Closing the template choices after a workout leaves the template unchanged. Updates you already approved still sync.

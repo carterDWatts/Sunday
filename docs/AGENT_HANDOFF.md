@@ -1,6 +1,6 @@
 # Sunday development handoff
 
-Updated December 16, 2026, for source version 0.9.37 (63), web shell v253.
+Updated December 16, 2026, for source version 0.9.38 (64), web shell v254.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
@@ -11,7 +11,7 @@ The Mac is the integration/release owner. Server work must be committed and push
 on branches, brought into main, and tested in the iOS WebView here before the
 coordinated server/iPhone release. See the cross-machine rules in `AGENTS.md`.
 
-At workout finish, Update template & values saves the edited structure with completed set values. Update values only copies completed matching sets into the existing structure. Session-only exercise replacements stay in history. A one-day program swap credits the scheduled slot and records the workout actually performed. Both workout saves and template choices can sync after reconnecting.
+At workout finish, Update template & values saves the edited structure with completed set values. Update values only copies completed matching sets into the existing structure. Closing the choice leaves the template unchanged. Only approved template writes and unresolved conflicts belong in the sync queue. Watch finishes and offline retries never generate review prompts. Session-only exercise replacements stay in history. A one-day program swap credits the scheduled slot and records the workout actually performed. Both workout saves and approved template changes can sync after reconnecting.
 
 Workout history preserves physical set numbers and derives separate warm-up and working-set positions. Carry-forward uses the latest completed values for the template. Previous compares the same working-set position across sessions. Zero added weight counts as a recorded load. When two sets have zero added weight, Previous shows the one with more reps. Blank weights stay unset. Estimated one-rep max requires positive weight. Older live runs recover skipped warm-ups from the saved workout layout.
 
