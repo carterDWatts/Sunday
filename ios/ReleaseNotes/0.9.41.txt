@@ -1,0 +1,1 @@
+Workout previews show working sets and target rep ranges above your weights and reps. Warm-ups stay in the workout and are excluded from the preview and card totals.
