@@ -1,0 +1,1 @@
+Tap a workout to preview each exercise’s starting weights and reps. Sets with the same weight share one label.
