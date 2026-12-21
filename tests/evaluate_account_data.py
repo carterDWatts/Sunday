@@ -51,6 +51,24 @@ def run(args):
         assert queries and saved.get('saved')
         assert sorted((r['calories'],r['protein_g']) for r in store.dispatch('nutrition',{})) == [
             (100,5),(105,5.5),(110,6),(230,13)]
+        # This domain does not exist in Sunday or in any predefined action.
+        with store.connection() as db:
+            db.executescript("""CREATE TABLE pool_splits(length_id INTEGER PRIMARY KEY, lane TEXT, seconds REAL);
+                INSERT INTO pool_splits VALUES (1,'east',41),(2,'west',42),(3,'east',47)""")
+        queries.clear()
+        with patch.object(chat,'connection',return_value={'provider':'codex'}), patch.object(chat,'model',model):
+            draft=chat.send('new-domain','My pool timer in the east lane was two seconds slow. Subtract two seconds from each recorded east lane split. Leave west alone.')
+        print('New domain read rounds:',len(queries),'Proposal:',(draft.get('proposal') or {}).get('action'),flush=True)
+        assert draft['proposal']['action']=='account_sql' and not draft.get('saved')
+        def seconds():
+            with store.connection() as db:
+                return [r[0] for r in db.execute('SELECT seconds FROM pool_splits ORDER BY length_id')]
+        assert seconds()==[41,42,47]
+        chat.accept('new-domain')
+        assert seconds()==[39,42,45]
+        from account_changes import commit
+        commit(store,'new-domain',undo=True)
+        assert seconds()==[41,42,47]
 
 
 if __name__ == '__main__':

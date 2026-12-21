@@ -414,6 +414,19 @@ class Store:
         if calculated:recipe.update(calculated)
         return recipe
 
+    def dashboard(self, db):
+        # The same read path verifies proposed data before it can reach the app.
+        return {'today':self.current_day(db),'recipes':self.do_recipes(db,{}),
+                'inventory':self.do_inventory(db,{}),'daily':self.do_daily(db,{}),
+                'nutrition':self.do_nutrition(db,{}),'endurance':self.do_endurance(db,{}),
+                'goals':self.do_goals(db,{}),'training':self.do_training(db,{}),
+                'workouts':self.do_workouts(db,{}),'scans':self.do_scans(db,{'for_display':True}),
+                'nutrition_targets':self.do_nutrition_targets(db,{}),
+                'meal_variations':self.do_meal_variations(db,{}),
+                'plan_assessments':self.do_plan_assessments(db,{}),'plans':self.all(db,'plan'),
+                'runs':self.do_runs(db,{}),'events':self.do_events(db,{}),
+                'settings':self.get(db,'meta','settings',{})}
+
     def do_status(self, db, a):
         inventory = self.all(db, 'inventory')
         return {'service': 'grocery', 'timezone': self.get(db,'meta','settings',{}).get('timezone','UTC'), 'today': self.current_day(db),

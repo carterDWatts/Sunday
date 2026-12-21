@@ -407,12 +407,8 @@ def make_server(store,host,port,origin,admin_token,dev=False,*,browser_aliases=(
                 with user_store.connection() as db:
                     # One read transaction gives the page a consistent snapshot.
                     db.execute('BEGIN')
-                    result={'today':today(),'recipes':user_store.do_recipes(db,{}),'inventory':user_store.do_inventory(db,{}),
-                        'daily':user_store.do_daily(db,{}),'nutrition':user_store.do_nutrition(db,{}),
-                        'endurance':user_store.do_endurance(db,{}),'goals':user_store.do_goals(db,{}),'training':user_store.do_training(db,{}),'workouts':user_store.do_workouts(db,{}),'scans':user_store.do_scans(db,{'for_display':True}),
-                        'nutrition_targets':user_store.do_nutrition_targets(db,{}),'meal_variations':user_store.do_meal_variations(db,{}),'plan_assessments':user_store.do_plan_assessments(db,{}),'plans':user_store.all(db,'plan'),'runs':user_store.do_runs(db,{}),'events':user_store.do_events(db,{}),
-                        'settings':user_store.get(db,'meta','settings',{}),
-                        'account':auth.account(self.session())}
+                    result=user_store.dashboard(db)
+                    result['account']=auth.account(self.session())
                 result['today']=datetime.now(ZoneInfo(result['settings'].get('timezone','UTC'))).date().isoformat()
                 # A failed chat history download must not disable an otherwise available composer.
                 try:result['chat_enabled']=Chat(user_store,result['account']['id']).enabled
@@ -523,7 +519,22 @@ def make_server(store,host,port,origin,admin_token,dev=False,*,browser_aliases=(
                     return self.send(200,push.register(self.session(),auth.account(self.session())['id'],body))
                 if path=='/api/chat/read':
                     return self.send(200,push.read(auth.user_store(self.session()),body))
+                if path in ('/api/chat/review','/api/chat/undo'):
+                    import account_changes
+                    account=auth.account(self.session())['id']
+                    require(account==body.get('account_id'),'Account changed. Reopen Sunday.')
+                    store=auth.account_store(account)
+                    turn_id=body.get('turn_id')
+                    require(isinstance(turn_id,str) and turn_id,'Choose a message')
+                    if path.endswith('/undo'):
+                        return self.send(200,account_changes.commit(store,turn_id,undo=True))
+                    with store.connection() as db:
+                        journal=store.get(db,account_changes.JOURNAL,turn_id)
+                        require(journal,'This preview is no longer available')
+                        return self.send(200,{'changes':journal['changes']})
                 if path=='/api/chat/accept':
+                    if 'account_id' in body:
+                        require(auth.account(self.session())['id']==body['account_id'],'Account changed. Reopen Sunday.')
                     return self.send(200,Chat(auth.user_store(self.session()),auth.account(self.session())['id']).accept(body.get('turn_id')))
                 if path=='/api/agent-key':
                     return self.send(200,{'key':auth.issue_agent_key(self.session())})

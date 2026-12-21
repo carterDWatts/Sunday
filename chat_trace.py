@@ -79,7 +79,7 @@ class ChatAttempt:
     def mark(self, stage, *, action=None, operations=None, error=None, db=None):
         event = {'stage': stage, 'at': milliseconds()}
         if action is not None:
-            event['action'] = action if isinstance(action, str) and action in ACTIONS else 'unsupported'
+            event['action'] = action if isinstance(action, str) and action in ACTIONS | {'account_sql','account_update'} else 'unsupported'
         if isinstance(operations, list):
             event['operations'] = [op if isinstance(op, str) and op in ACTIONS else 'unsupported' for op in operations[:30]]
         if error is not None:

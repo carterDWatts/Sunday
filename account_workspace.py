@@ -98,7 +98,7 @@ def _copy(db, report):
     report.execute('CREATE TABLE conversation(seq INTEGER,user TEXT,assistant TEXT,saved INTEGER)')
     report.executemany('INSERT INTO conversation VALUES (?,?,?,?)',db.execute("""
         SELECT json_extract(body,'$.seq'),json_extract(body,'$.user'),json_extract(body,'$.assistant'),
-               coalesce(json_extract(body,'$.saved'),0) FROM documents
+               CASE WHEN json_extract(body,'$.undone') THEN 0 ELSE coalesce(json_extract(body,'$.saved'),0) END FROM documents
         WHERE kind='chat_turn' AND json_extract(body,'$.status')='complete'"""))
     from nutrition_audit import create_reconciliation
     create_reconciliation(report)
@@ -127,7 +127,7 @@ def workspace(store, *, editing=False):
             report.execute('PRAGMA query_only=ON')
         for limit, value in [('LENGTH', 16000000), ('SQL_LENGTH', 48000), ('COLUMN', 256),
                              ('EXPR_DEPTH', 80), ('COMPOUND_SELECT', 32), ('VDBE_OP', 60000),
-                             ('ATTACHED', 0), ('LIKE_PATTERN_LENGTH', 512), ('VARIABLE_NUMBER', 0)]:
+                             ('ATTACHED', 0), ('LIKE_PATTERN_LENGTH', 512), ('VARIABLE_NUMBER', 999)]:
             report.setlimit(getattr(sqlite3, 'SQLITE_LIMIT_'+limit), value)
         yield report, names, writable
 
