@@ -139,3 +139,84 @@ class AccountDataTest(unittest.TestCase):
         self.chat.accept('correct')
         self.assertEqual(self.store.dispatch('daily',{})[0]['calories'],300)
         self.assertEqual(len(self.store.dispatch('nutrition',{})),1)
+
+    @staticmethod
+    def transformation(sql,count):
+        return {'message':'Update these rows.', 'proposal':{'action':'account_update','args':{'sql':sql,'count':count}}}
+
+    def seed_food(self):
+        for i in range(2):
+            self.store.dispatch('food_log',{'request_id':f'fixture{i}','date':'2020-08-01','event_id':f'food{i}',
+                                            'description':'Tofu','calories':100+i*20,'protein_g':10})
+
+    adjust = """SELECT 'nutrition_edit' AS action, json_object('id',id,'calories',calories*1.5) AS args
+                FROM nutrition_entries WHERE day='2020-08-01' ORDER BY id"""
+
+    def test_computed_edits_are_atomic_frozen_and_idempotent(self):
+        self.seed_food()
+        with patch.object(self.chat,'model',return_value=self.transformation(self.adjust,2)):
+            reply = self.chat.send('batch','Increase both entries by 50 percent.')
+        self.assertEqual(reply['proposal']['action'],'batch_update')
+        self.assertNotIn('SELECT',str(reply))
+        self.assertEqual(self.store.dispatch('daily',{})[0]['calories'],220)
+        self.store.dispatch('food_log',{'request_id':'new','date':'2020-08-01','event_id':'other',
+                                        'description':'Unrelated','calories':10,'protein_g':1})
+        for _ in range(2):
+            self.chat.accept('batch')
+        self.assertEqual(self.store.dispatch('daily',{})[0]['calories'],340)
+        self.assertEqual([r['calories'] for r in self.store.dispatch('nutrition',{})],[150,180,10])
+
+    def test_second_row_stale_rolls_back_first(self):
+        self.seed_food()
+        with patch.object(self.chat,'model',return_value=self.transformation(self.adjust,2)):
+            self.chat.send('batch','Increase both.')
+        entry = self.store.dispatch('nutrition',{})[1]
+        self.store.dispatch('nutrition_edit',{'id':entry['id'],'expected_entry':entry,'request_id':'new','calories':250})
+        with self.assertRaises(Invalid):
+            self.chat.accept('batch')
+        self.assertEqual([r['calories'] for r in self.store.dispatch('nutrition',{})],[100,250])
+        self.assertEqual(self.store.dispatch('daily',{})[0]['calories'],350)
+
+    def test_reject_partial_writes_count_mismatch_private_targets_and_sql_mutation(self):
+        self.seed_food()
+        for i,(sql,count) in enumerate([
+            (self.adjust,1),(self.adjust,3),("UPDATE daily_metrics SET calories=0",1),
+            ("SELECT 'settings' action, '{}' args",1),("SELECT 'account_update' action,'{}' args",1),
+            ("SELECT 'profile_update' action, json_object('chat_auto_save',1) args",1),
+            (self.adjust.replace("calories*1.5","CASE WHEN id='food0' THEN 150 ELSE -5 END"),2)]):
+            with self.subTest(sql=sql), patch.object(self.chat,'model',return_value=self.transformation(sql,count)):
+                with self.assertRaises(Invalid):
+                    self.chat.send('reject'+str(i),'Update')
+        self.assertEqual(self.store.dispatch('daily',{})[0]['calories'],220)
+        self.assertFalse(self.store.dispatch('status',{})['settings'].get('chat_auto_save'))
+
+    def test_set_patches_merge_and_preserve_neighboring_exercises(self):
+        self.store.dispatch('settings',{'request_id':'auto','chat_auto_save':True})
+        self.store.dispatch('workout_save',{'request_id':'w','date':'2021-08-01','session_id':'early',
+            'expected_revision':0,'activity':'Pull','notes':'Keep this',
+            'sets':[{'exercise':name,'set_number':i+1,'weight':weight,'weight_unit':'lb','reps':8}
+                    for i,(name,weight) in enumerate([('Curl',0),('Curl',10),('Row',40)])]})
+        sql = """SELECT 'training_sets' AS action,json_object('id',id,'weight',weight+2.5) AS args
+                 FROM training_sets WHERE exercise='Curl'"""
+        with patch.object(self.chat,'model',return_value=self.transformation(sql,2)):
+            reply = self.chat.send('sets','Both curl weights should be 2.5 lb higher.')
+        self.assertTrue(reply['saved'])
+        updated = self.store.dispatch('workouts',{'session_id':'early'})
+        self.assertEqual(updated['notes'],'Keep this')
+        self.assertEqual([r['weight'] for r in updated['sets']],[2.5,12.5,40])
+        self.assertEqual(updated['revision'],2)
+
+    def test_unmodeled_user_data_round_trip_never_writes_system_namespaces(self):
+        self.store.dispatch('settings',{'request_id':'auto','chat_auto_save':True})
+        def submit(key, **payload):
+            proposal = {'action':'personal_record','args':payload}
+            with patch.object(self.chat,'model',return_value={'message':'Done.','proposal':proposal}):
+                return self.chat.send(key,'Track this custom measurement.')['result']
+        first = submit('custom',collection='account_users',data={'measurement':[45,12],'units':'seconds'})
+        submit('change',id=first['id'],data={'measurement':[45,15],'units':'seconds'})
+        sql = """SELECT json_extract(body,'$.data.measurement[1]') FROM records WHERE kind='personal_record'"""
+        self.assertEqual(self.query(sql)[0]['rows'],[(15,)])
+        with self.store.connection() as db:
+            self.assertEqual(self.store.all(db,'account_users'),[])
+        submit('remove',id=first['id'],remove=True)
+        self.assertFalse(self.query(sql)[0]['rows'])

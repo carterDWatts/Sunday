@@ -118,7 +118,7 @@ def item_id(name, state, unit):
     return re.sub('[^a-z0-9]+', '-', f'{name} {kind} {UNITS.get(unit, (unit,))[0]}'.lower()).strip('-')
 
 
-BASE_GROUPED_ACTIONS = {'goal_save','nutrition_target_plan','nutrition_edit','plan_slot','routine_save','health_log','profile_update','scan_save','count','pantry_confirm','stock_change','run_receive','workout_save','workout_preferences','recipe_save','nutrition_preferences','food_log','meal','report_order'}
+BASE_GROUPED_ACTIONS = {'personal_record','goal_save','nutrition_target_plan','nutrition_edit','plan_slot','routine_save','health_log','profile_update','scan_save','count','pantry_confirm','stock_change','run_receive','workout_save','workout_preferences','recipe_save','nutrition_preferences','food_log','meal','report_order'}
 
 
 class Store:
@@ -196,6 +196,27 @@ class Store:
 
     def current_day(self, db):
         return datetime.now(ZoneInfo(self.get(db,'meta','settings',{}).get('timezone','UTC'))).date().isoformat()
+
+    def do_personal_record(self, db, a):
+        """Free-form user data lives outside the namespaces used for app state."""
+        require(set(a) <= {'id','collection','data','remove','expected_revision'},'Unknown personal record option')
+        key = a.get('id')
+        require(isinstance(key,str) and 0 < len(key) <= 180, 'Choose a personal record')
+        old = self.get(db,'personal_record',key)
+        revision = old['revision'] if old else 0
+        require(a.get('expected_revision') == revision,'Personal record changed. Read it again.')
+        if a.get('remove') is True:
+            require(old and 'data' not in a and 'collection' not in a,'Choose an existing record to remove')
+            db.execute("DELETE FROM documents WHERE kind='personal_record' AND id=?", (key,))
+            return {'id':key,'removed':True}
+        require(a.get('remove',False) is False,'Use true to remove a record')
+        collection = a.get('collection',(old or {}).get('collection'))
+        data = a.get('data')
+        require(isinstance(collection,str) and 0 < len(collection.strip()) <= 100,'Name the collection')
+        require(isinstance(data,dict) and data and len(canonical(data)) <= 32000,'Provide a nonempty data object up to 32,000 characters')
+        record = {'id':key,'collection':collection.strip(),'data':data,'revision':revision+1}
+        self.put(db,'personal_record',key,record)
+        return record
 
     def do_batch_update(self, db, a):
         changes=a.get('changes')
@@ -1341,7 +1362,7 @@ class Store:
 
 
 READ_ACTIONS = {'nutrition_targets','endurance_preview','endurance','movements','meal_variations','goals','day_plan','training','plan_assessments', 'shopping_briefs', 'status', 'recipes', 'inventory', 'events', 'shopping', 'orders', 'export', 'daily', 'nutrition', 'workouts', 'scans', 'predictions', 'history', 'source', 'runs'}
-ACTIONS = READ_ACTIONS | {'endurance_beginner','endurance_run_review','endurance_start','endurance_plan_save','endurance_plan_delete','endurance_activate','endurance_adjust','endurance_feedback','endurance_run_save','program_save','program_activate','program_delete','program_rest','routine_delete','training_library','movement_save','goal_save','nutrition_target_plan','nutrition_edit','plan_slot','routine_save','training_session','health_log','profile_update','scan_save','workout_save','workout_preferences','batch_update','report_order', 'nutrition_preferences', 'shopping_handoff', 'catalogue_import', 'count', 'stock_change', 'meal', 'plan', 'settings',
+ACTIONS = READ_ACTIONS | BASE_GROUPED_ACTIONS | {'endurance_beginner','endurance_run_review','endurance_start','endurance_plan_save','endurance_plan_delete','endurance_activate','endurance_adjust','endurance_feedback','endurance_run_save','program_save','program_activate','program_delete','program_rest','routine_delete','training_library','movement_save','training_session','batch_update','shopping_handoff','catalogue_import','plan','settings',
                           'product', 'order_draft', 'order_placed', 'receive', 'pantry_confirm', 'daily_update', 'run_save', 'run_order', 'run_receive', 'run_approve', 'recipe_save', 'food_log', 'grocery_plan'}
 
 

@@ -1,4 +1,5 @@
 """Account-local analysis for Sunday. Model SQL only runs on a disposable projection."""
+import json
 import sqlite3
 import time
 from contextlib import closing, contextmanager
@@ -24,7 +25,7 @@ TABLES = {
     'historical_grocery_events': 'id day recipe_number prepared eaten calories protein_g stock_status nutrition_status',
     'historical_stock_changes': 'id original_event_id original_item_id day kind quantity_before delta unit quantity_after status notes',
 }
-KINDS = tuple('''recipe inventory product plan meal_variation event order run shopping_brief
+KINDS = tuple('''personal_record recipe inventory product plan meal_variation event order run shopping_brief
 goal nutrition_target_plan custom_movement routine active_workout training_run training_library
 training_program program_state program_calendar program_completion endurance_plan endurance_state
 endurance_enrollment endurance_attempt endurance_run_review chat_instruction'''.split())
@@ -134,3 +135,67 @@ def lookup(store, queries):
             except Invalid as exc:
                 results.append({'error':str(exc)})
         return results
+
+
+PROMPT += """
+For user-requested data without a built-in home, you can create, query, change and remove arbitrary structured personal records. Use personal_record args {collection:string,data:JSON object} to create, {id,data:full replacement object} to edit, or {id,remove:true} to delete. See personal_collections and query records WHERE kind='personal_record' for prior values and IDs. Preserve unrelated fields. Only use this for user-requested custom tracking. It is accessible through chat. Never substitute a custom record for an operation on real app data or for instructions, credentials or permissions. Never claim that a custom record changed a screen or metric.
+For a requested transformation, use proposal {"action":"account_update","args":{"sql":"SELECT ...","count":2}}. This is a general write from a query. First check the scope with account_query. The SELECT must return exactly count rows, each with columns action and args (a JSON object), for any mix of batch_update operations. You can filter, join, calculate, use JSON, update or remove matching items, and build new records from existing data without copying rows by hand. Example for a requested correction: SELECT 'nutrition_edit' AS action, json_object('id',id,'protein_g',protein_g+2) AS args FROM nutrition_entries WHERE description='Example' AND day='2025-01-01'. For JSON booleans use json('true'). Use only real, verified IDs. For set-level corrections return 'training_sets' as action and json_object('id',id,'weight',weight+5) as args with just the changed fields. Sunday preserves the other sets and the template. Never edit to answer a question. Only propose changes the user requested. Results are validated as a single batch of up to 30 changes, with no partial saves. No SQL runs on the live database."""
+
+
+def _set_changes(store, changes):
+    """Combine patches per workout so editing two sets never overwrites the first edit."""
+    patches = {}
+    fields = set(TABLES['training_sets'].split()) - {'id','session_id','day'}
+    for change in changes:
+        if change['action'] != 'training_sets':
+            continue
+        args = dict(change['args'])
+        key = args.pop('id', None)
+        require(isinstance(key,str) and key not in patches and args and set(args)<=fields,
+                'Choose each existing set once and specify only changed set fields')
+        patches[key] = args
+    if not patches:
+        return changes
+    result = [c for c in changes if c['action'] != 'training_sets']
+    with store.connection() as db:
+        db.execute('BEGIN')
+        sessions = db.execute('SELECT DISTINCT session_id FROM training_sets WHERE id IN ('+
+                              ','.join('?' for _ in patches)+') ORDER BY session_id', tuple(patches)).fetchall()
+        for (sid,) in sessions:
+            workout = store.do_workouts(db, {'session_id':sid})
+            require(not any(c['action']=='workout_save' and c['args'].get('session_id')==sid for c in result),
+                    'Combine changes to one workout')
+            for row in workout['sets']:
+                row.update(patches.pop(row['id'], {}))
+            result.append({'action':'workout_save','args':{
+                'session_id':sid,'date':workout['day'],'activity':workout['activity'],
+                'duration_minutes':workout['duration_minutes'],'notes':workout['notes'] or '',
+                'sets':workout['sets'],'expected_revision':workout['revision']}})
+    require(not patches,'Some workout sets changed. Look them up again.')
+    return result
+
+
+def compile_update(store, args, allowed):
+    """Freeze the selected rows as ordinary validated proposals. Never persist executable SQL."""
+    require(isinstance(args,dict) and set(args)=={'sql','count'} and type(args['count']) is int
+            and 1 <= args['count'] <= 30, 'Provide sql and an exact expected count of 1–30 changes')
+    with snapshot(store) as report:
+        result = select(report, args['sql'], budget=96000, limit=args['count'])
+    require(len(result['columns']) == 2 and set(result['columns']) == {'action','args'},
+            'Select action and a JSON object AS args')
+    require(not result['truncated'] and len(result['rows'])==args['count'],
+            'Selection changed or was truncated. Verify the exact count and selected records.')
+    changes = []
+    for values in result['rows']:
+        row = dict(zip(result['columns'], values))
+        require(row['action'] in allowed | {'training_sets'}, 'Choose a batch operation or training_sets')
+        try:
+            payload = json.loads(row['args'])
+            canonical(payload)
+        except (ValueError, TypeError, RecursionError) as exc:
+            raise Invalid('Use json_object for args') from exc
+        require(isinstance(payload,dict) and not any(k.startswith('expected_') or k in
+                ('request_id','bodyspec_import_id','attachment_ids','chat_auto_save') for k in payload),
+                'Use only user data fields. Sunday supplies revision and request metadata.')
+        changes.append({'action':row['action'],'args':payload})
+    return {'action':'batch_update','args':{'changes':_set_changes(store, changes)}}

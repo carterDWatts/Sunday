@@ -22,7 +22,7 @@ from shopping import client as shopping_client
 from chat_endurance import ACTIONS as ENDURANCE_ACTIONS, PROMPT as ENDURANCE_PROMPT, context as endurance_context, prepare as prepare_endurance
 from chat_training import ACTIONS as TRAINING_ACTIONS, PROMPT as TRAINING_PROMPT, prepare as prepare_training
 CHAT_GROUPED_ACTIONS = BASE_GROUPED_ACTIONS | TRAINING_ACTIONS | ENDURANCE_ACTIONS
-CHAT_PROPOSAL_ACTIONS = CHAT_GROUPED_ACTIONS | {'grocery_plan', 'batch_update'}
+CHAT_PROPOSAL_ACTIONS = CHAT_GROUPED_ACTIONS | {'grocery_plan', 'batch_update', 'account_update'}
 MOVEMENT_FIELDS = ('id', 'name', 'tracking_type', 'body_parts', 'primary_muscles', 'secondary_muscles', 'aliases')
 TRAINING_REFERENCE = (Path(__file__).parent / "training-reference.md").read_text()
 
@@ -187,6 +187,10 @@ class Chat:
                 'rows': [[move[field] for field in MOVEMENT_FIELDS] for move in self.store.dispatch('movements', {})]
             }
             context['capabilities']['bodyspec'] = bodyspec.view(self.store)
+            with self.store.connection() as db:
+                context['personal_collections'] = [dict(r) for r in db.execute("""
+                    SELECT json_extract(body,'$.collection') AS name, count(*) AS records
+                    FROM documents WHERE kind='personal_record' GROUP BY name ORDER BY name""")]
             context['body_scans']=self.store.dispatch('scans',{})
             from chat_health_context import health_context, HEALTH_HISTORY_PROMPT
             recent_messages='\n'.join(t.get('user','') for t in sorted(turns,key=lambda t:t['seq'])[-8:])+'\n'+message
@@ -280,6 +284,10 @@ class Chat:
                 self.trace('validation',action=action,operations=operations)
                 try:
                     require(isinstance(reply,dict) and isinstance(reply.get('message'),str) and len(reply['message'])<=20000,'Invalid assistant reply')
+                    if action == 'account_update':
+                        candidate = chat_data.compile_update(self.store,candidate.get('args'),CHAT_GROUPED_ACTIONS)
+                        reply = {**reply,'proposal':candidate}
+                        self.trace('account_update',operations=[c['action'] for c in candidate['args']['changes']])
                     self.validate_recipe_reply(reply)
                     instruction_updates=chat_instructions.prepare(reply,context['reply_instructions'],row)
                     source=next((t for t in turns if t['id']==job.get('edit_of')),None) if job.get('edit_of') else None
@@ -423,7 +431,14 @@ class Chat:
         for i,c in enumerate(changes):
             require(isinstance(c,dict) and isinstance(c.get('action'),str) and c['action'] in CHAT_GROUPED_ACTIONS and isinstance(c.get('args'),dict),'Unsupported grouped change')
             args=c['args'];args.pop('request_id',None)
-            if c['action']=='nutrition_target_plan':
+            if c['action']=='personal_record':
+                with self.store.connection() as db:
+                    old = self.store.get(db,'personal_record',args['id']) if args.get('id') else None
+                require(not args.get('id') or old,'Choose an existing personal record or omit id to create one')
+                args['id'] = old['id'] if old else 'chat-record:'+request_id+':'+str(i)
+                args['expected_revision'] = old['revision'] if old else 0
+                c['before'] = old
+            elif c['action']=='nutrition_target_plan':
                 old=next((p for p in context['nutrition_targets']['plans'] if p['id']==args.get('id')),None)
                 require(not args.get('id') or old,'Choose an existing target plan to edit')
                 args['id']=old['id'] if old else 'chat-target:'+request_id+':'+str(i)
@@ -455,6 +470,8 @@ class Chat:
             elif c['action']=='workout_save':
                 old=self.store.dispatch('workouts',{'session_id':args['session_id']}) if args.get('session_id') else None
                 require(not args.get('session_id') or old,'Choose an existing workout to correct')
+                if 'expected_revision' in args:
+                    require(old and args['expected_revision']==old.get('revision',1),'Workout changed. Check the sets again.')
                 args['session_id']=old['id'] if old else 'chat-workout:'+request_id+':'+str(i)
                 args['expected_revision']=old.get('revision',1) if old else 0
                 args['attachment_ids']=attachment_ids or (old or {}).get('attachment_ids',[])

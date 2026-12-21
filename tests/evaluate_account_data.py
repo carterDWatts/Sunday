@@ -39,6 +39,18 @@ def run(args):
         print('Read rounds:', len(queries), 'Answer:', result['assistant'], flush=True)
         assert queries and '55100' in result['assistant'].replace(',','') and '29' in result['assistant']
         assert not result.get('proposal') and not result.get('saved')
+        store.dispatch('settings',{'request_id':'setup','chat_auto_save':True})
+        for i in range(4):
+            store.dispatch('food_log',{'request_id':str(i),'event_id':str(i),
+                'date':(first-timedelta(days=i+1)).isoformat(),'description':'Test oats' if i<3 else 'Other',
+                'calories':200+10*i,'protein_g':10+i})
+        queries.clear()
+        with patch.object(chat, 'connection', return_value={'provider':'codex'}), patch.object(chat,'model',model):
+            saved = chat.send('correct', 'Correct all my old Test oats entries. Each was actually half of what I logged. Halve calories and protein for each one. Leave everything else alone.')
+        print('Correction read rounds:',len(queries),'Saved:',bool(saved.get('saved')),flush=True)
+        assert queries and saved.get('saved')
+        assert sorted((r['calories'],r['protein_g']) for r in store.dispatch('nutrition',{})) == [
+            (100,5),(105,5.5),(110,6),(230,13)]
 
 
 if __name__ == '__main__':
