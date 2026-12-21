@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 import chat_instructions
 import chat_data
+from account_workspace import schema_summary
 from chat_intents import DIRECTIONS
 import bodyspec
 from grocery import BASE_GROUPED_ACTIONS, require, canonical, recipe_nutrition, Invalid, number
@@ -188,6 +189,7 @@ class Chat:
             }
             context['capabilities']['bodyspec'] = bodyspec.view(self.store)
             with self.store.connection() as db:
+                context['account_schema'] = schema_summary(db)
                 context['personal_collections'] = [dict(r) for r in db.execute("""
                     SELECT json_extract(body,'$.collection') AS name, count(*) AS records
                     FROM documents WHERE kind='personal_record' GROUP BY name ORDER BY name""")]

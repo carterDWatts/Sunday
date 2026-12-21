@@ -1,6 +1,7 @@
 """Measured health history for chat; blank imported calendar rows are not observations."""
 from datetime import date, timedelta
 import re
+from nutrition_audit import audit
 
 MEASUREMENTS = ('weight_lb', 'calories', 'protein_g', 'sleep_hours', 'energy')
 
@@ -9,7 +10,9 @@ def health_context(store, today, conversation=''):
     current = date.fromisoformat(today)
     cutoff = (current - timedelta(days=34)).isoformat()
     with store.connection() as db:
+        db.execute('BEGIN')
         rows = [dict(r) for r in db.execute('SELECT * FROM daily_metrics WHERE day<=? ORDER BY day', (today,))]
+        differences = [r for r in audit(db) if r['day'] <= today and r['status']!='matched']
     recorded = [r for r in rows if any(r.get(k) is not None for k in MEASUREMENTS) or r.get('notes')]
     by_day = {r['day']:r for r in recorded}
     weights = [{'day':r['day'], 'weight_lb':r['weight_lb']} for r in recorded if r['weight_lb'] is not None]
@@ -31,6 +34,7 @@ def health_context(store, today, conversation=''):
         except ValueError: pass
     return {
         'recent_daily':[r for r in recorded if r['day'] >= cutoff],
+        'intake_differences':{'count':len(differences),'latest':differences[-12:]},
         'weight_history':weights[-730:],
         'referenced_daily':[{'day':day,'record':by_day.get(day)} for day in sorted(wanted)[-30:]],
         'health_history_coverage':{'through':today,'recent_from':cutoff,'recorded_days':len(recorded),
