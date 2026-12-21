@@ -13,6 +13,11 @@ def health_context(store, today, conversation=''):
     recorded = [r for r in rows if any(r.get(k) is not None for k in MEASUREMENTS) or r.get('notes')]
     by_day = {r['day']:r for r in recorded}
     weights = [{'day':r['day'], 'weight_lb':r['weight_lb']} for r in recorded if r['weight_lb'] is not None]
+    coverage = {}
+    for field in MEASUREMENTS:
+        days = [r['day'] for r in recorded if r[field] is not None]
+        if days:
+            coverage[field] = {'first':days[0], 'last':days[-1], 'count':len(days)}
     wanted = set(re.findall(r'\b\d{4}-\d{2}-\d{2}\b', conversation))
     # Dates can be referenced conversationally without repeating the year.
     months = {name:i for i,name in enumerate(('january','february','march','april','may','june','july','august','september','october','november','december'), 1)}
@@ -29,6 +34,7 @@ def health_context(store, today, conversation=''):
         'weight_history':weights[-730:],
         'referenced_daily':[{'day':day,'record':by_day.get(day)} for day in sorted(wanted)[-30:]],
         'health_history_coverage':{'through':today,'recent_from':cutoff,'recorded_days':len(recorded),
+            'all_time_by_field':coverage,
             'weight_count':len(weights),'weight_history_truncated':len(weights)>730,
             'latest_weight':weights[-1] if weights else None},
     }
