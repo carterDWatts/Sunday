@@ -1,11 +1,13 @@
 # Sunday development handoff
 
-Updated for source version 0.9.42 (68), web shell v258.
+Updated for source version 0.9.43 (69), web shell v258.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
 
 ## Product and architecture
+
+Chat can query historical account data across domains. The recent snapshot is a preview. Use `chat_data.py` for queries on an isolated projection of the current account. Daily intake totals come from `daily_metrics`. The agent can use `account_update` to generate a validated batch from a SELECT. Only the resolved operations are saved. Extra user-defined data lives in `personal_record` and must never stand in for an edit of built-in data. Never expose raw database connections, credentials or integration state. Run `tests/evaluate_account_data.py` with a model connection to replay a synthetic cross-window intake question and old-entry corrections.
 
 Chat availability is included in the signed-in dashboard. The composer and account-specific outbox can work while chat history loads or retries. Chat polls use a private, account-specific ETag and return 304 when unchanged. Run the chat connection browser test against `tests/chat_flow_server.py` on port 18799 and the iOS history outage test on port 18869.
 
