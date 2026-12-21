@@ -164,6 +164,30 @@ final class SundayUITests: XCTestCase {
     }
 
     @MainActor
+    func testChatReviewAndUndoAccountChange() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let fixture = "sql-review-" + UUID().uuidString.prefix(8).lowercased()
+        app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18869/__test/start?test=\(fixture)&theme=evil-winter"
+        app.launch()
+        let input = app.webViews.textViews.firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 20))
+        input.tap()
+        input.typeText("Fix my split")
+        app.buttons["Send message"].tap()
+        func tap(_ label: String) {
+            let button = app.buttons[label].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 12))
+            button.tap()
+        }
+        tap("Review 1 change")
+        tap("Apply changes")
+        tap("Undo changes")
+        tap("Undo changes")
+        XCTAssertTrue(app.staticTexts["Undone"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
     func testChatSendDuringHistoryOutage() {
         continueAfterFailure = false
         let app = XCUIApplication()

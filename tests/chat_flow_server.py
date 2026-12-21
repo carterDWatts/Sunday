@@ -26,6 +26,9 @@ def main():
     def model(self,messages,images=None):
         history_outages.discard(self.account_id)
         message=messages[-1]['content']
+        if message=='Fix my split':
+            return {'message':'The east lane split was two seconds slow.', 'proposal':{
+                'action':'account_sql','args':{'statements':["UPDATE pool_splits SET seconds=seconds-2 WHERE lane='East'"]}}}
         if message.startswith('Timeout once ') and message not in failed_once:
             failed_once.add(message)
             raise TimeoutError()
@@ -66,6 +69,11 @@ def main():
                     token=sessions[fixture]
                 else:token=server.auth.login({'token':server.auth.issue('pair')},'pair')
                 account_store=server.auth.user_store(token)
+                if fixture and fixture.startswith('sql-review-'):
+                    with account_store.connection() as db:
+                        db.executescript("""CREATE TABLE IF NOT EXISTS pool_splits(id TEXT PRIMARY KEY,lane TEXT,seconds REAL);
+                            INSERT OR IGNORE INTO pool_splits VALUES('First length','East',42);""")
+                    account_store.dispatch('settings',{'request_id':'auto','chat_auto_save':True})
                 if fixture and fixture.startswith('history-outage-'):
                     history_outages.add(server.auth.account(token)['id'])
                 account_store.dispatch('settings',{'request_id':str(time.time()),'theme':q.get('theme',['sunday'])[0]})
