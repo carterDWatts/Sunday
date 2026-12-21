@@ -1,0 +1,1 @@
+Sunday can work with new kinds of records in chat. Review the affected values before applying a custom edit and undo it from the same message. Nutrition checks distinguish differences already in imported logs from later discrepancies.

@@ -1,13 +1,17 @@
 # Sunday development handoff
 
-Updated for source version 0.9.43 (69), web shell v258.
+Updated for source version 0.9.44 (70), web shell v259.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
 
 ## Product and architecture
 
-Chat can query historical account data across domains. The recent snapshot is a preview. Use `chat_data.py` for queries on an isolated projection of the current account. Daily intake totals come from `daily_metrics`. The agent can use `account_update` to generate a validated batch from a SELECT. Only the resolved operations are saved. Extra user-defined data lives in `personal_record` and must never stand in for an edit of built-in data. Never expose raw database connections, credentials or integration state. Run `tests/evaluate_account_data.py` with a model connection to replay a synthetic cross-window intake question and old-entry corrections.
+Chat discovers account tables, columns, and JSON record kinds at runtime. Named actions handle common workflows. For other operations the agent can query with `account_query` and propose arbitrary SQLite DML with `account_sql`. Model SQL runs only on a disposable account copy in `account_workspace.py`. Keep authentication, service state, journals and other accounts outside this boundary. Source archives are immutable. Use `tests/evaluate_account_data.py` for the synthetic missing-history, correction and unknown-table checks.
+
+`account_changes.py` previews the exact rows, applies an approved change and retains the before and after values for Undo. Direct SQL edits always require review, even with auto-save. Verify both the journal and unchanged records before committing. Keep pending and applied journals private. A stale save or undo must leave the account untouched. The dashboard read is also exercised before and during commit. Use `tests/test_chat_account_changes_browser.cjs` with `tests/chat_flow_server.py` and the corresponding iOS test on port 18869.
+
+For nutrition, compare cumulative totals and itemized entries using `nutrition_reconciliation`. `nutrition_audit.py` independently calculates any original difference from the frozen import. Distinguish legacy optional meal detail from later drift. Preserve unitemized amounts when editing food and do not manufacture an entry or overwrite a user total to eliminate a difference.
 
 Chat availability is included in the signed-in dashboard. The composer and account-specific outbox can work while chat history loads or retries. Chat polls use a private, account-specific ETag and return 304 when unchanged. Run the chat connection browser test against `tests/chat_flow_server.py` on port 18799 and the iOS history outage test on port 18869.
 
