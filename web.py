@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 import bodyspec
+import bunny_authorization as bunny
 from google_login import GoogleLogin
 from native_login import NativeLogin
 from chat import Chat
@@ -52,6 +53,7 @@ class Auth:
         self.store=store
         with store.connection() as db:
             db.executescript(SCHEMA)
+            db.executescript(bunny.SCHEMA)
             for table in ('web_sessions','web_links'):
                 if 'user_id' not in [r[1] for r in db.execute('PRAGMA table_info('+table+')')]:
                     db.execute('ALTER TABLE '+table+" ADD COLUMN user_id TEXT NOT NULL DEFAULT 'owner'")
@@ -152,7 +154,7 @@ class Auth:
                 db.execute('UPDATE account_users SET salt=?,password_hash=? WHERE id=?',(salt,hashed,user_id))
                 db.execute('DELETE FROM web_links WHERE user_id=?',(user_id,))
                 db.execute('DELETE FROM web_sessions WHERE user_id=?',(user_id,))
-                db.execute('DELETE FROM web_bunny_keys WHERE user_id=?',(user_id,))
+                bunny.revoke(db, user_id)
             elif scope=='signup':
                 require(not user,'Username unavailable')
                 salt,hashed=new_password_credentials(password)
@@ -196,13 +198,11 @@ class Auth:
                 'SELECT 1 FROM web_sessions WHERE digest=? AND user_id=? AND expires>?',
                 (hash_token(session), account, time.time())).fetchone(), 'Reopen your account settings.')
             if body['mode'] == 'issue':
-                key = 'sun_read_v1_' + secrets.token_urlsafe(32)
-                db.execute('INSERT INTO web_bunny_keys VALUES (?,?) ON CONFLICT(user_id) '
-                           'DO UPDATE SET digest=excluded.digest', (account, hash_token(key)))
+                key = bunny.issue(db, account)
                 db.commit()
                 return {'enabled': True, 'key': key}
             if body['mode'] == 'revoke':
-                db.execute('DELETE FROM web_bunny_keys WHERE user_id=?', (account,))
+                bunny.revoke(db, account)
                 db.commit()
                 return {'enabled': False}
             return {'enabled': bool(db.execute('SELECT 1 FROM web_bunny_keys WHERE user_id=?',
@@ -271,6 +271,7 @@ def browser_hosts(primary, aliases):
 
 def make_server(store,host,port,origin,admin_token,dev=False,*,browser_aliases=()):
     bunny_slots = threading.BoundedSemaphore(2)
+    bunny_redirect = bunny.registered_redirect(os.getenv('SUNDAY_BUNNY_REDIRECT_URI', ''))
     hosts=browser_hosts(origin,browser_aliases)
     revision=os.getenv('SUNDAY_SOURCE_REVISION')
     if revision and not re.fullmatch(r'[0-9a-f]{40}',revision):
@@ -290,7 +291,7 @@ def make_server(store,host,port,origin,admin_token,dev=False,*,browser_aliases=(
     cookie_name='sunday-dev' if dev else '__Host-sunday'
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args): pass
-        def send(self,code,data,ctype='application/json; charset=utf-8',cookie=None):
+        def send(self,code,data,ctype='application/json; charset=utf-8',cookie=None,*,consent_page=False):
             if self.path=='/api/share/incoming' and isinstance(data,dict) and data.get('error'):
                 data={**data,'message':'Could not send to Sunday: '+data['error']}
             if not isinstance(data,bytes): data=canonical(data).encode()
@@ -315,8 +316,10 @@ def make_server(store,host,port,origin,admin_token,dev=False,*,browser_aliases=(
             self.send_header('Cache-Control','no-store' if self.path.startswith(('/api','/auth','/action')) else 'no-cache')
             self.send_header('X-Content-Type-Options','nosniff')
             self.send_header('X-Frame-Options','DENY')
-            self.send_header('Referrer-Policy','no-referrer')
-            self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+            # A native form POST needs its Origin header. The callback gets no referrer.
+            self.send_header('Referrer-Policy','same-origin' if consent_page else 'no-referrer')
+            forms = "'self'" + (' ' + bunny_redirect if consent_page else '')
+            self.send_header('Content-Security-Policy',f"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action {forms}; frame-ancestors 'none'")
             self.send_header('Permissions-Policy','camera=(), microphone=(), geolocation=()')
             if not dev:self.send_header('Strict-Transport-Security','max-age=31536000')
             if cookie:self.send_header('Set-Cookie',cookie)
@@ -351,6 +354,18 @@ def make_server(store,host,port,origin,admin_token,dev=False,*,browser_aliases=(
         def do_GET(self):
             google=google_by_origin[self.browser_origin()]
             path=urlsplit(self.path).path
+            if path == bunny.AUTHORIZE:
+                if not bunny_redirect:
+                    return self.send(503, {'error': 'Connection unavailable.'})
+                try:
+                    bunny.validate(bunny.fields(urlsplit(self.path).query), bunny_redirect)
+                except Invalid:
+                    return self.send(400, b'Invalid connection link. Reconnect from Bunny Man.', 'text/plain; charset=utf-8')
+                return self.send(200, (ROOT/'bunny_connect/index.html').read_bytes(),
+                                 'text/html; charset=utf-8', consent_page=True)
+            if path in (bunny.AUTHORIZE+'.js', bunny.AUTHORIZE+'.css'):
+                name = path.rsplit('/', 1)[1]
+                return self.send(200, (ROOT/'bunny_connect'/name).read_bytes(), mimetypes.guess_type(name)[0])
             if path == '/auth/bodyspec/authorize':
                 try:
                     return self.redirect(bodyspec.authorize_url(self.browser_origin(), parse_qs(urlsplit(self.path).query)))
@@ -376,15 +391,18 @@ def make_server(store,host,port,origin,admin_token,dev=False,*,browser_aliases=(
                 try:return self.redirect(native.finish(self.native_token(),self.session()),[self.native_cookie('',0)])
                 except Invalid:return self.redirect('/#native_error=1',[self.native_cookie('',0)])
             if path=='/auth/google/callback':
+                approval = None
                 try:
                     require(google.enabled,'Google sign-in is not configured')
                     q=parse_qs(urlsplit(self.path).query);cookies=SimpleCookie();cookies.load(self.headers.get('Cookie',''))
                     name='sunday-oauth-dev' if dev else '__Host-sunday-oauth'
                     browser=cookies[name].value if name in cookies else ''
-                    token=google.finish(q.get('state',[''])[0],browser,q.get('code',[''])[0])
-                    return self.redirect('/',[self.cookie(token),self.google_cookie('',0)])
+                    state=q.get('state',[''])[0]
+                    approval=bunny.google_return(auth.store,google,state,browser,bunny_redirect)
+                    token=google.finish(state,browser,q.get('code',[''])[0])
+                    return self.redirect(approval or '/', [self.cookie(token),self.google_cookie('',0)])
                 except Exception:
-                    return self.redirect('/#google_error=1',[self.google_cookie('',0)])
+                    return self.redirect((approval or '/')+'#google_error=1',[self.google_cookie('',0)])
             if path=='/health':return self.send(200,{'ok':True,'revision':revision})
             if path == '/api/watch/nutrition':
                 scheme, _, key = self.headers.get('Authorization', '').partition(' ')
@@ -486,9 +504,45 @@ def make_server(store,host,port,origin,admin_token,dev=False,*,browser_aliases=(
                 bunny_slots.release()
             return self.send(200, result)
 
+        def bunny_form(self, path):
+            if not bunny_redirect:
+                return self.send(503, {'error': 'temporarily_unavailable'})
+            if path == bunny.AUTHORIZE and self.headers.get_all('Origin') != [self.browser_origin()]:
+                return self.send(403, {'error': 'Origin not allowed'})
+            if self.headers.get_content_type() != 'application/x-www-form-urlencoded':
+                return self.send(415, {'error': 'invalid_request'})
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                require(self.path == path and 0 < size <= 8192, 'invalid_request')
+                self.connection.settimeout(8)
+                params = bunny.fields(self.rfile.read(size).decode('ascii'))
+            except (Invalid, ValueError):
+                return self.send(400, {'error': 'invalid_request'})
+            if path == bunny.TOKEN:
+                try:
+                    return self.send(200, bunny.exchange(auth.store, params, bunny_redirect))
+                except Invalid as error:
+                    return self.send(400, {'error': str(error)})
+            try:
+                google = google_by_origin[self.browser_origin()]
+                if params.get('decision') == 'google':
+                    del params['decision']
+                    auth.rate_limit('google-start')
+                    url, browser = bunny.start_google(auth.store, google, params, bunny_redirect)
+                    return self.send(200, {'url': url}, cookie=self.google_cookie(browser))
+                if params.get('decision') == 'prepare':
+                    del params['decision']
+                    info = bunny.prepare(auth.store, self.session(), params, bunny_redirect)
+                    return self.send(200, {**info, 'google': google.enabled})
+                return self.redirect(bunny.decide(auth.store, self.session(), params, bunny_redirect))
+            except Invalid:
+                return self.send(400, b'Approval expired. Reconnect from Bunny Man.', 'text/plain; charset=utf-8')
+
         def do_POST(self):
             try:
                 path=urlsplit(self.path).path
+                if path in (bunny.AUTHORIZE, bunny.TOKEN):
+                    return self.bunny_form(path)
                 if path=='/api/bunny/v1/read':
                     return self.bunny_read()
                 if path==strava.webhook_path():

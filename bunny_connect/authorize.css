@@ -1,0 +1,32 @@
+.connect {
+  margin: 0;
+  display: grid;
+  min-height: 100svh;
+  place-items: center;
+  padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 16px;
+}
+.connect main {width: min(100%, 364px); min-width: 0; padding: 0}
+.connect [hidden] {display: none}
+.connect header, .connect .identity {display: flex; align-items: center; gap: 10px}
+.connect header {font-size: 20px; font-weight: 600}
+.connect sunday-opening-character, .connect .sunny {display: block; width: 44px; height: 44px}
+.connect h1 {font-size: 26px; font-weight: 600; margin: 24px 0 12px}
+.connect h2 {font-size: 17px; font-weight: 600; margin: 24px 0 8px}
+.connect ul {padding: 0; list-style: none; margin: 0}
+.connect li {padding: 5px 0; line-height: 1.4}
+.connect p {margin: 12px 0 24px; color: var(--muted); font-size: 14px}
+.connect .identity {justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: 8px}
+.connect #username {overflow-wrap: anywhere}
+.connect button {font-size: 16px; min-height: 44px; font-weight: 400}
+.connect .btn {display: block; width: 100%; color: var(--paper); background: var(--sun); border: 0; border-radius: 24px}
+:root[data-theme="sunday"] .connect .btn {color: var(--ink)}
+.connect #google {margin-top: 10px; background: var(--pale); color: var(--ink)}
+.connect .cancel, .connect #switch {background: transparent; border: none; color: var(--ink); padding: 0}
+.connect .cancel {width: 100%; margin-top: 6px}
+.connect #switch {font-size: 14px; flex-shrink: 0; text-decoration: underline; text-underline-offset: 3px}
+.connect label {margin: 20px 0; font-size: 15px}
+.connect input {font-size: 16px; font-weight: 400}
+.connect #error {margin: 12px 0; color: var(--danger)}

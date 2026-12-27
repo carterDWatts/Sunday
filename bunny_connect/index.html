@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <title>Connect Bunny Man · Sunday</title>
+  <script src="/appearance.js"></script>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/api/bunny/v1/authorize.css">
+  <script src="/api/bunny/v1/authorize.js" defer></script>
+</head>
+<body class="connect">
+  <main>
+    <header><sunday-opening-character></sunday-opening-character>Sunday</header>
+    <h1>Connect Bunny Man</h1>
+    <noscript>Enable JavaScript to sign in.</noscript>
+    <form id="login" method="post" action="/auth/login" hidden>
+      <label class="field">Sunday username
+        <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      </label>
+      <label class="field">Password
+        <input type="password" name="password" autocomplete="current-password" required>
+      </label>
+      <button class="btn" type="submit">Sign in</button>
+      <button class="btn secondary" type="button" id="google" hidden>Sign in with Google</button>
+    </form>
+    <section id="access" hidden>
+      <div class="identity"><span id="username"></span><button type="button" id="switch">Switch account</button></div>
+      <h2>Read-only access</h2>
+      <ul>
+        <li>Meals, targets, recipes and pantry</li>
+        <li>Workouts, runs, programs and goals</li>
+        <li>Sleep, weight and DXA measurements</li>
+      </ul>
+      <p>No chat, photos or private notes.</p>
+    </section>
+    <div role="alert" id="error" hidden></div>
+    <form id="decision" method="post" action="/api/bunny/v1/authorize" hidden>
+      <input type="hidden" name="consent">
+      <button class="btn" name="decision" value="approve" hidden>Allow read-only access</button>
+      <button class="cancel" name="decision" value="deny">Cancel</button>
+    </form>
+  </main>
+</body>
+</html>
