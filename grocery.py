@@ -122,8 +122,12 @@ BASE_GROUPED_ACTIONS = {'personal_record','goal_save','nutrition_target_plan','n
 
 
 class Store:
-    def __init__(self, path):
+    def __init__(self, path, *, read_only=False):
         self.path = str(path)
+        self.read_only = read_only
+        if read_only:
+            self.source_books = {}
+            return
         source_config = Path(path).parent / 'source-books.json'
         self.source_books = json.loads(source_config.read_text()) if source_config.exists() else {}
         Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -141,7 +145,8 @@ class Store:
 
     @contextmanager
     def connection(self):
-        db = sqlite3.connect(self.path, timeout=30)
+        db = (sqlite3.connect(Path(self.path).resolve().as_uri() + '?mode=ro', uri=True, timeout=5)
+              if self.read_only else sqlite3.connect(self.path, timeout=30))
         db.row_factory = sqlite3.Row
         db.execute('PRAGMA foreign_keys=ON')
         try:

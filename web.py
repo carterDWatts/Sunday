@@ -7,6 +7,7 @@ import json
 import mimetypes
 import os
 import secrets
+import threading
 import time
 import re
 import uuid
@@ -26,6 +27,7 @@ STATIC=ROOT/'web'
 SCHEMA='''
 CREATE TABLE IF NOT EXISTS share_keys(digest TEXT PRIMARY KEY,user_id TEXT UNIQUE NOT NULL);
 CREATE TABLE IF NOT EXISTS agent_keys(digest TEXT PRIMARY KEY,user_id TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS web_bunny_keys(user_id TEXT PRIMARY KEY,digest TEXT UNIQUE NOT NULL);
 CREATE TABLE IF NOT EXISTS account_users(id TEXT PRIMARY KEY,username TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,password_hash TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS web_owner(id INTEGER PRIMARY KEY CHECK(id=1),salt TEXT NOT NULL,password_hash TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS web_sessions(digest TEXT PRIMARY KEY,expires REAL NOT NULL);
@@ -150,6 +152,7 @@ class Auth:
                 db.execute('UPDATE account_users SET salt=?,password_hash=? WHERE id=?',(salt,hashed,user_id))
                 db.execute('DELETE FROM web_links WHERE user_id=?',(user_id,))
                 db.execute('DELETE FROM web_sessions WHERE user_id=?',(user_id,))
+                db.execute('DELETE FROM web_bunny_keys WHERE user_id=?',(user_id,))
             elif scope=='signup':
                 require(not user,'Username unavailable')
                 salt,hashed=new_password_credentials(password)
@@ -178,8 +181,40 @@ class Auth:
         require(account,'Sign in to continue')
         return self.account_store(account['id'])
 
-    def account_store(self,user_id):
-        return self.store if user_id=='owner' else Store(Path(self.store.path).parent/'users'/user_id/'health.sqlite')
+    def account_store(self,user_id,*,read_only=False):
+        if user_id=='owner':
+            return Store(self.store.path,read_only=True) if read_only else self.store
+        return Store(Path(self.store.path).parent/'users'/user_id/'health.sqlite',read_only=read_only)
+
+    def bunny_access(self, session, body):
+        require(set(body) == {'account_id', 'mode'} and body['mode'] in ('status', 'issue', 'revoke'),
+                'Choose a Bunny Man connection action.')
+        account = body['account_id']
+        with self.store.connection() as db:
+            db.execute('BEGIN' if body['mode'] == 'status' else 'BEGIN IMMEDIATE')
+            require(isinstance(account, str) and db.execute(
+                'SELECT 1 FROM web_sessions WHERE digest=? AND user_id=? AND expires>?',
+                (hash_token(session), account, time.time())).fetchone(), 'Reopen your account settings.')
+            if body['mode'] == 'issue':
+                key = 'sun_read_v1_' + secrets.token_urlsafe(32)
+                db.execute('INSERT INTO web_bunny_keys VALUES (?,?) ON CONFLICT(user_id) '
+                           'DO UPDATE SET digest=excluded.digest', (account, hash_token(key)))
+                db.commit()
+                return {'enabled': True, 'key': key}
+            if body['mode'] == 'revoke':
+                db.execute('DELETE FROM web_bunny_keys WHERE user_id=?', (account,))
+                db.commit()
+                return {'enabled': False}
+            return {'enabled': bool(db.execute('SELECT 1 FROM web_bunny_keys WHERE user_id=?',
+                                               (account,)).fetchone())}
+
+    def bunny_store(self, authorization):
+        if not re.fullmatch(r'Bearer sun_read_v1_[A-Za-z0-9_-]{43}', authorization):
+            return None
+        with self.store.connection() as db:
+            row = db.execute('SELECT user_id FROM web_bunny_keys WHERE digest=?',
+                             (hash_token(authorization[7:]),)).fetchone()
+        return self.account_store(row[0], read_only=True) if row else None
 
     def issue_agent_key(self,token):
         account=self.account(token);require(account,'Sign in first')
@@ -235,6 +270,7 @@ def browser_hosts(primary, aliases):
 
 
 def make_server(store,host,port,origin,admin_token,dev=False,*,browser_aliases=()):
+    bunny_slots = threading.BoundedSemaphore(2)
     hosts=browser_hosts(origin,browser_aliases)
     revision=os.getenv('SUNDAY_SOURCE_REVISION')
     if revision and not re.fullmatch(r'[0-9a-f]{40}',revision):
@@ -426,9 +462,35 @@ def make_server(store,host,port,origin,admin_token,dev=False,*,browser_aliases=(
             if not f.is_file():return self.send(404,{'error':'Not found'})
             ctype='application/octet-stream' if f.suffix=='.shortcut' else 'application/manifest+json' if f.suffix=='.webmanifest' else (mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
             return self.send(200,f.read_bytes(),ctype)
+        def bunny_read(self):
+            from bunny_read import read
+            reader = auth.bunny_store(self.headers.get('Authorization', ''))
+            if not reader:
+                return self.send(401, {'error': 'Bunny Man access is disabled or the key has changed.'})
+            if self.headers.get_content_type() != 'application/json':
+                return self.send(415, {'error': 'JSON required'})
+            size = int(self.headers.get('Content-Length', '0'))
+            require(0 < size <= 48_000, 'Invalid request size')
+            self.connection.settimeout(8)
+            body = json.loads(self.rfile.read(size))
+            require(isinstance(body, dict), 'Expected a JSON object')
+            if not bunny_slots.acquire(blocking=False):
+                return self.send(429, {'error': 'Sunday is busy. Retry shortly.'})
+            try:
+                result = read(reader, body)
+            except Invalid as exc:
+                return self.send(400, {'error': str(exc)})
+            except Exception:
+                return self.send(503, {'error': 'Sunday data is unavailable.'})
+            finally:
+                bunny_slots.release()
+            return self.send(200, result)
+
         def do_POST(self):
             try:
                 path=urlsplit(self.path).path
+                if path=='/api/bunny/v1/read':
+                    return self.bunny_read()
                 if path==strava.webhook_path():
                     require(self.headers.get('Content-Type','').split(';')[0]=='application/json','JSON required')
                     size=int(self.headers.get('Content-Length','0'))
@@ -472,6 +534,8 @@ def make_server(store,host,port,origin,admin_token,dev=False,*,browser_aliases=(
                     session=auth.login(body,path.rsplit('/',1)[1])
                     return self.send(200,{'ok':True},cookie=self.cookie(session))
                 if path!='/action' and not auth.valid(self.session()):return self.send(401,{'error':'Sign in to continue'})
+                if path=='/api/account/bunny':
+                    return self.send(200,auth.bunny_access(self.session(),body))
                 if path=='/api/account/reset-code':
                     return self.send(200,auth.reset_code(session=self.session(),account_id=body.get('account_id')))
                 if path == '/api/watch/access':

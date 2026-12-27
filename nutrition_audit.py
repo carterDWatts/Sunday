@@ -61,10 +61,10 @@ def audit(db):
                'status':status}
 
 
-def create_reconciliation(db):
+def create_reconciliation(db, *, source=None):
     db.execute("""CREATE TABLE nutrition_reconciliation(day TEXT PRIMARY KEY, daily_calories REAL,
         daily_protein_g REAL, item_count INTEGER, item_calories REAL, item_protein_g REAL,
         difference_calories REAL, difference_protein_g REAL, original_difference_calories REAL,
         original_difference_protein_g REAL, status TEXT)""")
     db.executemany('INSERT INTO nutrition_reconciliation VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-                   (tuple(row.values()) for row in audit(db)))
+                   (tuple(row.values()) for row in audit(source if source is not None else db)))
