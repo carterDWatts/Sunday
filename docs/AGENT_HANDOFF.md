@@ -1,11 +1,13 @@
 # Sunday development handoff
 
-Updated for source version 0.9.45 (71), web shell v261.
+Updated for source version 0.9.46 (72), web shell v262.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
 
 ## Product and architecture
+
+Account → Connections → Bunny Man offers optional read-only access. Sharing starts off. See [Bunny Man setup](bunny-man.md) for the account key flow, data boundaries and revocation. Test with disposable accounts only.
 
 Chat discovers account tables, columns, and JSON record kinds at runtime. Named actions handle common workflows. For other operations the agent can query with `account_query` and propose arbitrary SQLite DML with `account_sql`. Model SQL runs only on a disposable account copy in `account_workspace.py`. Keep authentication, service state, journals and other accounts outside this boundary. Source archives are immutable. Use `tests/evaluate_account_data.py` for the synthetic missing-history, correction and unknown-table checks.
 
