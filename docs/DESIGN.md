@@ -1,6 +1,6 @@
 # Sunday interface
 
-Keep the established interface: Avenir Next with system sans fallbacks, fine typography, compact controls, and five low-profile icon tabs for chat, Today, lifting, Cardio, and stats. No emojis. Sunny and the moon retain their existing artwork and animation.
+Keep the established interface: Avenir Next with system sans fallbacks, fine typography, compact controls, and four low-profile icon tabs for chat, Today, lifting and stats. No emojis. Sunny and the moon retain their existing artwork and animation.
 
 ## Interface copy — explicit user requirement, November 20
 
@@ -12,7 +12,7 @@ Keep actual content: user records, recipe instructions, requested chat answers, 
 
 Apply this rule to every new or edited screen. Check the rendered result in both themes: no stock openers, helper paragraphs, redundant notes or spacing left behind. Chat remains personable through direct, relevant answers; never append canned encouragement or repeat details already visible in a card.
 
-The desktop website aligns its header and content in a centered column and labels the five navigation icons. Each browser section has a URL and supports Back and Forward. The iPhone keeps its compact icon tabs.
+The desktop website aligns its header and content in a centered column and labels the navigation icons. Each browser section has a URL and supports Back and Forward. The iPhone keeps its compact icon tabs.
 
 ## Typography
 
@@ -94,7 +94,9 @@ Editing stops unfinished work before loading that message into the composer. Pre
 
 Chat photos open in a compact image overlay over the unchanged conversation, with soft corners and an always-visible circular X. Use the shared dialog backdrop/Escape dismissal and preserve the reading position and unsent draft. Photo taps must never navigate the WebView to the attachment URL.
 
-## Cardio
+## Cardio (development only)
+
+Keep Cardio out of the public tabs and Today, including Watch snapshots. Old Cardio links open Today. The disposable running fixture enables the page with `data-cardio-page` on the HTML root. The following design applies when enabled.
 
 Automatic running reviews use a quiet status row opening the shared compact overlay.
 The explanation is an actual saved decision, not generic coaching copy. Applied

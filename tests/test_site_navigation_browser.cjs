@@ -38,10 +38,16 @@ const {chromium, webkit} = require('playwright');
         await offline.goto('http://127.0.0.1:18768/__test/start');
         await offline.getByRole('button',{name:'Today',exact:true}).click();
         await offline.waitForFunction(()=>navigator.serviceWorker.controller!==null);
+        await offline.evaluate(()=>{
+          history.replaceState({sundayPage:'endurance'},'', '/?view=endurance');
+          sessionStorage.setItem('sunday-view','endurance');
+        });
         await context.setOffline(true);
         await offline.reload({waitUntil:'domcontentloaded'});
         await offline.getByRole('heading',{name:'Today',exact:true}).waitFor();
         await offline.getByText('You’re offline.',{exact:true}).waitFor();
+        assert.equal(new URL(offline.url()).searchParams.get('view'),'today');
+        assert.equal(await offline.locator('.page-tabs button').count(),4);
         await context.close();
       }
       console.log(engine.name()+': desktop alignment, browser history, refresh, draft and narrow navigation passed');

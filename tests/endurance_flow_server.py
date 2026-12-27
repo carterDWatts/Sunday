@@ -7,7 +7,7 @@ from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from grocery import Store
-from web import make_server
+from web import make_server, STATIC
 
 def main():
     port=int(sys.argv[1]) if len(sys.argv)>1 else 18803
@@ -18,6 +18,9 @@ def main():
         class Handler(base):
             def do_GET(self):
                 parsed=urlsplit(self.path);q=parse_qs(parsed.query)
+                if parsed.path in ('/', '/index.html'):
+                    html=(STATIC/'index.html').read_bytes().replace(b'<html ', b'<html data-cardio-page ', 1)
+                    return self.send(200,html,'text/html; charset=utf-8')
                 if parsed.path=='/__test/fresh':
                     return self.send(200,b'<script src="/__test/reset.js"></script>','text/html; charset=utf-8')
                 if parsed.path=='/__test/reset.js':

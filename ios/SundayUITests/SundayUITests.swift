@@ -2,6 +2,21 @@ import XCTest
 import UIKit
 final class SundayUITests: XCTestCase {
     @MainActor
+    func testNavigationWithoutCardio() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18768/__test/start?test=tabs-" + UUID().uuidString.lowercased()
+        app.launch()
+        XCTAssertTrue(app.webViews.textViews.firstMatch.waitForExistence(timeout: 30))
+        for label in ["Today", "Train", "Stats", "Chat"] {
+            XCTAssertTrue(app.buttons[label].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["Cardio"].exists)
+            app.buttons[label].tap()
+        }
+        XCTAssertTrue(app.webViews.textViews.firstMatch.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testVoicePanelAndStop() {
         continueAfterFailure = false
         let app=XCUIApplication()

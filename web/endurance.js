@@ -45,6 +45,7 @@ window.sundayEndurance=(()=>{
  }
  function pending(){const n=queue().length;return n?button(`${n} pending save${n===1?'':'s'}`,'pending','','endurance-pending'):''}
  function todaySummary(){
+  if(!cardioPageEnabled)return null;
   const a=active(),attempt=a?.attempts.find(r=>r.date===data.today&&!r.skipped),scheduled=!a?.paused&&a?.schedule.find(r=>r.date===data.today),run=attempt?.activity||source().activities.find(r=>r.date===data.today);
   if(!attempt&&!scheduled&&!run)return null;
   const p=attempt?.prescription||scheduled?.prescription,label=p?runTarget(p).title:run.name,action=attempt?'review':scheduled?'session':'run',id=attempt?.id??scheduled?.workout_index??run.id;
@@ -156,7 +157,7 @@ window.sundayEndurance=(()=>{
  async function reload(background=false){const account=data?.account.id;if(!account)return;const fresh=await request('/api/endurance');if(account!==data?.account.id)return;if(background&&(pointerActive||Date.now()<pointerSettlesAt||document.querySelector('dialog[open]')))return;if(background&&JSON.stringify(fresh)===JSON.stringify(data.endurance))return;data.endurance=fresh;cacheOfflineState(data);repaint();if(fresh.beginner_available)queueMicrotask(sync)}
  async function sync(){
   if(!data?.account)return;
-  if(source().beginner_available&&!queue().length){
+  if(cardioPageEnabled&&source().beginner_available&&!queue().length){
    const id='endurance-beginner-v1';
    persist([{id,body:{account_id:data.account.id,action:'endurance_beginner',args:{request_id:id}}}]);
   }
@@ -188,6 +189,11 @@ window.sundayEndurance=(()=>{
 
  }}catch(error){toast(error.message,true)}finally{delete f.dataset.saving;if(submit)submit.disabled=false}},true);
  async function poll(){if(polling||document.hidden||!data||!navigator.onLine)return;if(queue().length){await flush();return}if(!['today','endurance'].includes(view)||document.querySelector('dialog[open]')||busy)return;polling=true;try{await reload(true)}catch{}finally{polling=false}}
- setInterval(poll,15000);addEventListener('online',sync);document.addEventListener('visibilitychange',()=>{if(!document.hidden)void poll()});
+ // Keep pending offline saves from earlier versions, even while the page is hidden.
+ addEventListener('online',sync);
+ if(cardioPageEnabled){
+  setInterval(poll,15000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void poll()});
+ }
  return {home,today,todaySummary,proposal,sync};
 })();

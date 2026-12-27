@@ -18,10 +18,15 @@ let pendingChatOpen=null,openingChat=null;
 const chatSends=new Map();
 const browserShell=!window.webkit?.messageHandlers?.sunday;
 document.documentElement.dataset.client=browserShell?'web':'iphone';
-const sitePages=new Set(['chat','today','train','endurance','stats','more','goals','food','log','workouts','meals','groceries','health']);
-function sitePage(){const id=new URL(location.href).searchParams.get('view');return sitePages.has(id)?id:null}
-const savedPrimaryView=sessionStorage.getItem('sunday-view');
-let data,view=(browserShell&&sitePage())||(['chat','today','train','endurance','stats'].includes(savedPrimaryView)?savedPrimaryView:'chat'),tab='nutrition',run,shopping,busy=false,authToken='',authMode='login',googleEnabled=false,nativeBrowserLogin=false;
+// Only the dedicated Cardio development fixture opts in while the page is on hold.
+const cardioPageEnabled=document.documentElement.hasAttribute('data-cardio-page');
+const primaryPages=[['chat','Chat'],['today','Today'],['train','Train'],['endurance','Cardio'],['stats','Stats']]
+ .filter(([id])=>id!=='endurance'||cardioPageEnabled);
+const sitePages=new Set([...primaryPages.map(([id])=>id),'more','goals','food','log','workouts','meals','groceries','health']);
+function availablePage(id){return id==='endurance'&&!cardioPageEnabled?'today':id}
+function sitePage(){const id=availablePage(new URL(location.href).searchParams.get('view'));return sitePages.has(id)?id:null}
+const savedPrimaryView=availablePage(sessionStorage.getItem('sunday-view'));
+let data,view=(browserShell&&sitePage())||(primaryPages.some(([id])=>id===savedPrimaryView)?savedPrimaryView:'chat'),tab='nutrition',run,shopping,busy=false,authToken='',authMode='login',googleEnabled=false,nativeBrowserLogin=false;
 // Canonical scan/health/goal masses stay in pounds; units are a display/input preference.
 const metricUnits=()=>data?.settings?.unit_system==='metric';
 const weightUnit=()=>metricUnits()?'kg':'lb',distanceUnit=()=>metricUnits()?'km':'mi';
@@ -211,13 +216,13 @@ function recordSitePage(){
  if(view==='chat')url.searchParams.delete('view');else url.searchParams.set('view',view);
  const previous=history.state?.sundayPage;
  const state={...history.state,sundayPage:view};
- if(previous)history.pushState(state,'',url);else history.replaceState(state,'',url);
+ if(sitePages.has(previous))history.pushState(state,'',url);else history.replaceState(state,'',url);
 }
 window.addEventListener('popstate',()=>{
- if(browserShell&&data){const page=sitePage()||'chat';if(page!==view)navigate(page)}
+ if(browserShell&&data){const page=sitePage()||'chat';if(page!==view)navigate(page);else if(!sitePages.has(history.state?.sundayPage))recordSitePage()}
 });
 function navigate(id){
- if(id==='training')id='train';
+ id=availablePage(id==='training'?'train':id);
  captureChatDraft();
  if(view==='chat'&&id!=='chat'&&chatDraftContext&&!chatDraft.trim()&&!chatPhotos.length&&!chatEditing){chatDraftContext=null;persistChatDraft()}
  rememberPagePosition();dismissChatKeyboard();closeDialog($('#modal'));view=id;sessionStorage.setItem('sunday-view',id);
@@ -270,7 +275,6 @@ function login(username=''){ publishWatchToday(true);closeDialog($('#workout-she
  ${setup?'':`<div class="auth-switch">${authMode==='login'?switchMode('Forgot password?','reset')+switchMode('Create account','signup'):switchMode('Back to sign in','login')}</div>`}</main>`}
 
 function cards(recipes,select=false,titleOpensRecipe=false){return `<div class="recipe-grid">${recipes.map(r=>{const m=run?.meals.find(m=>m.recipe_id===r.recipe_id);return `<article class="recipe-entry ${select&&m?'selected':''}" data-search="${E((r.recipe_id+' '+r.name).toLowerCase())}"><div class="list-row">${titleOpensRecipe?'':`<span class="recipe-num">${E(r.recipe_id)}</span>`}<div class="grow"><h3>${titleOpensRecipe?`<button type="button" class="meal-title-button" data-action="${r._plan?'planned-detail':'recipe'}" data-id="${E(r._plan?r._plan.date+':'+r._plan.slot:r.recipe_id)}">${E(r.name)}</button>`:E(r.name)}</h3><div class="recipe-meta">${titleOpensRecipe?'':E(r.time)+' · '}${foodNumber(r.calories,'calories')} cal · ${foodNumber(r.protein)}g protein${!r._plan&&r.yield>1?' per serving':''}</div></div></div><div class="recipe-actions">${titleOpensRecipe?'':btn('Recipe','recipe',r.recipe_id,'secondary small')}${select?`${m?`<span>${servingCount(m.servings)}</span>${btn('−','less',r.recipe_id,'secondary small')}`:''}${btn(m?'+':'Add to plan','add',r.recipe_id,'small')}`:`${btn(!r._plan&&r.yield>1?'Ate 1 serving':'Just ate this',r._plan?'planned-eat':'quick-meal',r._plan?r._plan.date+':'+r._plan.slot:r.recipe_id,'small')}${titleOpensRecipe?'':btn('Date / portions','log',r.recipe_id,'secondary small')}`}</div></article>`}).join('')}</div>`}
-const primaryPages=[['chat','Chat'],['today','Today'],['train','Train'],['endurance','Cardio'],['stats','Stats']];
 const navIcon=k=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${{today:'<rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 3v4m8-4v4M4 10h16"/><circle cx="12" cy="15" r="1"/>',chat:'<path d="M20 11a8 8 0 0 1-8 8H5l-3 3V11a9 9 0 0 1 18 0Z"/><path d="M7 10h8m-8 4h5"/>',train:'<path d="m4 8 4-4m8 16 4-4M2 6l4-4m12 20 4-4M6 10l4-4m4 12 4-4m-10-6 8 8"/>',endurance:'<path d="M3 6h4l1.5 4 4 2 5.5 1a3.5 3.5 0 0 1 3 3.5V19H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z"/><path d="M2 16h19M9 10l-1 2m4-1-1 2"/>',stats:'<path d="M4 4v16h16M8 15l4-5 4 2 4-7"/>',more:'<circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>'}[k]}</svg>`;
 function pageNavigation(){const active=view==='training'?'train':view;return `<nav class="page-tabs" aria-label="Main navigation">${primaryPages.map(([id,label])=>`<button type="button" data-action="nav" data-id="${id}" aria-label="${label}" title="${label}" ${active===id?'aria-current="page"':''}>${navIcon(id)}<span class="tab-label">${E(label)}</span></button>`).join('')}</nav>`}
 function keyboardDownIcon(){return '<svg class="keyboard-down-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="12" rx="2"/><path d="M7 7h.01M11 7h.01M15 7h.01M7 11h10M9 19l3 3 3-3"/></svg>'}
