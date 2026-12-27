@@ -7,7 +7,7 @@ private release receipts under `runtime/`.
 
 ## Product and architecture
 
-Account → Connections → Bunny Man offers optional read-only access. Sharing starts off. See [Bunny Man setup](bunny-man.md) for the account key flow, data boundaries and revocation. Test with disposable accounts only.
+Start optional read-only sharing from Bunny Man → Connections → Sunday. Sunday hosts sign-in and approval separately from the app shell. Sunday's Account → Connections → Bunny Man retains revocation. See [Bunny Man setup](bunny-man.md) for the PKCE flow, data boundaries and revocation. Test with disposable accounts only.
 
 Chat discovers account tables, columns, and JSON record kinds at runtime. Named actions handle common workflows. For other operations the agent can query with `account_query` and propose arbitrary SQLite DML with `account_sql`. Model SQL runs only on a disposable account copy in `account_workspace.py`. Keep authentication, service state, journals and other accounts outside this boundary. Source archives are immutable. Use `tests/evaluate_account_data.py` for the synthetic missing-history, correction and unknown-table checks.
 
