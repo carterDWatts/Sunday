@@ -111,24 +111,34 @@ def _copy(db, report):
 
 
 @contextmanager
-def workspace(store, *, editing=False):
+def isolated_report():
     with closing(sqlite3.connect(':memory:', isolation_level=None, cached_statements=0)) as report:
         report.execute('PRAGMA temp_store=MEMORY')
         report.execute('PRAGMA trusted_schema=OFF')
+        yield report
+
+
+def restrict_report(report, *, editing=False):
+    for table in ('json_each','json_tree'):
+        report.execute(f"SELECT 1 FROM {table}('[]')").fetchall()
+    report.execute('PRAGMA foreign_keys=ON')
+    pages=report.execute('PRAGMA page_count').fetchone()[0]
+    report.execute(f'PRAGMA max_page_count={pages+1024}')
+    if not editing:
+        report.execute('PRAGMA query_only=ON')
+    for limit, value in [('LENGTH', 16000000), ('SQL_LENGTH', 48000), ('COLUMN', 256),
+                         ('EXPR_DEPTH', 80), ('COMPOUND_SELECT', 32), ('VDBE_OP', 60000),
+                         ('ATTACHED', 0), ('LIKE_PATTERN_LENGTH', 512), ('VARIABLE_NUMBER', 999)]:
+        report.setlimit(getattr(sqlite3, 'SQLITE_LIMIT_'+limit), value)
+
+
+@contextmanager
+def workspace(store, *, editing=False):
+    with isolated_report() as report:
         with store.connection() as db:
             db.execute('BEGIN')
             names, writable = _copy(db, report)
-        for table in ('json_each','json_tree'):
-            report.execute(f"SELECT 1 FROM {table}('[]')").fetchall()
-        report.execute('PRAGMA foreign_keys=ON')
-        pages=report.execute('PRAGMA page_count').fetchone()[0]
-        report.execute(f'PRAGMA max_page_count={pages+1024}')
-        if not editing:
-            report.execute('PRAGMA query_only=ON')
-        for limit, value in [('LENGTH', 16000000), ('SQL_LENGTH', 48000), ('COLUMN', 256),
-                             ('EXPR_DEPTH', 80), ('COMPOUND_SELECT', 32), ('VDBE_OP', 60000),
-                             ('ATTACHED', 0), ('LIKE_PATTERN_LENGTH', 512), ('VARIABLE_NUMBER', 999)]:
-            report.setlimit(getattr(sqlite3, 'SQLITE_LIMIT_'+limit), value)
+        restrict_report(report, editing=editing)
         yield report, names, writable
 
 

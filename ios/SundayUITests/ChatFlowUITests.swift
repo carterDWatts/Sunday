@@ -1,6 +1,29 @@
 import XCTest
 
 final class ChatFlowUITests: XCTestCase {
+    @MainActor func testBunnyReadAccess() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let fixture = "bunny-" + UUID().uuidString.lowercased()
+        app.launchEnvironment["SUNDAY_TEST_URL"] = "http://127.0.0.1:18799/__test/start?theme=evil-winter&test=" + fixture
+        app.launch()
+        XCTAssertTrue(app.webViews.textViews.firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+        func tap(_ label: String) {
+            let button = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 15), label + " " + app.debugDescription)
+            button.tap()
+        }
+        tap("Account")
+        tap("Bunny Man")
+        tap("Create read-only key")
+        XCTAssertTrue(app.buttons["Copy key"].waitForExistence(timeout: 5))
+        tap("Close")
+        tap("Bunny Man")
+        tap("Revoke access")
+        tap("Bunny Man")
+        XCTAssertTrue(app.buttons["Create read-only key"].waitForExistence(timeout: 5))
+    }
+
     @MainActor func testConnectBodySpecAndImportLatestScan() {
         continueAfterFailure = false
         let app = XCUIApplication()
