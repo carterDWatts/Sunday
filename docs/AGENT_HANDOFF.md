@@ -1,6 +1,6 @@
 # Sunday development handoff
 
-Updated for source version 0.9.44 (70), web shell v259.
+Updated for source version 0.9.45 (71), web shell v261.
 Read `AGENTS.md` and `docs/DESIGN.md` before making changes. This describes the
 source; deployment and Apple processing must be verified separately from the
 private release receipts under `runtime/`.
@@ -56,10 +56,10 @@ The automatic-coaching implementation and verification below describe 0.7.5.
 Consult private release receipts for the latest reconciliation test and upload
 results; the presence of this source document does not establish availability.
 
-Sunday is an agent-led nutrition, body-tracking, lifting and running app. It has
-five small icon tabs: Chat, Today, Workouts, Cardio and Stats. Account contains
-secondary tools. Running is independent of lifting. Today presents remaining
-food, the lifting workout and any scheduled run, then progress charts.
+Sunday has four tabs for Chat, Today, Train and Stats. Account contains
+secondary tools. Today presents remaining food, the lifting workout and progress
+charts. Cardio is hidden while development continues. Its separate test server
+enables the running interface. Keep existing run data and Strava sync intact.
 
 The active iPhone app is a Swift WKWebView container around the established web
 interface. It adds keyboard/photo/voice integration, push notifications, workout
