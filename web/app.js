@@ -801,7 +801,38 @@ function chatView(){
 function accountLink(label,id){return `<button type="button" class="settings-link" data-action="nav" data-id="${id}"><span>${label}</span><span aria-hidden="true">›</span></button>`}
 function accountConnections(){
  const rows=(window.sundayStrava?.accountRow(data.strava)||'')+(window.sundayBodySpec?.accountRow(data.bodyspec)||'');
- return rows?`<section class="account-group"><h2>Connections</h2>${rows}</section>`:'';
+ return `<section class="account-group"><h2>Connections</h2>${rows}<button type="button" class="settings-link" data-action="bunny" data-id="status"><span>Bunny Man</span><span class="strava-status">Read access <span aria-hidden="true">›</span></span></button></section>`;
+}
+async function bunnyAccess(mode,control){
+ const account=data.account.id;
+ const result=await request('/api/account/bunny',{account_id:account,mode});
+ const dialog=$('#modal');
+ if(data?.account.id!==account||view!=='more'||(mode!=='status'&&(!dialog.open||!control.isConnected)))return;
+ if(mode==='revoke'){closeDialog(dialog);toast('Bunny Man access revoked');return}
+ if(result.key){
+  modal('Bunny Man',`<div class="bunny-access"><p>Read-only key · Available once</p>
+   <div>Paste in Bunny Man → Connections → Sunday</div>
+   <p>Never paste this key into a chat message.</p>
+   <button type="button" class="btn small" data-copy-bunny>Copy key</button></div>`);
+  const copy=dialog.querySelector('[data-copy-bunny]');
+  // Keep the secret out of application state, storage and HTML.
+  let key=result.key;
+  copy.onclick=async()=>{
+   try{await navigator.clipboard.writeText(key);copy.textContent='Copied'}
+   catch{
+    if(!key||!copy.isConnected)return;
+    const field=document.createElement('input');
+    field.readOnly=true;field.autocomplete='off';field.setAttribute('aria-label','Read-only key');
+    field.value=key;copy.replaceWith(field);field.select();
+   }
+  };
+  dialog.addEventListener('close',()=>{key='';copy.onclick=null;dialog.querySelector('.bunny-access input')?.remove()},{once:true});
+  return;
+ }
+ const action=result.enabled?btn('Revoke access','bunny','revoke','secondary small'):btn('Create read-only key','bunny','issue','small');
+ modal('Bunny Man',`<div class="bunny-access"><p>Read-only · ${result.enabled?'Key active':'Off'}</p>
+  <ul><li>Meals, targets, recipes and pantry</li><li>Workouts, runs, programs and goals</li><li>Sleep, weight and DXA measurements</li></ul>
+  <p>Anyone with the key can read this history.</p>${action}</div>`);
 }
 function moreView(){return `<header class="page-head"><h1>Account</h1></header><div class="account-groups">${accountConnections()}${window.sundayNativeReplyNotifications?`<section class="account-group"><h2>Notifications</h2><button type="button" class="account-link" data-chat-notifications>Chat replies <span>${replyNotificationStatus==='enabled'?'On':replyNotificationStatus==='denied'?'Settings':'Off'}</span></button></section>`:''}<section class="account-group" aria-labelledby="account-records"><h2 id="account-records">Your data</h2>${accountLink('Food log','food')}${accountLink('Meals & groceries','log')}${accountLink('Body goals','goals')}</section><section class="account-group" aria-labelledby="account-preferences"><h2 id="account-preferences">Preferences</h2><details class="settings-fold"><summary><span>Appearance & units</span></summary><div class="account-display-settings"><label class="theme-setting"><span>Appearance</span><select id="theme-choice" aria-label="Appearance">${[['sunday','Sunday Morning'],['evil-winter','Sunday Night']].map(([key,label])=>`<option value="${key}" ${(data.settings.theme||'sunday')===key?'selected':''}>${label}</option>`).join('')}</select></label><label class="theme-setting"><span>Units</span><select id="unit-system" aria-label="Units"><option value="imperial" ${!metricUnits()?'selected':''}>Imperial (lb, mi)</option><option value="metric" ${metricUnits()?'selected':''}>Metric (kg, km)</option></select></label></div></details><details class="settings-fold"><summary><span>Daily targets</span><small>${foodNumber(data.settings.calorie_goal,'calories')} cal · ${foodNumber(data.settings.protein_goal_g)} g protein</small></summary><form data-form="goals"><div class="form-grid">${nutritionGoalFields()}</div><button class="btn">Save goals</button></form>${btn('Weekly targets','target-plan','','small secondary')}</details>${workoutGoalsForm()}<details class="settings-fold"><summary><span>Profile & shopping</span><small>${E(data.settings.display_name||'Profile & shopping')}</small></summary><form data-form="profile"><div class="form-grid">${field('Name','display_name','text',data.settings.display_name||'')}${field('Office area','office_area','text',data.settings.office_area||'','maxlength="300" placeholder="Neighborhood or nearby intersection, city"')}${field('Home area','home_area','text',data.settings.home_area||'','maxlength="300" placeholder="Neighborhood or nearby intersection, city"')}${field('Timezone','timezone','text',data.settings.timezone||Intl.DateTimeFormat().resolvedOptions().timeZone,'required list="timezones"')}<datalist id="timezones"><option value="America/Los_Angeles"><option value="America/New_York"><option value="Europe/London"><option value="UTC"></datalist><label class="field">Usual shopping day<select name="shopping_day">${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].map(d=>`<option ${d===(data.settings.shopping_day||'Sunday')?'selected':''}>${d}</option>`).join('')}</select></label>${field('Preferred retailer','retailer','text',data.settings.retailer||'')}${field('Dietary restrictions','dietary_restrictions','text',data.settings.dietary_restrictions||'')}</div><button class="btn">Save preferences</button></form></details></section><section class="account-group settings-section" aria-labelledby="account-access"><h2 id="account-access">Access</h2>${googleEnabled&&!window.webkit?.messageHandlers?.sunday?btn('Link Google account','google-link','','secondary'):''}${data.account.has_password?btn('Password reset code','reset-code','','secondary'):''}${btn('Sign out','logout','','secondary')}<details class="settings-details"><summary>Agent connection</summary>${btn('Create connection key','agent-key','','secondary')}</details>${window.webkit?.messageHandlers?.sunday?'':'<details class="settings-details"><summary>Install on iPhone</summary><p>In Safari, open Share → Add to Home Screen.</p></details>'}</section></div>`}
 function ingredientFields(){return `<div class="form-grid ingredient-form">${field('Ingredient','ingredient_name','text','','required')}${field('Amount (blank if to taste)','ingredient_quantity','number','','min="0.001" step="any"')}${field('Unit','ingredient_unit','text','','required placeholder="oz, tsp, each…"')}${field('State','ingredient_state','text','','placeholder="raw, cooked, dry…"')}</div>`}
@@ -885,6 +916,7 @@ document.addEventListener('click',async e=>{const el=e.target.closest('[data-act
  else if(a==='daily'){const d=data.daily.find(d=>d.day===data.today)||{};modal('Edit today’s totals',`<form data-form="daily"><div class="form-grid">${[['Calories','calories'],['Protein (g)','protein_g'],['Weight ('+weightUnit()+')','weight_lb'],['Sleep (hours)','sleep_hours']].map(([l,k])=>field(l,k,'number',k==='weight_lb'?displayInputWeight(d[k]):d[k]??'','min="0" step="any"')).join('')}</div><button class="btn">Replace totals</button></form>`)}
  else if(a==='workout'){const w=await action('workouts',{session_id:id},false);modal(w.activity,workoutReview({...w,date:w.day})+`<button class="btn secondary" data-training="from-history" data-id="${E(w.id)}">Save as routine</button>`)}
  else if(a==='retry'){const p=JSON.parse(sessionStorage.getItem('sunday-pending'));if(p){await action(p.action,p.original);if(p.action==='training_session'&&['finish','discard'].includes(p.original.mode)){for(const key of [liveKey(),liveRestKey(),livePendingKey()])localStorage.removeItem(key);trainingError='';if(p.original.mode==='finish'){view='stats';statsTab='strength'}}await refresh();toast('Save confirmed.')}}
+ else if(a==='bunny'){await bunnyAccess(id,el)}
  else if(a==='reset-code'){
   const account=data.account.id;
   const result=await request('/api/account/reset-code',{account_id:account});

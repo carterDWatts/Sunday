@@ -4,7 +4,11 @@ Sunday remains the record keeper. Access starts off. Each account can issue one 
 
 ## Connection
 
-In **Account → Connections → Bunny Man**, choose **Create read-only key**. Store the key only in the personal assistant worker’s secret settings. Anyone holding the key can read the shared data. Never send it in a chat. Sunday stores a digest. The key is displayed only at issue time. A password reset or revocation stops subsequent reads. Previously returned information can remain in the other app’s conversations and backups.
+1. Open Sunday and go to **Account → Connections → Bunny Man**.
+2. Choose **Create read-only key**, then **Copy key**. Sunday stores a digest. You can copy the key only when you create it.
+3. Paste the key in **Bunny Man → Connections → Sunday** or the secure connection form offered in Bunny Man. Never paste it into a chat message.
+
+Anyone holding the key can read the shared data. A password reset or **Revoke access** stops subsequent reads. Previously returned information can remain in the other app’s conversations and backups.
 
 The session-only endpoint `POST /api/account/bunny` accepts `account_id` and `mode` (`status`, `issue` or `revoke`). Issuing a second key invalidates the first. It requires the same origin and current authenticated account as other account controls. The read key cannot manage access.
 
