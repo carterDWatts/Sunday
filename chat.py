@@ -287,7 +287,7 @@ class Chat:
                 operations=[c.get('action') if isinstance(c,dict) else None for c in changes[:30]] if isinstance(changes,list) else None
                 self.trace('validation',action=action,operations=operations)
                 try:
-                    require(isinstance(reply,dict) and isinstance(reply.get('message'),str) and len(reply['message'])<=20000,'Invalid assistant reply')
+                    require(isinstance(reply,dict) and isinstance(reply.get('message'),str),'Invalid assistant reply')
                     if action == 'account_update':
                         candidate = chat_data.compile_update(self.store,candidate.get('args'),CHAT_GROUPED_ACTIONS)
                         reply = {**reply,'proposal':candidate}
@@ -332,7 +332,7 @@ class Chat:
             stage='response'
             self.trace(stage)
             with self.commit_guard():
-                require(isinstance(reply.get('message'),str) and len(reply['message'])<=20000,'Invalid assistant reply')
+                require(isinstance(reply.get('message'),str),'Invalid assistant reply')
                 if reply.get('shopping_request'):
                     proposal=None
                     reply={'message':'Shopping happens through ChatGPT’s Instacart app for now. Let’s finish your meal plan, then I’ll prepare the message to take there.','proposal':None}

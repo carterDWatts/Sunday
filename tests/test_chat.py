@@ -42,6 +42,17 @@ class ChatTest(unittest.TestCase):
    self.assertTrue(Chat(self.s,'owner').enabled)
    self.assertFalse(Chat(self.s,'another-account').enabled)
    self.assertFalse(Chat(self.s).enabled)
+ def test_long_reply_is_returned_and_stored_in_full_without_a_repair_turn(self):
+  answer = 'Detailed comparison of choices and tradeoffs. ' * 600 + 'Final recommendation.'
+  with patch.object(self.chat,'model',return_value={'message':answer,'proposal':None}) as model:
+   turn = self.chat.send('long','Walk through each option in depth.')
+   model.assert_called_once()
+  self.assertEqual(turn['assistant'],answer)
+  self.assertEqual(self.chat.history()['turns'][0]['assistant'],answer)
+  self.assertFalse(turn.get('saved'))
+  with patch.object(self.chat,'model',return_value={'message':'Yes','proposal':None}) as model:
+   self.chat.send('next','Does that still hold?')
+   self.assertIn('Final recommendation.',model.call_args.args[0][-2]['content'])
  def test_every_turn_has_app_contract_and_fresh_account_context(self):
   with patch.object(self.chat,'model',return_value={'message':'Hello','proposal':None}) as model:
    self.chat.send('one','Hello')
