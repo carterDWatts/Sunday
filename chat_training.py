@@ -6,6 +6,19 @@ ACTIONS = {'routine_save', 'routine_delete', 'program_save', 'program_delete',
            'program_activate', 'program_rest', 'training_library', 'training_session'}
 
 
+def link_new_movements(sets, catalogue):
+    """Resolve omitted IDs only for unambiguous canonical names in this account."""
+    by_name = {}
+    for values in catalogue['rows']:
+        move = dict(zip(catalogue['columns'], values))
+        by_name.setdefault(move['name'].casefold(), []).append(move['id'])
+    for row in sets:
+        if row.get('movement_id') is None:
+            matches = by_name.get(str(row.get('exercise', '')).strip().casefold(), [])
+            if len(matches) == 1:
+                row['movement_id'] = matches[0]
+
+
 def prepare(store, changes, context, request_id):
     selected = [(i, c) for i, c in enumerate(changes) if isinstance(c, dict) and c.get('action') in ACTIONS]
     if not selected:
@@ -94,6 +107,7 @@ def prepare(store, changes, context, request_id):
                                 else:
                                     row['weight'] = None
                         else:
+                            link_new_movements(args.get('sets', []), context['movement_catalogue'])
                             for row in args.get('sets', []): row['weight'] = None
                         # An explicitly chosen first-use value is a template default,
                         # not performance. It may fill unknown inputs, never replace

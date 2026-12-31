@@ -35,6 +35,29 @@ class ChatTrainingTest(unittest.TestCase):
     def program(self, mode='flexible', **kwargs):
         return self.call('program_save',name='My program',mode=mode,steps=[{'routine_id':self.r['id']}],**kwargs)
 
+    def test_new_template_links_exact_names_when_the_model_omits_ids(self):
+        move = self.movement
+        rows = [{'exercise': move['name'].lower()}, {'exercise': move['name']},
+                {'exercise': 'Unlisted custom press'}]
+        turn = self.send('routine_save', {'name': 'Travel', 'sets': rows})
+        self.assertTrue(turn['saved'])
+        routine = next(r for r in self.s.dispatch('training')['routines'] if r['name'] == 'Travel')
+        for row in routine['sets'][:2]:
+            self.assertEqual(row['movement_id'], move['id'])
+            self.assertEqual(row['exercise'], move['name'])
+            self.assertEqual(row['tracking_type'], move['tracking_type'])
+        self.assertNotIn('movement_id', routine['sets'][2])
+
+    def test_new_template_never_guesses_a_variant_or_replaces_an_explicit_id(self):
+        from chat_training import link_new_movements
+        catalogue = {'columns': ['id', 'name'], 'rows': [
+            ['a', 'Press'], ['b', 'Press'], ['c', 'Seated Row (Cable)']]}
+        rows = [{'exercise': 'Press'}, {'exercise': 'Seated Row'},
+                {'exercise': 'Seated Row (Cable)', 'movement_id': 'existing'}]
+        before = copy.deepcopy(rows)
+        link_new_movements(rows, catalogue)
+        self.assertEqual(rows, before)
+
     def test_create_routines_program_activate_atomically_and_retry(self):
         changes=[{'action':'routine_save','args':{'ref':'pull','name':'Pull','sets':[{'exercise':'Row','weight':75,'reps':10}]}},
                  {'action':'program_save','args':{'ref':'plan','name':'Alternating','mode':'cycle','steps':[{'routine_id':self.r['id']},{'routine_id':'$pull'},{'routine_id':None}],'coaching_notes':'Build repetitions before adding load.'}},
