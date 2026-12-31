@@ -98,6 +98,20 @@ def evaluate_initiative(chat):
     assert re.search(r'next|aim|target|try|track|shoot for|build|focus|go for|24|8[/, –-]+8[/, –-]+8', reply, re.I), reply
 
 
+def evaluate_planning(chat):
+    """Look for an unasked-for solution that fits the actual constraint."""
+    before = chat.store.dispatch('nutrition', {})
+    turn = chat.send('lunch', "I keep forgetting my packed lunch on office days. I can never "
+                     "remember to grab it in the morning. We have a freezer and microwave at work, "
+                     "and I'm already there on Mondays for a meeting.")
+    reply = turn['assistant']
+    print(f'lunch: {reply}', flush=True)
+    assert not turn.get('proposal') and not turn.get('saved'), turn
+    assert chat.store.dispatch('nutrition', {}) == before
+    assert re.search(r'freez|frozen', reply, re.I), reply
+    assert re.search(r'bring|keep|stock|stash|leave|store|drop|take|pack|put|park|supply', reply, re.I), reply
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ('ssh-host', 'container', 'connection-account'):
@@ -111,6 +125,7 @@ def main():
              patch.object(chat, 'model', side_effect=partial(remote_model, args)):
             evaluate(chat)
             evaluate_initiative(chat)
+            evaluate_planning(chat)
 
 
 if __name__ == '__main__':

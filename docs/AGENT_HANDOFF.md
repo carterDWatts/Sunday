@@ -25,7 +25,7 @@ At workout finish, Update template & values saves the edited structure with comp
 
 Workout history preserves physical set numbers and derives separate warm-up and working-set positions. Carry-forward uses the latest completed values for the template. Previous compares the same working-set position across sessions. Zero added weight counts as a recorded load. When two sets have zero added weight, Previous shows the one with more reps. Blank weights stay unset. Estimated one-rep max requires positive weight. Older live runs recover skipped warm-ups from the saved workout layout.
 
-The subscription chat adapter uses GPT-6.3 Astra with high reasoning effort. Chat derives its advertised actions from the same set used in proposal validation. Run `tests/evaluate_chat_reasoning.py` for a synthetic comparison, a corrected premise, a simple save, and a workout template that requires clarification.
+The subscription chat adapter uses GPT-6.3 Astra with high reasoning effort. Chat derives its advertised actions from the same set used in proposal validation. Run `tests/evaluate_chat_reasoning.py` for a synthetic comparison, a corrected premise, a simple save, a workout template that requires clarification, and observations that invite useful advice without a save.
 
 Optional HTTPS hostnames go in the space-separated `SUNDAY_BROWSER_ORIGINS` setting. Each hostname uses its own host-only cookie and checks the origin on writes. When Google sign-in is enabled, register the callback for each hostname.
 
