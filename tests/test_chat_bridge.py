@@ -38,7 +38,7 @@ Path(sys.argv[1]).write_text(json.dumps({'message': messages[-1]['content']}))
 
         def spawn(command, **kwargs):
             self.assertEqual(command[command.index('--model') + 1], 'gpt-6.3-astra')
-            self.assertIn('model_reasoning_effort="high"', command)
+            self.assertIn('model_reasoning_effort="medium"', command)
             output = command[command.index('--output-last-message') + 1]
             return native([sys.executable, '-c', reader, output], **kwargs)
 

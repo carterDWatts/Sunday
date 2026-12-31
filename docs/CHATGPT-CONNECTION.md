@@ -1,6 +1,6 @@
 # Owner's ChatGPT connection
 
-Sunday uses `gpt-6.3-astra` with high reasoning effort for subscription-connected chat. Sunday sets no output token budget or reply character limit. The model’s context and output limits, subscription usage limits and the adapter’s 150-second timeout still apply. Each account needs its own configured connection.
+Sunday uses `gpt-6.3-astra` with medium reasoning effort for subscription-connected chat. Sunday sets no output token budget or reply character limit. The model’s context and output limits, subscription usage limits and the adapter’s 150-second timeout still apply. Each account needs its own configured connection.
 
 The Linux adapter uses the official Codex CLI 0.170.0. Version 0.162.1 cannot access this model. To upgrade the adapter client, install the matching `codex` and `codex-code-mode-host` executables together in a versioned directory and set `SUNDAY_CODEX_BIN_DIR` to that directory when running `deploy_chat.py`. Later deployments reuse those mounts. The release receipt records the client version.
 
