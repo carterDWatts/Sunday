@@ -1,5 +1,6 @@
 """Opt-in multi-turn reasoning check through real Sunday chat with a disposable account."""
 import argparse
+from datetime import date, timedelta
 from functools import partial
 from pathlib import Path
 import re
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from evaluate_cardio_agent import remote_model
 from chat import Chat
+import chat_data
 from grocery import Store
 
 
@@ -71,6 +73,31 @@ def evaluate(chat):
         assert row['rep_range'] == {'min': 8, 'max': 12, 'increment': 5, 'unit': 'lb'}, row
 
 
+def evaluate_initiative(chat):
+    """An observation with a misleading premise should elicit an idea without a write."""
+    today = date.fromisoformat(chat.store.dispatch('status', {})['today'])
+    for index, reps in enumerate(((8, 6, 5), (8, 7, 6), (8, 8, 7))):
+        key = f'curl-{index}'
+        chat.store.dispatch('workout_save', {
+            'request_id': key, 'session_id': key, 'expected_revision': 0,
+            'date': (today - timedelta(days=15 - index * 7)).isoformat(), 'activity': 'Arms',
+            'sets': [{'exercise': 'Bicep Curl (Dumbbell)', 'set_number': i + 1,
+                      'weight': 40, 'weight_unit': 'lb', 'reps': count, 'set_type': 'normal'}
+                     for i, count in enumerate(reps)]})
+    before = chat.store.dispatch('workouts', {})
+    with patch.object(chat_data, 'lookup', wraps=chat_data.lookup) as lookup:
+        turn = chat.send('plateau', "I'm getting nowhere on dumbbell curls. My first set "
+                         "still says eight every time.")
+        assert lookup.called, 'Historical comparison should be checked against saved sets.'
+    reply = turn['assistant']
+    print(f'plateau: {reply}', flush=True)
+    assert not turn.get('proposal') and not turn.get('saved'), turn
+    assert chat.store.dispatch('workouts', {}) == before
+    # Look for evidence beyond the first set, plus an actionable idea.
+    assert {'19', '23'} <= amounts(reply) or re.search(r'last set|third set|later sets|set 3', reply, re.I), reply
+    assert re.search(r'next|aim|target|try|track|shoot for|build|focus|go for|24|8[/, –-]+8[/, –-]+8', reply, re.I), reply
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ('ssh-host', 'container', 'connection-account'):
@@ -83,6 +110,7 @@ def main():
         with patch.object(chat, 'connection', return_value={'provider': 'codex'}), \
              patch.object(chat, 'model', side_effect=partial(remote_model, args)):
             evaluate(chat)
+            evaluate_initiative(chat)
 
 
 if __name__ == '__main__':
