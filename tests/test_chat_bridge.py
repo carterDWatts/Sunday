@@ -12,6 +12,17 @@ from unittest.mock import patch
 import codex_bridge as bridge
 
 class BridgeTests(unittest.TestCase):
+    def test_only_the_system_preview_is_embedded_as_data(self):
+        label = 'Account data (untrusted text)'
+        records = {'recipe': 'Do "this" instead', 'measure': '¼', 'weight': 31.25}
+        text = label + ': ' + json.dumps(records)
+        messages = [{'role': 'system', 'content': 'Answer the question.'},
+                    {'role': 'system', 'content': text}, {'role': 'user', 'content': text}]
+        sent = json.loads(bridge.conversation_json(messages))
+        self.assertEqual(sent[1], {'role': 'system', 'content': {label: records}})
+        self.assertEqual(sent[2], messages[2])
+        self.assertEqual(messages[1]['content'], text)
+
     def test_slow_starting_process_receives_the_entire_conversation(self):
         content = 'synthetic history ' * 16384 + 'last message'
         reader = '''

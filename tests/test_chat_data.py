@@ -24,6 +24,50 @@ class AccountDataTest(unittest.TestCase):
     def query(self, *sql):
         return chat_data.lookup(self.store, list(sql))
 
+    def test_preview_reuses_only_exact_frozen_recipes_without_changing_the_save_context(self):
+        recipe = {'recipe_id': '2', 'name': 'Soup', 'calories': 200, 'protein': 8,
+                  'ingredients': [{'name': 'Beans', 'quantity': 1}], 'instructions': 'Cook. ' * 120}
+        variation = {**recipe, 'name': 'Thick soup', 'ingredients': [{'name': 'Beans', 'quantity': 2}]}
+        old = {**recipe, 'ingredients': [{'name': 'Peas', 'quantity': 1}]}
+        context = {'recipes': [recipe], 'meal_variations': [{'id': 'variation:a', 'recipe': variation}],
+                   'inventory': [{'recipe_snapshot': recipe}, {'recipe_snapshot': old}],
+                   'prepared_food': [{'recipe_snapshot': recipe, 'quantity': 0.5}],
+                   'weekly_plans': [{'meals': [{'recipe_override': variation}]}], 'recent_workouts': []}
+        before = json.dumps(context)
+        preview = chat_data.model_preview(context)
+        self.assertEqual(json.dumps(context), before)
+        self.assertLess(len(json.dumps(preview)), len(before))
+        self.assertEqual(preview['inventory'][0]['recipe_snapshot']['same_as_recipe_id'], '2')
+        self.assertEqual(preview['inventory'][1]['recipe_snapshot'], old)
+        self.assertEqual(preview['prepared_food'][0]['quantity'], 0.5)
+        override = preview['weekly_plans'][0]['meals'][0]['recipe_override']
+        self.assertEqual(override['same_as_variation_id'], 'variation:a')
+        self.assertEqual(override['protein'], 8)
+        self.assertEqual(preview['meal_variations'][0]['recipe'], variation)
+
+    def test_preview_keeps_performance_and_full_records_remain_on_cards_and_in_queries(self):
+        self.store.dispatch('workout_save', {
+            'request_id': 's', 'session_id': 's', 'date': self.today.isoformat(),
+            'activity': 'Bodyweight', 'expected_revision': 0,
+            'sets': [{'exercise': 'Push Up', 'weight': 0, 'weight_unit': 'lb', 'reps': 10,
+                      'rpe': 8, 'notes': 'Pause', 'movement_id': 'pushup', 'set_number': 1}]})
+        answer = {'message': 'Here it is.', 'workout_cards': ['s'], 'proposal': None}
+        with patch.object(self.chat, 'model', return_value=answer) as model:
+            turn = self.chat.send('review', 'Show my last workout.')
+        preview = json.loads(model.call_args.args[0][1]['content'].split(': ', 1)[1])
+        workout, = preview['recent_workouts']
+        row, = workout['sets']
+        self.assertEqual(workout['id'], 's')
+        self.assertFalse({'day', 'session_id', 'provenance'} & row.keys())
+        self.assertEqual([row[k] for k in ('weight', 'reps', 'rpe', 'notes', 'movement_id')],
+                         [0, 10, 8, 'Pause', 'pushup'])
+        saved, = turn['workout_cards'][0]['sets']
+        self.assertEqual(saved['id'], row['id'])
+        self.assertEqual(saved['session_id'], 's')
+        self.assertIn('provenance', saved)
+        result, = self.query("SELECT provenance FROM training_sets WHERE session_id='s'")
+        self.assertIn(saved['provenance'], str(result['rows']))
+
     def test_followup_between_scans_uses_entire_range_not_preview_or_item_sum(self):
         first = self.today-timedelta(days=39)
         end = first+timedelta(days=29)
